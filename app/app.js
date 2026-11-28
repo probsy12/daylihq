@@ -242,6 +242,18 @@
       'User already registered': 'There’s already an account for that email. Sign in instead.',
       'JWT expired': 'You’ve been signed out. Please sign in again.',
     };
+    // Ticket links (events on Dayli sell their tickets on Dayli).
+    var link = /(ticket_link_blocked|link_unchecked|ticket_link_in_image) ?(\S*)/.exec(message);
+    if (link) {
+      if (link[1] === 'ticket_link_blocked')
+        return 'Links to ticket sites aren’t allowed: ' + link[2] + '. Sell tickets on Dayli instead: it only takes a couple of minutes.';
+      if (link[1] === 'ticket_link_in_image')
+        return 'The picture has a QR code that goes to a ticket site' + (link[2] ? ' (' + link[2] + ')' : '') + '. Use a picture without it, and sell tickets on Dayli instead.';
+      return 'We couldn’t check the link ' + link[2] + '. Try saving again, or use the full address.';
+    }
+    if (message.indexOf('external_tickets_off') !== -1)
+      return 'Tickets for events on Dayli are sold on Dayli now. Choose “Tickets through Dayli”.';
+    if (message.indexOf('image_unchecked') !== -1) return 'We couldn’t check the picture. Please try saving again.';
     for (var key in known) {
       if (message.indexOf(key) !== -1) return known[key];
     }
@@ -254,6 +266,27 @@
       if (res.error) throw res.error;
       return res.data;
     });
+  }
+
+  // Before saving: links to ticket sites in the words, shortened links that
+  // lead to one, or a QR code on the cover that does (check-links). If the
+  // check can't run, the save itself still refuses ticket links.
+  function checkLinks(texts, images) {
+    return sb.functions
+      .invoke('check-links', { body: { texts: texts.filter(Boolean), images: images || [] } })
+      .then(
+        function (res) {
+          var problem = res && res.data && res.data.problem;
+          if (!problem) return;
+          var sp = problem.indexOf(' ');
+          var kind = sp < 0 ? problem : problem.slice(0, sp);
+          var url = sp < 0 ? '' : problem.slice(sp + 1);
+          throw new Error(
+            (kind === 'blocked' ? 'ticket_link_blocked' : kind === 'image' ? 'ticket_link_in_image' : 'link_unchecked') + ' ' + url,
+          );
+        },
+        function () {},
+      );
   }
 
   // --- dates and time zones ------------------------------------------------
@@ -1392,12 +1425,15 @@
       if (website && !/^https?:\/\//i.test(website)) website = 'https://' + website;
       var button = $('button[type=submit]', $('#profile-form'));
       setBusy(button, true, 'Saving…');
-      rpc('organiser_upsert', {
+      checkLinks([name, $('[name=bio]').value.trim(), website], [])
+        .then(function () {
+          return rpc('organiser_upsert', {
         p_name: name,
         p_bio: $('[name=bio]').value.trim() || null,
         p_website: website || null,
         p_instagram: $('[name=instagram]').value.trim().replace(/^@/, '') || null,
-      })
+          });
+        })
         .then(function (row) {
           state.organiser = row || state.organiser || { name: name };
           if (!logoFile && logoPath === (o.logo_path || null)) return row;
@@ -1837,6 +1873,9 @@
     }
     var pounds = ev.price_from_pence != null ? (ev.price_from_pence / 100).toFixed(2) : '';
     var mode = ev.ticketing || (ev.ticket_url || ev.is_free === false ? 'external' : 'none');
+    // Selling elsewhere: only events that already do, or organisers an admin approved.
+    var canLink = (editing && mode === 'external') || !!(state.organiser && state.organiser.ticket_links_ok);
+    if (mode === 'external' && !canLink) mode = 'dayli';
     var cover = ev.cover_image_path ? coverUrl(ev.cover_image_path) : '';
     var category = ev.category || 'other';
     var published = editing && ev.status === 'published';
@@ -1914,9 +1953,11 @@
         ) +
         sec(
           'Tickets & details',
-          'Sell through Dayli, or link to your own page.',
+          canLink ? 'Sell through Dayli, or link to your own page.' : 'Free entry, or tickets sold through Dayli.',
           '<div class="ef-f"><span>Entry</span><div class="ef-entry">' +
-            ENTRY.map(function (m) {
+            ENTRY.filter(function (m) {
+              return m[0] !== 'external' || canLink;
+            }).map(function (m) {
               return '<button type="button" class="po-opt' + (m[0] === mode ? ' on' : '') + '" data-mode="' + m[0] + '"><span><b>' + m[1] + '</b><span>' + m[2] + '</span></span><i></i></button>';
             }).join('') +
             '</div></div>' +
@@ -2227,6 +2268,14 @@
       upload
         .then(function (coverPath) {
           savedCover = coverPath;
+          return checkLinks(
+            [title, v('description'), v('venue_name'), v('address'), v('accessibility'), tags.join(' ')],
+            coverPath ? [coverPath] : [],
+          ).then(function () {
+            return coverPath;
+          });
+        })
+        .then(function (coverPath) {
           var payload = {
             title: title,
             category: v('category'),

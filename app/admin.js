@@ -401,9 +401,10 @@ window.DayliAdmin = function (ctx, ui) {
       render(
         '<div class="page-head"><div><h1>Dayli admin</h1><p class="muted">Tickets through Dayli: who can sell, the booking fee and the takings</p></div></div>' +
           tabsHtml(tab, days) +
-          '<div id="tickets"></div>',
+          '<div id="tickets"></div><div id="ticket-links"></div>',
       );
       ctx.tickets.adminMount($('#tickets'));
+      ticketLinksMount($('#ticket-links'));
       return;
     }
     if (tab === 'costs') {
@@ -431,6 +432,60 @@ window.DayliAdmin = function (ctx, ui) {
           screen(tab, days);
         };
       });
+  }
+
+  // Organisers allowed to link to their own ticket page (like Eventbrite).
+  // Everyone else sells through Dayli; see migration 20261129000100_ticket_links.sql.
+  function ticketLinksMount(el) {
+    function draw(list, msg) {
+      el.innerHTML =
+        '<div class="card" style="margin-top: 16px"><h2>Outside ticket links</h2>' +
+        '<p class="muted small">Events on Dayli sell their tickets on Dayli. Organisers on this list can still link to their own ticket page, and their links aren’t checked. Events that already had a link keep it.</p>' +
+        '<form id="tl-form" style="display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0">' +
+        '<input type="email" name="email" required placeholder="Organiser’s email" style="flex: 1; min-width: 220px" />' +
+        '<button class="btn small" type="submit">Allow</button></form>' +
+        (list.length
+          ? list
+              .map(function (o) {
+                return (
+                  '<div class="hrow"><span>' + esc(o.name) + ' <span class="muted small">' + esc(o.email) + '</span></span>' +
+                  '<button type="button" class="btn small" data-email="' + esc(o.email) + '">Remove</button></div>'
+                );
+              })
+              .join('')
+          : '<p class="muted small">No one yet.</p>') +
+        (msg ? '<p class="muted small">' + esc(msg) + '</p>' : '') +
+        '</div>';
+      $('#tl-form', el).onsubmit = function (e) {
+        e.preventDefault();
+        set($('[name=email]', el).value, true);
+      };
+      Array.prototype.forEach.call(el.querySelectorAll('button[data-email]'), function (b) {
+        b.onclick = function () {
+          set(b.getAttribute('data-email'), false);
+        };
+      });
+    }
+    function set(email, ok) {
+      rpc('admin_ticket_links_set', { p_email: email, p_ok: ok })
+        .then(function (r) {
+          load((r && r.name ? r.name : email) + (ok ? ' can link to their own ticket page.' : ' sells through Dayli only now.'));
+        })
+        .catch(function (err) {
+          var m = String((err && err.message) || err || '');
+          load(/not_found/.test(m) ? 'No organiser has that email.' : friendly(err));
+        });
+    }
+    function load(msg) {
+      rpc('admin_ticket_links_list')
+        .then(function (list) {
+          draw(list || [], msg);
+        })
+        .catch(function (err) {
+          el.innerHTML = notice('error', esc(friendly(err)));
+        });
+    }
+    load();
   }
 
   function tabsHtml(tab, days) {
