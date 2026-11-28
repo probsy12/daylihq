@@ -36,7 +36,7 @@ window.DayliAdmin = function (ctx, ui) {
     ['ai', 'Dayli AI'],
     ['costs', 'Costs'],
     ['premium', 'Premium'],
-    ['tickets', 'Tickets'],
+    ['tickets', 'Tickets & promoted'],
   ];
   var RANGES = [
     ['1', '1 day'],
@@ -399,10 +399,11 @@ window.DayliAdmin = function (ctx, ui) {
     }
     if (tab === 'tickets') {
       render(
-        '<div class="page-head"><div><h1>Dayli admin</h1><p class="muted">Tickets through Dayli: who can sell, the booking fee and the takings</p></div></div>' +
+        '<div class="page-head"><div><h1>Dayli admin</h1><p class="muted">Promoted events, and tickets through Dayli: who can sell, the booking fee and the takings</p></div></div>' +
           tabsHtml(tab, days) +
-          '<div id="tickets"></div><div id="ticket-links"></div>',
+          '<div id="promoted"></div><div id="tickets"></div><div id="ticket-links"></div>',
       );
+      promotedMount($('#promoted'));
       ctx.tickets.adminMount($('#tickets'));
       ticketLinksMount($('#ticket-links'));
       return;
@@ -432,6 +433,52 @@ window.DayliAdmin = function (ctx, ui) {
           screen(tab, days);
         };
       });
+  }
+
+  // Promoted events: at the top of Discover, labelled "Promoted", until they end.
+  function promotedMount(el) {
+    function when(iso) {
+      var d = new Date(iso);
+      return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) +
+        ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    }
+    function draw(list, msg) {
+      var on = list.filter(function (e) { return e.promoted_until && new Date(e.promoted_until) > new Date(); });
+      el.innerHTML =
+        '<div class="card" style="margin-bottom: 16px"><h2>Promoted on Discover</h2>' +
+        '<p class="muted small">Promoted events show first in everyone’s Discover, labelled “Promoted”, until they end. ' +
+        on.length + ' promoted now.</p>' +
+        (msg ? '<p class="muted small">' + esc(msg) + '</p>' : '') +
+        (list.length
+          ? list
+              .map(function (e) {
+                var isOn = e.promoted_until && new Date(e.promoted_until) > new Date();
+                return (
+                  '<div class="hrow"><span><b>' + esc(e.title) + '</b> <span class="muted small">' +
+                  esc(e.organiser_name) + ' · ' + esc(when(e.starts_at)) + (e.venue_name ? ' · ' + esc(e.venue_name) : '') +
+                  ' · ' + esc(String(e.going)) + ' going</span></span>' +
+                  '<button type="button" class="btn small' + (isOn ? '' : ' primary') + '" data-id="' + esc(e.id) + '" data-on="' + (isOn ? '0' : '1') + '">' +
+                  (isOn ? 'Stop promoting' : 'Promote') + '</button></div>'
+                );
+              })
+              .join('')
+          : '<p class="muted small">No live events yet.</p>') +
+        '</div>';
+      Array.prototype.forEach.call(el.querySelectorAll('button[data-id]'), function (b) {
+        b.onclick = function () {
+          b.disabled = true;
+          rpc('admin_promote_event', { p_event: b.getAttribute('data-id'), p_on: b.getAttribute('data-on') === '1' })
+            .then(function () { load(b.getAttribute('data-on') === '1' ? 'Promoted. It shows first in Discover now.' : 'No longer promoted.'); })
+            .catch(function (err) { load(friendly(err)); });
+        };
+      });
+    }
+    function load(msg) {
+      rpc('admin_promotable_events')
+        .then(function (list) { draw(list || [], msg); })
+        .catch(function (err) { el.innerHTML = notice('error', esc(friendly(err))); });
+    }
+    load();
   }
 
   // Organisers allowed to link to their own ticket page (like Eventbrite).
