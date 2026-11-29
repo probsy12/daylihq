@@ -2040,6 +2040,12 @@
           ? '<button class="btn primary" type="submit" data-go="save">Save changes</button>'
           : '<button class="btn" type="submit" data-go="save">Save draft</button><button class="btn primary" type="submit" data-go="publish" id="publish-btn">Publish</button>') +
         '</div><p class="muted small ef-foot" id="ef-foot"></p>' +
+        // Saves first, then opens the designer filled in from this event.
+        '<div class="ef-lbl ef-lbl2">Poster or banner</div>' +
+        '<button class="btn ef-design" type="submit" data-go="design">Make a poster or banner</button>' +
+        '<p class="muted small ef-foot">Saves ' +
+        (published ? 'your changes' : 'it as a draft') +
+        ', then Dayli AI designs one with this event’s details filled in.</p>' +
         '</aside></form></div>',
     );
     var form = $('#event-form');
@@ -2242,6 +2248,7 @@
       e.preventDefault();
       err.hidden = true;
       var publish = !!(e.submitter && e.submitter.dataset.go === 'publish');
+      var design = !!(e.submitter && e.submitter.dataset.go === 'design');
       var v = function (name) {
         return $('[name=' + name + ']').value.trim();
       };
@@ -2280,7 +2287,7 @@
       if (minAge !== null && (isNaN(minAge) || minAge < 0 || minAge > 99)) return showError(err, 'Minimum age must be between 0 and 99.');
 
       var button = e.submitter && e.submitter.form === form ? e.submitter : $('button[type=submit]', form);
-      setBusy(button, true, publish ? 'Publishing…' : 'Saving…');
+      setBusy(button, true, publish ? 'Publishing…' : design ? 'Saving, then designing…' : 'Saving…');
       var upload = Promise.resolve($('[name=cover_image_path]').value || null);
       if (coverFile) {
         var ext = (coverFile.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
@@ -2372,6 +2379,10 @@
               .catch(function () {});
           }
           var id = (saved && saved.id) || ev.id;
+          if (design) {
+            toast(editing ? 'Saved. Now your poster.' : 'Saved as a draft. Now your poster.');
+            return go('#/designs/new?event=' + encodeURIComponent(id));
+          }
           if (mode === 'dayli' && ev.ticketing !== 'dayli') {
             toast('Saved. Now the tickets.');
             return go('#/tickets/' + id);
