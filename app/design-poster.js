@@ -36,7 +36,13 @@ window.DayliPoster = (function () {
 
   function cleanNode(el) {
     Array.prototype.slice.call(el.children).forEach(function (c) {
-      if (!TAGS[c.localName]) return c.remove();
+      // The organiser's own pictures stay (the picture is added when drawn).
+      if (c.localName === 'image') {
+        var up = c.getAttribute('data-upload') || '';
+        if (!/^[\w./-]+$/.test(up) || up.indexOf('..') >= 0) return c.remove();
+        c.removeAttribute('href');
+        c.removeAttribute('xlink:href');
+      } else if (!TAGS[c.localName]) return c.remove();
       cleanNode(c);
     });
     Array.prototype.slice.call(el.attributes).forEach(function (a) {
@@ -61,6 +67,32 @@ window.DayliPoster = (function () {
     root.removeAttribute('height');
     root.setAttribute('xmlns', NS);
     return new XMLSerializer().serializeToString(root);
+  }
+
+  /**
+   * Puts the organiser's own pictures into a (clean) poster before it's drawn:
+   * picture(path) gives each one as a data: URL (an SVG drawn as a picture
+   * can't load files).
+   */
+  function withPictures(svg, picture) {
+    var paths = [];
+    svg.replace(/data-upload="([\w./-]+)"/g, function (m, p) {
+      if (paths.indexOf(p) < 0) paths.push(p);
+      return m;
+    });
+    if (!paths.length) return Promise.resolve(svg);
+    return Promise.all(
+      paths.map(function (p) {
+        return Promise.resolve(picture(p)).catch(function () {
+          return null;
+        });
+      }),
+    ).then(function (urls) {
+      return svg.replace(/<image\b([^>]*?)data-upload="([\w./-]+)"([^>]*?)\/?>/g, function (m, a, p, b) {
+        var url = urls[paths.indexOf(p)];
+        return url ? '<image' + a + 'data-upload="' + p + '" href="' + url + '"' + b + '/>' : '';
+      });
+    });
   }
 
   // --- ready to draw ----------------------------------------------------------------
@@ -485,6 +517,7 @@ window.DayliPoster = (function () {
     printPixels: printPixels,
     loadPageFonts: loadPageFonts,
     boxes: boxes,
+    withPictures: withPictures,
     lineCount: lineCount,
     firstLines: firstLines,
   };

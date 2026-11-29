@@ -20,6 +20,8 @@ exports.posterWords = posterWords;
 exports.posterBrief = posterBrief;
 exports.svgFrom = svgFrom;
 exports.cleanSvg = cleanSvg;
+exports.uploadsIn = uploadsIn;
+exports.keepUploads = keepUploads;
 exports.svgWords = svgWords;
 exports.wordProblems = wordProblems;
 exports.problemList = problemList;
@@ -332,13 +334,25 @@ function svgFrom(text) {
  */
 function cleanSvg(svg) {
     return svg
-        .replace(/<\s*(script|foreignObject|iframe|object|embed|audio|video|image|a|set|animate|animateMotion|animateTransform|discard)\b[\s\S]*?(<\/\s*\1\s*>|\/>)/gi, '')
+        // The organiser's own pictures: <image data-upload="owner/design/file">
+        // with no link (HQ adds the picture when it draws). Any other image goes.
+        .replace(/<\s*image\b([^>]*?)\/?>(\s*<\/\s*image\s*>)?/gi, (_m, attrs) => /\sdata-upload="[\w./-]+"/.test(attrs) && !/href|\son[a-z]+\s*=|url\(|javascript:/i.test(attrs) && !attrs.includes('..') ? `<image${attrs}/>` : '')
+        .replace(/<\s*(script|foreignObject|iframe|object|embed|audio|video|a|set|animate|animateMotion|animateTransform|discard)\b[\s\S]*?(<\/\s*\1\s*>|\/>)/gi, '')
         .replace(/<\s*\/?\s*(script|foreignObject|iframe|object|embed|audio|video|a|set|animate|animateMotion|animateTransform|discard)\b[^>]*>/gi, '')
         .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
         .replace(/\s(xlink:)?href\s*=\s*("(?!#)[^"]*"|'(?!#)[^']*')/gi, '')
         .replace(/@import[^;]*;?/gi, '')
         .replace(/url\(\s*['"]?(?!#)[^)]*\)/gi, 'none')
         .replace(/javascript:/gi, '');
+}
+/** The organiser's own pictures in a poster (their storage paths). */
+function uploadsIn(svg) {
+    return [...svg.matchAll(/data-upload="([\w./-]+)"/g)].map((m) => m[1]);
+}
+/** Drops pictures that weren't in the poster before (an AI can't add any). */
+function keepUploads(svg, before) {
+    const allowed = new Set(uploadsIn(before));
+    return svg.replace(/<image\b[^>]*\sdata-upload="([\w./-]+)"[^>]*\/>/g, (m, path) => (allowed.has(path) ? m : ''));
 }
 /** The words written in an SVG's <text> elements (not the kit's). */
 function svgWords(svg) {
@@ -457,7 +471,8 @@ Rules:
 - Put them where the artwork has room, like a professional poster: a big, bold title (stacked over several lines if that suits the style), the details in the clear areas, and short words inside empty stamp rings, badges or banners if the artwork has them (measure where they are). Never leave an empty badge or stamp ring that would look unfinished if a short line fits in it.
 - Fonts (already loaded; family names exactly): "Slab" (heavy slab serif), "Ultra" (fat vintage slab), "Western" (ornate western), "Bebas" (tall condensed capitals), "Archivo" (heavy wide sans), "SansB" (bold rounded sans), "Abril", "Playfair", "DMSerif" (display serifs), "Script" (brush script). Use at most three.
 - Strong contrast with what is behind every word (an outline with paint-order="stroke" or a shadow when the artwork is busy). Keep every word at least ${frame.margin} units from the edges${frame.bottomClear ? `, and out of the bottom ${frame.bottomClear + frame.margin} units (hidden by the banner's stand)` : ''}. Long lines get textLength with lengthAdjust="spacingAndGlyphs". Words never overlap each other.
-${qr ? `- Dayli puts a white QR code at x=${qr.x} y=${qr.y}, ${qr.size} square: keep words out of it, and put "SCAN TO BOOK" centred just below it.\n` : ''}- No <script>, <image>, <foreignObject>, links or external files.`;
+${qr ? `- Dayli puts a white QR code at x=${qr.x} y=${qr.y}, ${qr.size} square: keep words out of it, and put "SCAN TO BOOK" centred just below it.\n` : ''}- The organiser may have placed things by hand (<g data-dz ...> with a transform) and added their own pictures (<image data-upload="...">): keep their pictures exactly as they are, and keep things where they put them unless asked to move them.
+- No <script>, <foreignObject>, links or external files, and no new <image> elements.`;
 }
 /** Is a change in words about the words, or does the artwork need repainting? */
 const ROUTE_PROMPT = (message) => `An organiser wants this change to their poster: "${message}"

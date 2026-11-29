@@ -329,6 +329,38 @@ window.DayliDesigns = function (ctx) {
       });
   }
 
+  var upCache = {};
+  /** One of their own pictures, as a data: URL (to draw it inside a poster). */
+  function uploadData(path) {
+    if (!upCache[path]) {
+      upCache[path] = pictureUrl(path)
+        .then(function (url) {
+          if (!url) throw new Error('missing');
+          return fetch(url);
+        })
+        .then(function (r) {
+          return r.blob();
+        })
+        .then(function (blob) {
+          return new Promise(function (ok) {
+            var fr = new FileReader();
+            fr.onload = function () {
+              ok(fr.result);
+            };
+            fr.readAsDataURL(blob);
+          });
+        });
+      upCache[path].catch(function () {
+        delete upCache[path];
+      });
+    }
+    return upCache[path];
+  }
+  /** A clean poster with their pictures in it, ready to draw. */
+  function prep(svg) {
+    return svg ? P.withPictures(svg, uploadData) : Promise.resolve(svg);
+  }
+
   /** The words layer, made safe (an empty one while the words are being set). */
   function wordsOf(entry) {
     if (!entry.svg && entry.art) return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + entry.frame.w + ' ' + entry.frame.h + '"></svg>';
@@ -341,8 +373,9 @@ window.DayliDesigns = function (ctx) {
     var w = frameWidth(entry.frame, box);
     var h = Math.round((w * entry.frame.h) / entry.frame.w);
     var dpr = Math.min(2, window.devicePixelRatio || 1);
-    return artOf(entry).then(function (art) {
-      return P.canvas(svg, entry.frame, Math.round(w * dpr), Math.round(h * dpr), {
+    return Promise.all([artOf(entry), prep(svg)]).then(function (r) {
+      var art = r[0];
+      return P.canvas(r[1], entry.frame, Math.round(w * dpr), Math.round(h * dpr), {
         canvas: canvas,
         sample: true,
         art: art,
@@ -371,9 +404,9 @@ window.DayliDesigns = function (ctx) {
         .then(function (problems) {
           hooks.status('Dayli AI is looking it over…');
           var w = 700;
-          return artOf(e)
-            .then(function (art) {
-              return P.canvas(svg, e.frame, w, Math.round((w * e.frame.h) / e.frame.w), { art: art, qrText: e.qr ? hooks.qrText || 'https://daylicalendar.co.uk' : null });
+          return Promise.all([artOf(e), prep(svg)])
+            .then(function (r) {
+              return P.canvas(r[1], e.frame, w, Math.round((w * e.frame.h) / e.frame.w), { art: r[0], qrText: e.qr ? hooks.qrText || 'https://daylicalendar.co.uk' : null });
             })
             .then(function (c) {
             return invoke(
@@ -677,8 +710,9 @@ window.DayliDesigns = function (ctx) {
     var svg = opts.svg != null ? opts.svg : wordsOf(entry);
     var dpr = Math.min(2, window.devicePixelRatio || 1);
     caption(posterSize(entry));
-    return artOf(entry).then(function (art) {
-      return P.canvas(svg || wordsOf(Object.assign({}, entry, { svg: '' })), entry.frame, Math.round(d.w * dpr), Math.round(d.h * dpr), {
+    return Promise.all([artOf(entry), prep(svg || wordsOf(Object.assign({}, entry, { svg: '' })))]).then(function (r) {
+      var art = r[0];
+      return P.canvas(r[1], entry.frame, Math.round(d.w * dpr), Math.round(d.h * dpr), {
         canvas: btn.querySelector('canvas'),
         sample: !opts.clean,
         art: art,
@@ -1544,6 +1578,106 @@ window.DayliDesigns = function (ctx) {
     };
   }
 
+  /**
+   * Editing by hand (design-edit.js): move, size, turn, retype and recolour
+   * the words, add their own words and pictures, bring forward or send back.
+   * Free; saved to the size showing; the free word check runs after.
+   */
+  function editByHand() {
+    var entry = current();
+    if (!entry || !entry.svg || view.busy) return;
+    var key = selKey();
+    var id = view.project.id;
+    view.busy = true;
+    view.editing = true;
+    lock();
+    pill('');
+    $('#dzc-sizes').hidden = true;
+    $('#dzc-tools').hidden = true;
+    var host = $('#dzc-paperbox');
+    host.innerHTML = '<p class="muted small">Opening the editor…</p>';
+    Promise.all([entry.art ? pictureUrl(entry.art) : Promise.resolve(null), P.loadPageFonts()]).then(function (r) {
+      return window.DayliPosterEditor.open(host, {
+        svg: P.clean(entry.svg),
+        frame: entry.frame,
+        art: r[0],
+        kitDefs: window.DayliDesignKit.KIT_DEFS,
+        width: stageSize(entry.frame).w,
+        picture: uploadData,
+        upload: uploadPicture,
+        onCancel: function () {
+          done(null);
+        },
+        onDone: function (svg) {
+          done(svg);
+        },
+      });
+    }).catch(function (err) {
+      done(null);
+      ai('The editor didn’t open: ' + esc(friendly(err)));
+    });
+    function done(svg) {
+      view.editing = false;
+      $('#dzc-sizes').hidden = false;
+      $('#dzc-tools').hidden = false;
+      host.innerHTML = '';
+      if (!svg) {
+        view.busy = false;
+        lock();
+        return drawStage(current());
+      }
+      pill('Saving…');
+      invoke(Object.assign({ action: 'poster_edit', project_id: id, svg: svg }, key ? { size_key: key } : {})).then(
+        function (res) {
+          var saved = key ? (res.project.previews || {})[key] : res.project.poster;
+          store(key, saved);
+          view.busy = false;
+          pill('');
+          lock();
+          return drawStage(saved).then(function () {
+            return P.measure(P.clean(saved.svg), saved.frame);
+          }).then(function (problems) {
+            ai(
+              problems.length
+                ? 'Saved your changes. A couple of things to look at: ' + esc(problems.slice(0, 3).join('; ')) + '.'
+                : 'Saved your changes. Every word is clear of the edges.',
+            );
+          });
+        },
+        function (err) {
+          view.busy = false;
+          pill('');
+          lock();
+          drawStage(current());
+          ai('I couldn’t save your changes: ' + esc(friendly(err)));
+        },
+      );
+    }
+  }
+
+  /** One of their own pictures (a logo, a sponsor) for the poster. */
+  function uploadPicture(file) {
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return Promise.reject(new Error('Use a PNG, JPEG or WebP picture.'));
+    // Logos keep their see-through background (PNG/WebP); big photos are made smaller.
+    var keep = file.type !== 'image/jpeg' && file.size <= 4 * 1024 * 1024;
+    return (keep ? Promise.resolve(file) : ctx.shrinkPicture(file, { edge: 2400 }, 0.9))
+      .then(function (blob) {
+        blob = blob || file;
+        var ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+        var path = ctx.uid() + '/' + view.project.id + '/img-' + Date.now() + '.' + ext;
+        return sb.storage
+          .from('design-uploads')
+          .upload(path, blob, { contentType: blob.type || 'image/jpeg' })
+          .then(function (r) {
+            if (r.error) throw new Error(r.error.message);
+            var url = URL.createObjectURL(blob);
+            return loadImage(url).then(function (img) {
+              return { path: path, url: url, w: img ? img.naturalWidth : 0, h: img ? img.naturalHeight : 0 };
+            });
+          });
+      });
+  }
+
   /** Download (credits): all the sizes they want, or the event pack. */
   function drawTools() {
     var box = $('#dzc-tools');
@@ -1554,6 +1688,7 @@ window.DayliDesigns = function (ctx) {
     var packBetter = c.packIsBetter;
     var label = sizes.length === 1 ? sizes[0].label : 'all ' + sizes.length + ' sizes';
     box.innerHTML =
+      '<button type="button" class="btn" id="dzc-hand">Edit by hand</button>' +
       '<button type="button" class="btn" id="dzc-big">See it bigger</button>' +
       (packBetter
         ? '<button type="button" class="btn primary" data-buy="pack">Download the event pack · ' + esc(cr(p.pack)) + '</button>'
@@ -1561,6 +1696,7 @@ window.DayliDesigns = function (ctx) {
           '<button type="button" class="linkish" data-buy="pack">Event pack · ' + esc(cr(p.pack)) + '</button>') +
       '<div class="notice error" id="dz-pay-error" hidden></div>';
     $('#dzc-big').onclick = openBig;
+    $('#dzc-hand').onclick = editByHand;
     $$('[data-buy]', box).forEach(function (b) {
       b.onclick = function () {
         pay(b.dataset.buy, b);
@@ -1880,8 +2016,8 @@ window.DayliDesigns = function (ctx) {
         var svg = P.clean(entry.svg);
         if (!svg) throw new Error('This poster didn’t come out right. Please contact us.');
         progress('Drawing the ' + size.label + ' file…');
-        return artOf(entry).then(function (art) {
-          return { entry: entry, svg: svg, art: art };
+        return Promise.all([artOf(entry), prep(svg)]).then(function (r) {
+          return { entry: entry, svg: r[1], art: r[0] };
         });
       })
       .then(function (d) {
