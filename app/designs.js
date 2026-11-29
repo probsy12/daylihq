@@ -992,7 +992,7 @@ window.DayliDesigns = function (ctx) {
     var b = ai(
       (e ? 'Here are the words. Leave a box empty to use the event’s own.' : 'Tell me the details for the poster.') +
         '<div class="dzc-form">' +
-        field('headline', 'Name', e ? e.title : 'Quiz Night', 60) +
+        field('headline', 'Main title (the biggest words)', e ? e.title : 'Quiz Night', 60) +
         field('when', 'When', e ? new Date(e.starts_at).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', timeZone: e.timezone || 'Europe/London' }) : 'Thursday 11 December · 8pm', 120) +
         field('where', 'Where', e ? e.venue_name || '' : 'The Crown, Truro', 120) +
         field('price', 'Price', e ? (e.is_free ? 'Free entry' : '') : '£2 entry', 60) +
@@ -1079,6 +1079,15 @@ window.DayliDesigns = function (ctx) {
           }),
           'looks',
         ) +
+        '<p style="margin-top:12px">And the title?</p>' +
+        chips(
+          [
+            { k: 'painted', label: 'Styled into the artwork' },
+            { k: 'editable', label: 'Plain words I can edit' },
+          ],
+          'titles',
+        ) +
+        '<p class="muted small">Styled titles look like a professional flyer (glitter, neon, chalk…) and are changed by asking me. Plain words can be retyped by hand.</p>' +
         '<p class="muted small">Anything else? Just type it below: colours, the feel, an extra line.</p>' +
         '<button type="button" class="btn primary" data-make>Make my poster' +
         (view.freeLeft ? '' : ' · ' + esc(cr(prices().design))) +
@@ -1090,6 +1099,16 @@ window.DayliDesigns = function (ctx) {
         view.form.look = was ? '' : c.dataset.k;
         $$('.looks .chip', b).forEach(function (x) {
           x.classList.toggle('on', x.dataset.k === view.form.look);
+        });
+      };
+    });
+    if (!view.form.titleStyle) view.form.titleStyle = 'painted';
+    $$('.titles .chip', b).forEach(function (c) {
+      c.classList.toggle('on', c.dataset.k === view.form.titleStyle);
+      c.onclick = function () {
+        view.form.titleStyle = c.dataset.k;
+        $$('.titles .chip', b).forEach(function (x) {
+          x.classList.toggle('on', x.dataset.k === view.form.titleStyle);
         });
       };
     });
@@ -1174,6 +1193,7 @@ window.DayliDesigns = function (ctx) {
         details: f.details,
         qr: f.qr,
         qr_url: f.qr_url || null,
+        title_style: f.titleStyle || 'painted',
         use_photo: false,
         use_ai_art: false,
         use_credits: paid,
@@ -1194,6 +1214,9 @@ window.DayliDesigns = function (ctx) {
             })
             .then(function (r) {
               view.project = r.project;
+              if (f.titleStyle !== 'editable' && !r.project.poster.painted_title) {
+                ai('The styled title didn’t come out spelled right, so I’ve set it as words you can edit instead.');
+              }
               return buildWords(r.project.poster);
             });
         })
@@ -1529,7 +1552,7 @@ window.DayliDesigns = function (ctx) {
     var b = ai(
       'Change any of the words, or the link the QR code goes to. Leave a box empty to use the event’s own.' +
         '<div class="dzc-form">' +
-        field('headline', 'Name', 60) +
+        field('headline', 'Main title (the biggest words)', 60) +
         field('when', 'When', 120) +
         field('where', 'Where', 120) +
         field('price', 'Price', 60) +
@@ -1579,80 +1602,154 @@ window.DayliDesigns = function (ctx) {
   }
 
   /**
-   * Editing by hand (design-edit.js): move, size, turn, retype and recolour
-   * the words, add their own words and pictures, bring forward or send back.
-   * Free; saved to the size showing; the free word check runs after.
+   * Editing by hand, like Canva (design-edit.js, full screen): type on the
+   * poster, fonts, colours from the artwork, effects, badges and shapes,
+   * their own pictures, layers. Free; saved to the size showing, and their
+   * new words, fonts and colours copied onto the other sizes if they like.
+   * Asking Dayli AI from the editor saves first, then sends the request.
    */
   function editByHand() {
     var entry = current();
     if (!entry || !entry.svg || view.busy) return;
     var key = selKey();
     var id = view.project.id;
+    var main = mainEntry();
+    var others = [main ? { key: undefined, entry: main } : null]
+      .concat(
+        Object.keys(view.project.previews || {}).map(function (k) {
+          return { key: k, entry: view.project.previews[k] };
+        }),
+      )
+      .filter(function (x) {
+        return x && x.entry && x.entry.svg && x.key !== key;
+      });
     view.busy = true;
     view.editing = true;
     lock();
-    pill('');
-    $('#dzc-sizes').hidden = true;
-    $('#dzc-tools').hidden = true;
-    var host = $('#dzc-paperbox');
-    host.innerHTML = '<p class="muted small">Opening the editor…</p>';
-    Promise.all([entry.art ? pictureUrl(entry.art) : Promise.resolve(null), P.loadPageFonts()]).then(function (r) {
-      return window.DayliPosterEditor.open(host, {
-        svg: P.clean(entry.svg),
-        frame: entry.frame,
-        art: r[0],
-        kitDefs: window.DayliDesignKit.KIT_DEFS,
-        width: stageSize(entry.frame).w,
-        picture: uploadData,
-        upload: uploadPicture,
-        onCancel: function () {
-          done(null);
-        },
-        onDone: function (svg) {
-          done(svg);
-        },
+    pill('Opening the editor…');
+    Promise.all([entry.art ? pictureUrl(entry.art) : Promise.resolve(null), P.loadPageFonts()])
+      .then(function (r) {
+        pill('');
+        return window.DayliPosterEditor.open(document.body, {
+          svg: P.clean(entry.svg),
+          frame: entry.frame,
+          art: r[0],
+          kitDefs: window.DayliDesignKit.KIT_DEFS,
+          picture: uploadData,
+          upload: uploadPicture,
+          paintedTitle: entry.painted_title || '',
+          changesLeft: chatLeft(),
+          sizes: others.map(function (x) {
+            return posterSize(x.entry).label;
+          }),
+          onCancel: function () {
+            done(null);
+          },
+          onDone: function (svg, opts) {
+            done(svg, opts);
+          },
+          onAI: function (svg, message) {
+            done(svg, null, message);
+          },
+        });
+      })
+      .catch(function (err) {
+        done(null);
+        ai('The editor didn’t open: ' + esc(friendly(err)));
       });
-    }).catch(function (err) {
-      done(null);
-      ai('The editor didn’t open: ' + esc(friendly(err)));
-    });
-    function done(svg) {
+    function saveOne(k, svg) {
+      return invoke(Object.assign({ action: 'poster_edit', project_id: id, svg: svg }, k ? { size_key: k } : {})).then(function (res) {
+        var saved = k ? (res.project.previews || {})[k] : res.project.poster;
+        store(k, saved);
+        return saved;
+      });
+    }
+    function done(svg, opts, message) {
       view.editing = false;
-      $('#dzc-sizes').hidden = false;
-      $('#dzc-tools').hidden = false;
-      host.innerHTML = '';
       if (!svg) {
         view.busy = false;
+        pill('');
         lock();
         return drawStage(current());
       }
       pill('Saving…');
-      invoke(Object.assign({ action: 'poster_edit', project_id: id, svg: svg }, key ? { size_key: key } : {})).then(
-        function (res) {
-          var saved = key ? (res.project.previews || {})[key] : res.project.poster;
-          store(key, saved);
-          view.busy = false;
-          pill('');
-          lock();
-          return drawStage(saved).then(function () {
-            return P.measure(P.clean(saved.svg), saved.frame);
-          }).then(function (problems) {
-            ai(
-              problems.length
-                ? 'Saved your changes. A couple of things to look at: ' + esc(problems.slice(0, 3).join('; ')) + '.'
-                : 'Saved your changes. Every word is clear of the edges.',
-            );
-          });
-        },
-        function (err) {
-          view.busy = false;
-          pill('');
-          lock();
-          drawStage(current());
-          ai('I couldn’t save your changes: ' + esc(friendly(err)));
-        },
-      );
+      saveOne(key, svg)
+        .then(function (saved) {
+          // Their new words, fonts and colours on the other sizes too.
+          var copies = opts && opts.allSizes && opts.edits && opts.edits.length ? others : [];
+          return copies
+            .reduce(function (chain, x) {
+              return chain.then(function (n) {
+                var next = applyEdits(P.clean(x.entry.svg), opts.edits);
+                return next && next !== P.clean(x.entry.svg) ? saveOne(x.key, next).then(function () { return n + 1; }) : n;
+              });
+            }, Promise.resolve(0))
+            .then(function (n) {
+              return { saved: saved, copied: n };
+            });
+        })
+        .then(
+          function (r) {
+            view.busy = false;
+            pill('');
+            lock();
+            drawSizes();
+            if (message) return say(message);
+            return drawStage(r.saved)
+              .then(function () {
+                return P.measure(P.clean(r.saved.svg), r.saved.frame);
+              })
+              .then(function (problems) {
+                ai(
+                  (r.copied ? 'Saved your changes, and copied them onto ' + r.copied + ' other size' + (r.copied === 1 ? '' : 's') + '. ' : 'Saved your changes. ') +
+                    (problems.length ? 'A couple of things to look at: ' + esc(problems.slice(0, 3).join('; ')) + '.' : 'Every word is clear of the edges.'),
+                );
+              });
+          },
+          function (err) {
+            view.busy = false;
+            pill('');
+            lock();
+            drawStage(current());
+            ai('I couldn’t save your changes: ' + esc(friendly(err)));
+          },
+        );
     }
+  }
+
+  /**
+   * Their hand edits to the words (each line's new words, font and colour)
+   * copied onto another size's words layer, matched by the words it had.
+   */
+  function applyEdits(svgText, edits) {
+    if (!svgText) return null;
+    var doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+    if (doc.getElementsByTagName('parsererror').length) return null;
+    var norm = function (t) {
+      return (t || '').replace(/\s+/g, ' ').trim();
+    };
+    Array.prototype.forEach.call(doc.getElementsByTagName('text'), function (t) {
+      var was = norm(t.textContent);
+      var e = edits.filter(function (x) {
+        return norm(x.from).toLowerCase() === was.toLowerCase();
+      })[0];
+      if (!e) return;
+      if (norm(e.to) && norm(e.to) !== was) {
+        var path = t.getElementsByTagName('textPath')[0];
+        if (path) path.textContent = e.to;
+        else t.textContent = e.to;
+        t.removeAttribute('textLength');
+        t.removeAttribute('lengthAdjust');
+      }
+      if (e.font) {
+        Array.prototype.forEach.call(t.querySelectorAll('[font-family]'), function (k) {
+          k.removeAttribute('font-family');
+        });
+        t.setAttribute('font-family', e.font);
+      }
+      if (e.fill && (t.getAttribute('fill') || '').indexOf('url(') < 0) t.setAttribute('fill', e.fill);
+    });
+    return new XMLSerializer().serializeToString(doc.documentElement);
   }
 
   /** One of their own pictures (a logo, a sponsor) for the poster. */
