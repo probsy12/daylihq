@@ -9516,3 +9516,480 @@ html.hq .hq-sec-add {
   border-radius: 99px;
   text-decoration: none;
 }
+/* --- Posters & banners: the chat screen ------------------------------------ */
+.dzc {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 40px);
+  min-height: 560px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.dzc-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.dzc-head b {
+  flex: 1;
+  font-size: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dzc-back {
+  font-size: 24px;
+  line-height: 1;
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 700;
+}
+.dzc-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) 1fr;
+  grid-template-areas: 'chat stage';
+}
+.dzc-chat {
+  grid-area: chat;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+}
+.dzc-stage {
+  grid-area: stage;
+  position: relative;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 56px 18px 18px;
+  background: radial-gradient(circle at 50% 35%, var(--bg), var(--alt));
+}
+.dzc-msgs {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dzc-ai {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+}
+.dzc-av {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  font-size: 12px;
+  display: grid;
+  place-items: center;
+}
+.dzc-bub {
+  background: var(--alt);
+  border-radius: 4px 16px 16px 16px;
+  padding: 10px 12px;
+  max-width: 100%;
+  min-width: 0;
+}
+.dzc-bub p {
+  margin: 8px 0 0;
+}
+.dzc-me {
+  align-self: flex-end;
+  max-width: 85%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: 16px 4px 16px 16px;
+  padding: 9px 12px;
+  overflow-wrap: anywhere;
+}
+.dzc-thumb {
+  display: block;
+  width: 110px;
+  border-radius: 8px;
+}
+.dzc-group {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 10px 0 4px;
+}
+.dzc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.dzc-group + .dzc-chips {
+  margin-top: 0;
+}
+.dzc-chips .chip {
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 99px;
+  padding: 6px 11px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.dzc-chips .chip small {
+  display: block;
+  font-weight: 500;
+  font-size: 11px;
+  color: var(--muted);
+}
+.dzc-chips .chip.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.dzc-chips .chip:disabled {
+  cursor: default;
+}
+.dzc-form .field {
+  margin: 8px 0 0;
+}
+.dzc-form .btn {
+  margin-top: 10px;
+}
+.dzc-bub .price {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px 11px;
+  margin-top: 8px;
+}
+.dzc-bub .price .r {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+  font-size: 14px;
+}
+.dzc-bub .price .r.tot {
+  border-top: 1px solid var(--border);
+  margin-top: 3px;
+  padding-top: 6px;
+}
+.dzc-steps {
+  margin-top: 8px;
+}
+.step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  padding: 2px 0;
+}
+.step.wait {
+  color: var(--muted);
+}
+.step.on {
+  font-weight: 700;
+}
+.tick {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: 700 11px system-ui;
+  display: grid;
+  place-items: center;
+}
+.spin {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+  border: 3px solid var(--accent-soft);
+  border-top-color: var(--accent);
+  animation: dzc-spin 0.9s linear infinite;
+}
+.dot {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+}
+@keyframes dzc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.dzc-dots i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 2px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: dzc-blink 1.2s infinite;
+}
+.dzc-dots i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.dzc-dots i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes dzc-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.dzc-left {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 0 14px 6px;
+}
+.dzc-left:empty {
+  display: none;
+}
+.dzc-say {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+}
+.dzc-clip {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 20px;
+  cursor: pointer;
+}
+.dzc-clip[hidden] {
+  display: none;
+}
+.dzc-say input[type='text'] {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border-radius: 20px;
+  border: 1.5px solid var(--border);
+  padding: 0 14px;
+  font: inherit;
+  background: var(--surface);
+  color: var(--ink);
+}
+.dzc-send {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 800;
+  font-size: 18px;
+  cursor: pointer;
+}
+.dzc-pill {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  background: var(--surface);
+  border-radius: 99px;
+  padding: 7px 13px;
+  box-shadow: var(--shadow);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.dzc-pill[hidden] {
+  display: none;
+}
+.dzc-paperbox {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+.dzc-paper {
+  position: relative;
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.dzc-paper canvas {
+  display: block;
+  border-radius: 4px;
+  box-shadow: 0 14px 34px rgba(20, 20, 18, 0.22);
+  transition: filter 1.4s ease;
+}
+.dzc-paper.reveal canvas {
+  filter: blur(18px) saturate(0.7);
+  transition: none;
+}
+.dzc-rings {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.dzc-rings .ring {
+  position: absolute;
+  border: 3px solid #2f9e6b;
+  border-radius: 10px;
+  box-shadow: 0 0 0 4px rgba(47, 158, 107, 0.25);
+}
+.dzc-rings .tag {
+  position: absolute;
+  background: #2f9e6b;
+  color: #fff;
+  font: 700 11px system-ui;
+  padding: 3px 7px;
+  border-radius: 6px;
+}
+.dzc-empty {
+  border: 2.5px dashed var(--border);
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  text-align: center;
+  font-weight: 600;
+  padding: 12px;
+}
+.dzc-empty.dzc-start {
+  width: min(380px, 100%);
+  aspect-ratio: 1 / 1.414;
+}
+.dzc-painting {
+  position: relative;
+  border-radius: 4px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #e9e2d3, #d8cfbd);
+  box-shadow: 0 14px 34px rgba(20, 20, 18, 0.18);
+}
+.dzc-wash {
+  position: absolute;
+  inset: -20px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(26px) saturate(0.8);
+  opacity: 0.85;
+  animation: dzc-wash 4s ease-in-out infinite alternate;
+}
+.dzc-shimmer {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.45) 50%, transparent 70%);
+  background-size: 220% 100%;
+  animation: dzc-shimmer 1.8s linear infinite;
+}
+@keyframes dzc-wash {
+  to {
+    transform: scale(1.08);
+    filter: blur(18px) saturate(1);
+  }
+}
+@keyframes dzc-shimmer {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
+}
+.dzc-cap {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.dzc-sizes,
+.dzc-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  align-items: center;
+  max-width: 620px;
+}
+.dzc-size {
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.dzc-size span {
+  font-size: 11px;
+}
+.dzc-size.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.dzc-stage #dz-downloads {
+  width: 100%;
+  max-width: 620px;
+}
+@media (max-width: 860px) {
+  .dzc {
+    height: auto;
+    min-height: 0;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+  .dzc-main {
+    grid-template-columns: 1fr;
+    grid-template-areas: 'stage' 'chat';
+  }
+  .dzc-stage {
+    padding: 46px 12px 12px;
+  }
+  .dzc-chat {
+    border-right: 0;
+    border-top: 1px solid var(--border);
+  }
+  .dzc-msgs {
+    max-height: none;
+    overflow: visible;
+  }
+  .dzc-say {
+    position: sticky;
+    bottom: 0;
+    background: var(--surface);
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+}

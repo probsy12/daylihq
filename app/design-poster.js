@@ -283,6 +283,58 @@ window.DayliPoster = (function () {
     });
   }
 
+  /** Where each line of words sits ({words, x, y, w, h} in frame units). */
+  function boxes(svg, frame) {
+    return loadPageFonts().then(function () {
+      var host = document.createElement('div');
+      host.setAttribute('aria-hidden', 'true');
+      host.style.cssText = 'position:fixed;left:-20000px;top:0;width:' + frame.w + 'px;height:' + frame.h + 'px;overflow:hidden;pointer-events:none';
+      host.innerHTML = compose(svg, frame, { width: frame.w, height: frame.h });
+      document.body.appendChild(host);
+      return (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () {
+        try {
+          var root = host.querySelector('svg');
+          var o = root.getBoundingClientRect();
+          return Array.prototype.slice
+            .call(root.querySelectorAll('text'))
+            .filter(function (t) {
+              return !hidden(t) && t.textContent.trim();
+            })
+            .map(function (t) {
+              var r = t.getBoundingClientRect();
+              return { words: t.textContent.replace(/\s+/g, ' ').trim(), x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height };
+            });
+        } finally {
+          host.remove();
+        }
+      });
+    });
+  }
+
+  /** Lines of words in a poster (not the drawing kit's). */
+  function lines(svg) {
+    var doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+    return Array.prototype.slice.call(doc.getElementsByTagName('text')).filter(function (t) {
+      return !t.closest('defs, symbol');
+    });
+  }
+  function lineCount(svg) {
+    return lines(svg).length;
+  }
+  /** The poster with only its first k lines of words (it builds up line by line). */
+  function firstLines(svg, k) {
+    var doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+    Array.prototype.slice
+      .call(doc.getElementsByTagName('text'))
+      .filter(function (t) {
+        return !t.closest('defs, symbol');
+      })
+      .forEach(function (t, i) {
+        if (i >= k) t.remove();
+      });
+    return new XMLSerializer().serializeToString(doc.documentElement);
+  }
+
   function check(root, frame) {
     var o = root.getBoundingClientRect();
     function box(el) {
@@ -432,5 +484,8 @@ window.DayliPoster = (function () {
     png: png,
     printPixels: printPixels,
     loadPageFonts: loadPageFonts,
+    boxes: boxes,
+    lineCount: lineCount,
+    firstLines: firstLines,
   };
 })();
