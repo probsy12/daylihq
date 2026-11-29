@@ -446,7 +446,7 @@ window.DayliAdmin = function (ctx, ui) {
       var on = list.filter(function (e) { return e.promoted_until && new Date(e.promoted_until) > new Date(); });
       el.innerHTML =
         '<div class="card" style="margin-bottom: 16px"><h2>Promoted on Discover</h2>' +
-        '<p class="muted small">Promoted events show first in everyone’s Discover, labelled “Promoted”, until they end. ' +
+        '<p class="muted small">Promoted events show first in Discover (on All), labelled “Promoted”, for people in their area (within about 25 miles), until they end. ' +
         on.length + ' promoted now.</p>' +
         (msg ? '<p class="muted small">' + esc(msg) + '</p>' : '') +
         (list.length
