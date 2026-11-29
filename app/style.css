@@ -9406,3 +9406,29 @@ html.hq .hq-sec-add {
   max-width: 100%;
   height: auto !important;
 }
+.dz-stage {
+  display: flex;
+  justify-content: center;
+  background: var(--alt);
+  border-radius: 16px;
+  padding: 18px;
+}
+.dz-poster {
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: zoom-in;
+  max-width: 100%;
+}
+.dz-poster canvas {
+  display: block;
+  max-width: 100%;
+  height: auto !important;
+  border-radius: 4px;
+  box-shadow: 0 8px 24px rgba(20, 20, 18, 0.18);
+}
+.dz-status {
+  min-height: 1.4em;
+  margin: 8px 0 0;
+  text-align: center;
+}

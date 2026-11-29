@@ -1639,8 +1639,8 @@ window.DayliTickets = function (ctx) {
           field('banner', 'Banners (£)', (s.price_banner_pence || 799) / 100, '0.01') +
           field('online', 'Online sizes (£)', (s.price_online_pence || 499) / 100, '0.01') +
           field('pack', 'Event pack (£)', (s.price_pack_pence || 1499) / 100, '0.01') +
-          field('goes', 'Free goes', s.free_goes || 5) +
-          field('chat', 'Chat messages', s.chat_limit || 50) +
+          field('goes', 'Free goes', s.free_goes || 3) +
+          field('chat', 'Free changes', s.chat_limit || 5) +
           '<button class="btn primary" type="submit" style="align-self: flex-end">Save</button></form>';
         box.querySelector('#tk-design').onsubmit = function (e) {
           e.preventDefault();

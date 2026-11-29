@@ -1,11 +1,13 @@
 /* Dayli HQ: posters, flyers, banners and social images, made by Dayli AI.
  *   #/designs            your designs
  *   #/designs/new        size and style (?event=<id> starts from an event)
- *   #/designs/<id>       the three versions (SAMPLE across them), quick edits,
- *                        the chat, paying, and the downloads once paid
- * The designs are drawn in the browser (design-canvas.js, design-layout.js)
- * from recipes written by the design Edge Function; the print PDFs are made
- * on the server once paid. Plain browser JavaScript. */
+ *   #/designs/<id>       the poster (SAMPLE across it), checked and fixed
+ *                        automatically, changes in words, paying, and the
+ *                        downloads once paid
+ * Claude Haiku designs each poster as SVG (the design Edge Function); it's
+ * drawn, measured and made into print files here in the browser
+ * (design-poster.js, design-kit.js). Designs made before posters (recipes,
+ * design-canvas.js) can still be downloaded. Plain browser JavaScript. */
 window.DayliDesigns = function (ctx) {
   'use strict';
   var esc = ctx.esc;
@@ -13,26 +15,19 @@ window.DayliDesigns = function (ctx) {
   var $$ = ctx.$$;
   var sb = ctx.sb;
   var C = window.DayliDesignCanvas;
+  var P = window.DayliPoster;
   function L() {
     return window.DayliDesignLayout;
   }
   var FONT_BASE = '../fonts/design/';
   var LOOKS = ['Pub classic', 'Bold', 'Retro', 'Minimal', 'Festive', 'Neon', 'Elegant', 'Hand-drawn'];
-  var PALETTES = [
-    { bg: '#173d2d', ink: '#efe6cf', accent: '#c9a24a', soft: '#efe6cf' },
-    { bg: '#7a1f2b', ink: '#fff3e6', accent: '#ffd166', soft: '#ffd166' },
-    { bg: '#1d2f5c', ink: '#fff4e0', accent: '#f2a541', soft: '#f7d6a0' },
-    { bg: '#f1e9d6', ink: '#1f2a44', accent: '#e07a3f', soft: '#1f2a44' },
-    { bg: '#111111', ink: '#ffffff', accent: '#ff3d7f', soft: '#30e0c8' },
-    { bg: '#fdf6ec', ink: '#2b2b2b', accent: '#2f6b4f', soft: '#e4efe8' },
-  ];
   var ERRORS = {
-    no_goes_left: 'That’s all the free goes for this design. Pick one of these, or start a new design.',
+    no_goes_left: 'That’s all the free goes for this design. Keep this one, or start a new design.',
     daily_limit: 'You’ve made a lot of designs today. Try again tomorrow.',
-    chat_limit: 'That’s all the chat for this design. Use the quick edits, or start a new design.',
-    no_ai: 'Dayli AI isn’t available just now. Try the quick edits, or again in a minute.',
-    no_reference: 'Add a poster under “Styles you like” first (start a new design with one).',
-    no_pictures: 'AI pictures aren’t switched on (no FAL_KEY).',
+    chat_limit: 'That’s all the free changes for this design. Start a new design to keep going.',
+    no_ai: 'Dayli AI isn’t available just now. Please try again in a minute.',
+    no_design: 'Make the poster first.',
+    bad_picture: 'The poster couldn’t be checked. Please try again.',
     ai_failed: 'Dayli AI didn’t answer that time. Please try again.',
     stripe_not_configured: 'Payments aren’t set up yet. Please try again later.',
     bad_size: 'That size doesn’t work. Custom sizes are 50 to 5000 mm each way.',
@@ -194,7 +189,7 @@ window.DayliDesigns = function (ctx) {
   function screenList() {
     ctx.loading();
     Promise.all([
-      sb.from('design_projects').select('id, title, size_key, width_mm, height_mm, variants, chosen, qr_url, updated_at').order('updated_at', { ascending: false }).limit(60),
+      sb.from('design_projects').select('id, title, size_key, width_mm, height_mm, variants, chosen, poster, qr_url, updated_at').order('updated_at', { ascending: false }).limit(60),
       sb.from('design_purchases').select('project_id, status').eq('status', 'paid'),
     ]).then(
       function (r) {
@@ -209,12 +204,12 @@ window.DayliDesigns = function (ctx) {
           '<a class="btn primary" href="#/designs/new">+ New design</a></div>';
         if (!rows.length) {
           html +=
-            '<div class="card empty"><h2>No designs yet</h2><p class="muted">Pick an event and a size, show Dayli AI what you like, and get three designs in seconds. Change anything by chatting.</p><a class="btn primary" href="#/designs/new">Design a poster or banner</a></div>';
+            '<div class="card empty"><h2>No designs yet</h2><p class="muted">Pick an event and a size, show Dayli AI a poster you like, and it designs a new one in that style. Change anything by asking.</p><a class="btn primary" href="#/designs/new">Design a poster or banner</a></div>';
           return ctx.render(html);
         }
         html += '<div class="dz-list">';
         rows.forEach(function (p) {
-          var size = sizeOf(p);
+          var size = p.poster ? posterSize(p.poster) : sizeOf(p);
           html +=
             '<a class="card dz-item" href="#/designs/' +
             esc(p.id) +
@@ -230,9 +225,11 @@ window.DayliDesigns = function (ctx) {
         });
         ctx.render(html + '</div>');
         rows.forEach(function (p) {
-          var v = (p.variants || [])[p.chosen || 0];
           var canvas = $('canvas[data-id="' + p.id + '"]');
-          if (v && canvas) drawDesign(canvas, L().normalise(v), sizeOf(p), previewWidth(sizeOf(p), 'thumb'), p);
+          if (!canvas) return;
+          if (p.poster) return drawPoster(canvas, p.poster, 'thumb', p.qr_url).catch(function () {});
+          var v = (p.variants || [])[p.chosen || 0];
+          if (v) drawDesign(canvas, L().normalise(v), sizeOf(p), previewWidth(sizeOf(p), 'thumb'), p);
         });
       },
       function (err) {
@@ -327,7 +324,7 @@ window.DayliDesigns = function (ctx) {
     }
     var html =
       '<div class="page-head"><div><div class="label">Posters &amp; banners</div><h1>Design a poster or banner</h1><p class="muted">Dayli AI designs it from your event. Print it anywhere.</p></div></div>' +
-      '<div class="dz-steps"><span class="on"><b>1</b>Size and style</span><span><b>2</b>Pick a design</span><span><b>3</b>Download</span></div>' +
+      '<div class="dz-steps"><span class="on"><b>1</b>Size and style</span><span><b>2</b>Your poster</span><span><b>3</b>Download</span></div>' +
       '<div class="dz-cols"><div>' +
       '<div class="card"><h3>Event</h3>' +
       (events.length
@@ -351,7 +348,7 @@ window.DayliDesigns = function (ctx) {
       '<div class="two" id="dz-custom" hidden><label class="field"><span>Width (mm)</span><input type="number" id="dz-w" min="50" max="5000" value="600" /></label><label class="field"><span>Height (mm)</span><input type="number" id="dz-h" min="50" max="5000" value="400" /></label></div>' +
       '<p class="muted small" id="dz-size-note"></p></div>' +
       '</div><div>' +
-      '<div class="card"><h3>Styles you like</h3><p class="muted small">Add up to 3 screenshots or photos of designs you like, such as your past posters. Only use your own designs.</p>' +
+      '<div class="card"><h3>A poster you like</h3><p class="muted small">Add a screenshot or photo of a poster in the style you want, such as one of your past posters (up to 3). Dayli AI designs a new one in that style. Only use your own designs.</p>' +
       '<div class="dz-refs" id="dz-refs"></div><input type="file" id="dz-file" accept="image/*" multiple hidden />' +
       '<div class="field-label" style="margin-top:12px">Colours</div><div class="dz-swatches" id="dz-palette"></div></div>' +
       '<div class="card"><h3>Or pick a look</h3><div class="dz-chips" id="dz-looks">' +
@@ -362,12 +359,13 @@ window.DayliDesigns = function (ctx) {
       '<div class="card dz-toggles">' +
       '<label class="check"><input type="checkbox" id="dz-qr" checked /> <span><b>QR code</b> <span class="muted">to your event page, where people can book</span></span></label>' +
       '<label class="field" id="dz-qr-url-box" hidden><span>QR code goes to</span><input type="url" id="dz-qr-url" placeholder="https://" /></label>' +
-      '<label class="check"><input type="checkbox" id="dz-photo" checked /> <span><b>Use the event photo</b></span></label>' +
-      '<label class="check"><input type="checkbox" id="dz-ai" checked /> <span><b>AI pictures</b> <span class="muted">Dayli AI can draw a picture to go with it</span></span></label></div>' +
+      '</div>' +
       '<div class="notice error" id="dz-error" hidden></div>' +
-      '<div class="row"><button type="button" class="btn primary" id="dz-go">Make 3 designs</button><span class="muted small">Free to try: ' +
+      '<div class="row"><button type="button" class="btn primary" id="dz-go">Make my poster</button><span class="muted small">Free to try: ' +
       esc(s.free_goes) +
-      ' goes per design. Designing is free: you only pay if you download the files.</span></div>' +
+      ' goes and ' +
+      esc(s.chat_limit) +
+      ' changes per design. You only pay if you download the files.</span></div>' +
       '</div></div>';
     ctx.render(html);
 
@@ -378,7 +376,6 @@ window.DayliDesigns = function (ctx) {
       $('#dz-where').placeholder = e ? e.venue_name || '' : 'The Crown, Truro';
       $('#dz-price').placeholder = e ? (e.is_free ? 'Free entry' : '') : '£2 entry';
       $('#dz-qr-url-box').hidden = Boolean(e);
-      $('#dz-photo').closest('label').hidden = !(e && e.cover_image_path);
     }
     function sizeNote() {
       var v = $('#dz-size').value;
@@ -391,7 +388,7 @@ window.DayliDesigns = function (ctx) {
             ? 'Banners keep the words clear of the stand, hems and eyelets, and get a QR code big enough to scan from a few metres.'
             : z && z.tier === 'online'
               ? 'A picture for social media (PNG).'
-              : 'A print-ready PDF with 3mm bleed and crop marks for the print shop.';
+              : 'A print-ready PDF with 3mm bleed for the print shop.';
     }
     function drawRefs() {
       $('#dz-refs').innerHTML =
@@ -477,7 +474,7 @@ window.DayliDesigns = function (ctx) {
       var v = $('#dz-size').value;
       var pack = v === 'pack';
       var body = {
-        action: 'generate',
+        action: 'poster',
         new_id: form.id,
         event_id: ($('#dz-event') || {}).value || null,
         size_key: pack ? 'a4' : v,
@@ -496,8 +493,8 @@ window.DayliDesigns = function (ctx) {
         },
         qr: $('#dz-qr').checked,
         qr_url: $('#dz-qr-url').value || null,
-        use_photo: $('#dz-photo').checked,
-        use_ai_art: $('#dz-ai').checked,
+        use_photo: false,
+        use_ai_art: false,
       };
       Object.keys(body.details).forEach(function (k) {
         if (!body.details[k].trim()) delete body.details[k];
@@ -512,7 +509,7 @@ window.DayliDesigns = function (ctx) {
       invoke(body).then(
         function (res) {
           designing(false);
-          ctx.go('#/designs/' + res.project.id + (pack ? '?pack=1' : '') + (res.picture_failed ? (pack ? '&' : '?') + 'pic=0' : ''));
+          ctx.go('#/designs/' + res.project.id + (pack ? '?pack=1' : ''));
         },
         function (err) {
           designing(false);
@@ -524,7 +521,7 @@ window.DayliDesigns = function (ctx) {
     };
   }
 
-  function designing(on) {
+  function designing(on, title, text) {
     var el = document.getElementById('dz-busy');
     if (!on) {
       if (el) el.remove();
@@ -535,13 +532,84 @@ window.DayliDesigns = function (ctx) {
     el.id = 'dz-busy';
     el.className = 'dz-busy';
     el.innerHTML =
-      '<div class="card"><img class="spin-mark" src="../img/logo.svg" alt="" /><h3>Dayli AI is designing</h3><p class="muted">Three versions, with pictures if you asked for them. This takes about 20 seconds.</p></div>';
+      '<div class="card"><img class="spin-mark" src="../img/logo.svg" alt="" /><h3>' +
+      esc(title || 'Dayli AI is designing your poster') +
+      '</h3><p class="muted">' +
+      esc(text || 'In the style of the poster you added. This takes about 30 seconds.') +
+      '</p></div>';
     document.body.appendChild(el);
+  }
+
+  // --- posters --------------------------------------------------------------------
+
+  function posterSize(entry) {
+    return L().sizeFor(entry.size_key, entry.width_mm, entry.height_mm) || L().sizeFor('a4');
+  }
+  function isPoster(x) {
+    return Boolean(x && x.recipe && x.recipe.kind === 'poster');
+  }
+
+  /** Width (CSS pixels) for a poster's frame in a box. */
+  function frameWidth(frame, box) {
+    var aspect = frame.w / frame.h;
+    var maxH = box === 'big' ? 620 : box === 'thumb' ? 150 : 560;
+    var maxW = box === 'big' ? 720 : box === 'thumb' ? 170 : 460;
+    return Math.round(Math.min(maxW, maxH * aspect));
+  }
+
+  /** Draws a poster with SAMPLE across it (and its QR code). */
+  function drawPoster(canvas, entry, box, qrUrl) {
+    var svg = P.clean(entry.svg);
+    if (!svg) return Promise.reject(new Error('This poster didn’t come out right. Try again.'));
+    var w = frameWidth(entry.frame, box);
+    var h = Math.round((w * entry.frame.h) / entry.frame.w);
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    return P.canvas(svg, entry.frame, Math.round(w * dpr), Math.round(h * dpr), {
+      canvas: canvas,
+      sample: true,
+      qrText: entry.qr ? qrUrl || 'https://daylicalendar.co.uk' : null,
+    }).then(function (c) {
+      c.style.width = w + 'px';
+      c.style.height = h + 'px';
+      return c;
+    });
+  }
+
+  /**
+   * Checks a poster until Dayli is happy with it: HQ measures every word,
+   * then Haiku looks over a picture of it and fixes what's wrong (the server
+   * stops after two rounds). target: { project_id } or { purchase_id, size_key }.
+   */
+  function checkPoster(target, entry, hooks) {
+    var tries = 0;
+    function round(e) {
+      if (e.rounds >= 2 || tries++ >= 3) return Promise.resolve(e);
+      var svg = P.clean(e.svg);
+      if (!svg) return Promise.resolve(e);
+      hooks.status('Checking every word…');
+      return P.measure(svg, e.frame)
+        .then(function (problems) {
+          hooks.status('Dayli AI is looking it over…');
+          var w = 700;
+          return P.canvas(svg, e.frame, w, Math.round((w * e.frame.h) / e.frame.w)).then(function (c) {
+            return invoke(
+              Object.assign({ action: 'poster_check', png: c.toDataURL('image/jpeg', 0.85), code_problems: problems }, target),
+            );
+          });
+        })
+        .then(function (res) {
+          var next = res.poster;
+          if (res.fixed && res.fixed.length) hooks.fixed(next, res.fixed);
+          if (res.done) return next;
+          return round(next);
+        });
+    }
+    return round(entry);
   }
 
   // --- a design -------------------------------------------------------------------
 
-  var view = null; // { project, messages, purchases, settings, query }
+  var view = null; // { project, messages, purchases, settings, query, busy }
 
   function screenProject(id, query) {
     ctx.loading();
@@ -560,13 +628,10 @@ window.DayliDesigns = function (ctx) {
           purchases: r[2].data || [],
           settings: r[3],
           query: query || {},
+          busy: false,
         };
-        view.recipes = (view.project.variants || []).map(function (v) {
-          return L().normalise(v);
-        });
         drawProject();
         if (view.query.paid) waitForPayment(view.query.paid);
-        if (view.query.pic === '0') ctx.toast('A picture couldn’t be drawn this time; the designs use type instead.');
       },
       function (err) {
         ctx.render(ctx.notice('error', esc(friendly(err))));
@@ -580,262 +645,140 @@ window.DayliDesigns = function (ctx) {
   function chatLeft() {
     return Math.max(0, view.settings.chat_limit - view.project.messages_used);
   }
+  function paidOnes() {
+    return view.purchases.filter(function (x) {
+      return x.status === 'paid';
+    });
+  }
 
   function drawProject() {
     var p = view.project;
-    var s = view.settings;
-    var size = sizeOf(p);
-    var paid = view.purchases.filter(function (x) {
-      return x.status === 'paid';
-    });
-    var chosen = p.chosen || 0;
-    var html =
+    var paid = paidOnes();
+    var head =
       '<div class="page-head"><div><div class="label"><a href="#/designs">Posters &amp; banners</a></div><h1>' +
       esc(p.title || 'Your design') +
       '</h1><p class="muted">' +
-      (paid.length ? 'Paid: your files are below.' : 'Pick a design, change anything, then download it.') +
-      '</p></div></div>' +
+      (paid.length ? 'Paid: your files are below.' : 'Change anything by asking, then download it.') +
+      '</p></div></div>';
+    if (!p.poster) {
+      // Made with the older designer (three versions): its files only.
+      ctx.render(
+        head +
+          ctx.notice('info', 'This design was made with Dayli’s older designer. <a href="#/designs/new' + (p.event_id ? '?event=' + esc(p.event_id) : '') + '">Start a new design</a> for a poster in the style you like.') +
+          (paid.length ? '<div id="dz-downloads"></div>' : ''),
+      );
+      if (paid.length) drawDownloads(paid);
+      return;
+    }
+    var s = view.settings;
+    var size = posterSize(p.poster);
+    var price = priceFor(size, s);
+    var html =
+      head +
       '<div class="dz-steps"><span class="done"><b>1</b>Size and style</span><span class="' +
       (paid.length ? 'done' : 'on') +
-      '"><b>2</b>Pick a design</span><span class="' +
+      '"><b>2</b>Your poster</span><span class="' +
       (paid.length ? 'on' : '') +
       '"><b>3</b>Download</span></div>' +
       (paid.length ? '<div id="dz-downloads"></div>' : '') +
       '<div class="dz-cols wide"><div>' +
+      '<div class="dz-stage"><button type="button" class="dz-poster" id="dz-open" aria-label="See it bigger"><canvas id="dz-poster"></canvas></button></div>' +
+      '<p class="dz-status muted small" id="dz-status" role="status"></p>' +
       '<div class="row dz-sizebar"><label class="field" style="margin:0;flex:1;min-width:220px"><span>Size</span>' +
-      sizeSelect('dz-size', p.size_key, null, false) +
+      sizeSelect('dz-size', size.key, null, false) +
       '</label>' +
-      (p.size_key === 'custom' ? '<span class="muted small">' + esc(size.dims) + '</span>' : '') +
+      (size.key === 'custom' ? '<span class="muted small">' + esc(size.dims) + '</span>' : '') +
       '</div>' +
-      '<div class="dz-designs">' +
-      view.recipes
-        .map(function (r, i) {
-          return (
-            '<button type="button" class="dz-design' +
-            (i === chosen ? ' on' : '') +
-            '" data-i="' +
-            i +
-            '" aria-label="Design ' +
-            (i + 1) +
-            '"><span class="dz-name">' +
-            (i + 1) +
-            ' · ' +
-            esc(r.name || ['Classic', 'Bold', 'Retro'][i] || 'Design') +
-            '</span><canvas></canvas></button>'
-          );
-        })
-        .join('') +
-      '</div>' +
-      '<div class="row" style="margin-top:6px"><button type="button" class="btn" id="dz-more"' +
+      '<div class="row" style="margin-top:10px"><button type="button" class="btn" id="dz-more"' +
       (goesLeft() ? '' : ' disabled') +
-      '>Try 3 more</button><span class="muted small">' +
+      '>Try a new design</button><span class="muted small">' +
       goesLeft() +
       (goesLeft() === 1 ? ' free go' : ' free goes') +
-      ' left · click a design to pick it, again to see it bigger</span></div>' +
-      (ctx.isAdmin && ctx.isAdmin() ? freeCard() : '') +
+      ' left</span></div>' +
       '</div><div>' +
-      '<div class="card"><h3 id="dz-edit-title">Change design ' +
-      (chosen + 1) +
-      '</h3>' +
-      '<label class="field"><span>Headline</span><input type="text" id="dz-e-headline" maxlength="60" /></label>' +
-      '<label class="field"><span>Extra line</span><input type="text" id="dz-e-sub" maxlength="90" /></label>' +
-      '<div class="field-label">Colours</div><div class="dz-swatches" id="dz-e-pal"></div>' +
-      '<div class="row" style="margin-top:10px"><span class="field-label" style="margin:0">Headline size</span><button type="button" class="btn small" id="dz-smaller" aria-label="Smaller">A−</button><button type="button" class="btn small" id="dz-bigger" aria-label="Bigger">A+</button>' +
-      '<label class="check" style="margin:0"><input type="checkbox" id="dz-e-qr" /> <span>QR code</span></label></div></div>' +
-      '<div class="card dz-chat"><h3>Ask Dayli AI</h3><div class="dz-msgs" id="dz-msgs"></div>' +
-      '<form class="dz-say" id="dz-say"><button type="button" class="btn small" id="dz-clip" title="Add your logo" aria-label="Add your logo">+ Logo</button><input type="text" id="dz-msg" maxlength="600" placeholder="Make the headline bigger, add a gold circle…" autocomplete="off" /><button class="btn primary small" type="submit">Send</button></form>' +
-      '<input type="file" id="dz-logo" accept="image/png,image/jpeg,image/webp" hidden />' +
-      '<p class="muted small" id="dz-chat-left">' +
-      chatLeft() +
-      ' messages left for this design</p></div>' +
+      '<div class="card dz-chat"><h3>Ask for changes</h3><div class="dz-msgs" id="dz-msgs"></div>' +
+      '<form class="dz-say" id="dz-say"><input type="text" id="dz-msg" maxlength="600" placeholder="Make the title bigger, use more gold…" autocomplete="off" /><button class="btn primary small" type="submit">Send</button></form>' +
+      '<p class="muted small" id="dz-chat-left"></p></div>' +
       '<div class="card dz-pay"><div class="between row"><span>' +
       esc(size.label) +
       (size.tier === 'online' ? ', PNG' : ', print-ready PDF') +
       '</span><b>' +
-      money(priceFor(size, s)) +
+      money(price) +
       '</b></div><p class="muted small">' +
       (size.tier === 'online'
         ? 'Full size, no SAMPLE mark.'
         : size.tier === 'banner'
-          ? 'Full size for the printer, no SAMPLE mark, fonts built in.'
-          : 'No SAMPLE mark, 3mm bleed and crop marks for the print shop.') +
+          ? 'Full size for the printer, no SAMPLE mark, with bleed.'
+          : 'No SAMPLE mark, with 3mm bleed for the print shop.') +
       '</p><button type="button" class="btn primary block" id="dz-buy">Pay ' +
-      money(priceFor(size, s)) +
+      money(price) +
       ' and download</button>' +
       '<div class="dz-pack' +
       (view.query.pack ? ' hl' : '') +
       '"><b>Event pack ' +
       money(s.price_pack_pence) +
-      '</b> · this design in every size: A4, A5, pull-up banner, PVC banner, Instagram post and story, Facebook cover. <button type="button" class="linkish" id="dz-buy-pack">Get the pack</button></div>' +
+      '</b> · this poster in every size: A4, A5, pull-up banner, PVC banner, Instagram post and story, Facebook cover. <button type="button" class="linkish" id="dz-buy-pack">Get the pack</button></div>' +
       '<div class="notice error" id="dz-pay-error" hidden></div></div>' +
       '</div></div>';
     ctx.render(html);
-    drawCanvases();
-    fillEdits();
     drawMessages();
-    if (ctx.isAdmin && ctx.isAdmin()) bindFree();
+    showPoster();
     if (paid.length) drawDownloads(paid);
     bindProject();
+    if (p.poster.rounds < 2) runCheck();
   }
 
-  // --- Freestyle (testing, admins only) ---------------------------------------------
-
-  var FREE_MODELS = [
-    ['fal-ai/nano-banana/edit', 'Nano Banana (Google)'],
-    ['fal-ai/bytedance/seedream/v4/edit', 'Seedream 4 (ByteDance)'],
-    ['fal-ai/qwen-image-edit', 'Qwen Image Edit'],
-    ['fal-ai/flux-pro/kontext', 'FLUX Kontext Pro'],
-  ];
-
-  function freeCard() {
-    var f = view.project.freestyle || {};
-    return (
-      '<div class="card dz-free" style="margin-top:16px"><h3>Freestyle <span class="tag warn">test · admins only</span></h3>' +
-      '<p class="muted small">One poster drawn whole by an image AI in the style of the poster you added, with this design’s words. About 3–4p each. Only admins see this.</p>' +
-      '<div class="row"><select id="dz-free-model">' +
-      FREE_MODELS.map(function (m) {
-        return '<option value="' + m[0] + '"' + (f.model === m[0] ? ' selected' : '') + '>' + esc(m[1]) + '</option>';
-      }).join('') +
-      '</select><input type="text" id="dz-free-notes" maxlength="300" placeholder="Anything to change? (optional)" style="flex:1;min-width:180px" />' +
-      '<button type="button" class="btn primary" id="dz-free-go">Make 1 poster</button></div>' +
-      '<div class="notice error" id="dz-free-error" hidden></div>' +
-      '<div id="dz-free-out" style="margin-top:12px"></div></div>'
-    );
+  function status(text) {
+    var el = $('#dz-status');
+    if (el) el.textContent = text || '';
   }
 
-  function drawFree() {
-    var out = $('#dz-free-out');
-    var f = view.project.freestyle;
-    if (!out) return;
-    if (!f || !f.path) {
-      out.innerHTML = '<p class="muted small">No freestyle poster yet.</p>';
-      return;
-    }
-    var label = (FREE_MODELS.filter(function (m) { return m[0] === f.model; })[0] || [0, f.model])[1];
-    out.innerHTML = '<div class="muted small" style="margin-bottom:6px">' + esc(label) + '</div><canvas></canvas>';
-    pictureUrl(f.path)
-      .then(loadImage)
-      .then(function (img) {
-        if (!img) return (out.innerHTML = '<p class="muted small">Couldn’t load the poster.</p>');
-        return C.loadFonts(FONT_BASE).then(function () {
-          var w = 100;
-          var h = (100 * img.naturalHeight) / img.naturalWidth;
-          var q = w * 0.2;
-          var drawing = {
-            w: w,
-            h: h,
-            bleed: 0,
-            items: [
-              { t: 'image', key: 'art', x: 0, y: 0, w: w, h: h, clip: 'rect', fit: 'cover' },
-              { t: 'qr', x: w - q - w * 0.03, y: h - q - w * 0.03, size: q, fg: '#111111', bg: '#ffffff' },
-            ],
-          };
-          C.draw(out.querySelector('canvas'), drawing, {
-            width: Math.min(360, out.clientWidth || 360),
-            images: { art: img },
-            qrText: view.project.qr_url || 'https://daylicalendar.co.uk',
-            watermark: true,
-          });
-        });
-      });
-  }
-
-  function bindFree() {
-    drawFree();
-    var btn = $('#dz-free-go');
-    if (!btn) return;
-    btn.onclick = function () {
-      var box = $('#dz-free-error');
-      box.hidden = true;
-      ctx.setBusy(btn, true, 'Drawing…');
-      designing(true);
-      invoke({
-        action: 'freestyle',
-        project_id: view.project.id,
-        model: $('#dz-free-model').value,
-        notes: $('#dz-free-notes').value,
-      }).then(
-        function (res) {
-          designing(false);
-          ctx.setBusy(btn, false);
-          view.project = res.project;
-          drawFree();
-        },
-        function (err) {
-          designing(false);
-          ctx.setBusy(btn, false);
-          box.hidden = false;
-          box.textContent = friendly(err);
-        },
-      );
-    };
-  }
-
-  function drawCanvases() {
-    var size = sizeOf(view.project);
-    $$('.dz-design').forEach(function (b) {
-      var r = view.recipes[Number(b.dataset.i)];
-      if (r) drawDesign(b.querySelector('canvas'), r, size, previewWidth(size, 'card'), view.project);
+  function showPoster() {
+    var canvas = $('#dz-poster');
+    if (!canvas) return;
+    drawPoster(canvas, view.project.poster, 'card', view.project.qr_url).catch(function (err) {
+      status(friendly(err));
     });
   }
 
-  function current() {
-    return view.recipes[view.project.chosen || 0];
-  }
-
-  function fillEdits() {
-    var r = current();
-    if (!r) return;
-    $('#dz-e-headline').value = r.headline;
-    $('#dz-e-sub').value = r.subline;
-    $('#dz-e-qr').checked = r.qr;
-    var pals = [r.palette].concat(
-      PALETTES.filter(function (p) {
-        return p.bg !== r.palette.bg;
-      }).slice(0, 5),
-    );
-    $('#dz-e-pal').innerHTML = pals
-      .map(function (p, i) {
-        return (
-          '<button type="button" class="dz-swatch dz-pal' +
-          (i === 0 ? ' on' : '') +
-          '" data-i="' +
-          i +
-          '" style="background:linear-gradient(135deg,' +
-          esc(p.bg) +
-          ' 55%,' +
-          esc(p.accent) +
-          ' 55%)" aria-label="Colours ' +
-          (i + 1) +
-          '"></button>'
-        );
-      })
-      .join('');
-    $$('#dz-e-pal .dz-pal').forEach(function (b) {
-      b.onclick = function () {
-        edit({ palette: pals[Number(b.dataset.i)] });
-        fillEdits();
-      };
+  function lockPoster(on) {
+    view.busy = on;
+    ['#dz-more', '#dz-size', '#dz-buy', '#dz-buy-pack'].forEach(function (sel) {
+      var el = $(sel);
+      if (el) el.disabled = on || (sel === '#dz-more' && !goesLeft());
     });
+    var input = $('#dz-msg');
+    if (input) input.disabled = on || !chatLeft();
+    var left = $('#dz-chat-left');
+    if (left) left.textContent = chatLeft() + (chatLeft() === 1 ? ' free change' : ' free changes') + ' left for this design';
   }
 
-  var saveTimer = null;
-  function edit(change) {
-    var i = view.project.chosen || 0;
-    view.recipes[i] = L().normalise(Object.assign({}, view.recipes[i], change));
-    var b = $('.dz-design[data-i="' + i + '"]');
-    if (b) drawDesign(b.querySelector('canvas'), view.recipes[i], sizeOf(view.project), previewWidth(sizeOf(view.project), 'card'), view.project);
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () {
-      invoke({ action: 'save', project_id: view.project.id, variants: view.recipes }).then(
-        function (res) {
-          view.project = res.project;
-        },
-        function (err) {
-          ctx.toast(friendly(err));
-        },
-      );
-    }, 700);
+  /** The automatic check after every go, change and new size. */
+  function runCheck() {
+    var id = view.project.id;
+    lockPoster(true);
+    var fixes = 0;
+    checkPoster({ project_id: id }, view.project.poster, {
+      status: status,
+      fixed: function (next, problems) {
+        if (!view || view.project.id !== id) return;
+        fixes += problems.length;
+        view.project.poster = next;
+        showPoster();
+      },
+    }).then(
+      function (done) {
+        if (!view || view.project.id !== id) return;
+        view.project.poster = done;
+        lockPoster(false);
+        status(fixes ? 'Checked: Dayli AI tidied up ' + fixes + (fixes === 1 ? ' thing.' : ' things.') : 'Checked: every word is clear.');
+      },
+      function (err) {
+        if (!view || view.project.id !== id) return;
+        lockPoster(false);
+        status('Couldn’t finish checking it: ' + friendly(err));
+      },
+    );
   }
 
   function drawMessages() {
@@ -843,7 +786,7 @@ window.DayliDesigns = function (ctx) {
     if (!box) return;
     if (!view.messages.length) {
       box.innerHTML =
-        '<p class="muted small">Tell Dayli AI what to change, in your own words: “make it Christmassy”, “put the bar tab in a gold circle”, “draw a pint glass”, “make it a pull-up banner”.</p>';
+        '<p class="muted small">Tell Dayli AI what to change, in your own words: “make it Christmassy”, “bigger title”, “add balloons”, “use dark green and gold”.</p>';
       return;
     }
     box.innerHTML = view.messages
@@ -855,87 +798,58 @@ window.DayliDesigns = function (ctx) {
   }
 
   function bindProject() {
-    $$('.dz-design').forEach(function (b) {
-      b.onclick = function () {
-        var i = Number(b.dataset.i);
-        if (i === (view.project.chosen || 0)) return openBig(i);
-        view.project.chosen = i;
-        $$('.dz-design').forEach(function (x) {
-          x.classList.toggle('on', x === b);
-        });
-        $('#dz-edit-title').textContent = 'Change design ' + (i + 1);
-        fillEdits();
-        invoke({ action: 'save', project_id: view.project.id, chosen: i }).catch(function () {});
-      };
-    });
+    lockPoster(view.busy);
+    $('#dz-open').onclick = openBig;
     $('#dz-size').onchange = function () {
       var v = this.value;
-      var body = { action: 'save', project_id: view.project.id, size_key: v };
+      var p = view.project;
+      var was = posterSize(p.poster);
+      var body = { action: 'poster_resize', project_id: p.id, size_key: v, qr: p.poster.qr || (was.tier === 'online' && Boolean(p.qr_url)) };
       if (v === 'custom') {
-        var w = Number(prompt('Width in millimetres (50 to 5000)', '600'));
-        var h = Number(prompt('Height in millimetres (50 to 5000)', '400'));
-        body.width_mm = w;
-        body.height_mm = h;
+        body.width_mm = Number(prompt('Width in millimetres (50 to 5000)', '600'));
+        body.height_mm = Number(prompt('Height in millimetres (50 to 5000)', '400'));
       }
+      designing(true, 'Dayli AI is reshaping your poster', 'The same design, rearranged for the new size. About 20 seconds.');
       invoke(body).then(
         function (res) {
+          designing(false);
           view.project = res.project;
           drawProject();
         },
         function (err) {
+          designing(false);
           ctx.toast(friendly(err));
           drawProject();
         },
       );
     };
-    var hl = $('#dz-e-headline');
-    hl.oninput = function () {
-      edit({ headline: hl.value });
-    };
-    var sub = $('#dz-e-sub');
-    sub.oninput = function () {
-      edit({ subline: sub.value });
-    };
-    $('#dz-e-qr').onchange = function () {
-      edit({ qr: this.checked });
-    };
-    $('#dz-bigger').onclick = function () {
-      edit({ scale: Math.min(1.4, current().scale + 0.1) });
-    };
-    $('#dz-smaller').onclick = function () {
-      edit({ scale: Math.max(0.7, current().scale - 0.1) });
-    };
     $('#dz-more').onclick = function () {
-      var btn = this;
       var p = view.project;
-      ctx.setBusy(btn, true, 'Designing…');
+      var size = posterSize(p.poster);
       designing(true);
       invoke({
-        action: 'generate',
+        action: 'poster',
         project_id: p.id,
-        size_key: p.size_key,
-        width_mm: p.width_mm,
-        height_mm: p.height_mm,
+        size_key: size.key,
+        width_mm: p.poster.width_mm,
+        height_mm: p.poster.height_mm,
+        title: p.title,
         look: p.look,
         notes: p.notes,
         palette: p.palette,
         details: p.details,
-        qr: current() ? current().qr : true,
+        qr: p.poster.qr || (size.tier === 'online' && Boolean(p.qr_url)),
         qr_url: p.qr_url,
-        use_photo: p.use_photo,
-        use_ai_art: p.use_ai_art,
+        use_photo: false,
+        use_ai_art: false,
       }).then(
         function (res) {
           designing(false);
           view.project = res.project;
-          view.recipes = (res.project.variants || []).map(function (v) {
-            return L().normalise(v);
-          });
           drawProject();
         },
         function (err) {
           designing(false);
-          ctx.setBusy(btn, false);
           ctx.toast(friendly(err));
         },
       );
@@ -944,30 +858,9 @@ window.DayliDesigns = function (ctx) {
       e.preventDefault();
       var input = $('#dz-msg');
       var text = input.value.trim();
-      if (!text) return;
-      say({ message: text });
+      if (!text || view.busy) return;
       input.value = '';
-    };
-    $('#dz-clip').onclick = function () {
-      $('#dz-logo').click();
-    };
-    $('#dz-logo').onchange = function () {
-      var file = this.files && this.files[0];
-      this.value = '';
-      if (!file) return;
-      if (file.size > 4 * 1024 * 1024) return ctx.toast('That logo is over 4 MB. Try a smaller file.');
-      var ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
-      var path = ctx.uid() + '/' + view.project.id + '/logo-' + Date.now() + '.' + ext;
-      var url = URL.createObjectURL(file);
-      loadImage(url).then(function (img) {
-        sb.storage
-          .from('design-uploads')
-          .upload(path, file, { contentType: file.type || 'image/jpeg' })
-          .then(function (r) {
-            if (r.error) return ctx.toast('Couldn’t add that logo: ' + r.error.message);
-            say({ logo_path: path, logo_ratio: img ? ratio(img) : null, label: 'Added my logo' });
-          });
-      });
+      say(text);
     };
     $('#dz-buy').onclick = function () {
       pay('single', this);
@@ -977,40 +870,36 @@ window.DayliDesigns = function (ctx) {
     };
   }
 
-  function say(body) {
-    var label = body.message || body.label;
-    view.messages.push({ role: 'user', body: label });
-    view.messages.push({ role: 'assistant', body: '…' });
+  function say(text) {
+    var id = view.project.id;
+    view.messages.push({ role: 'user', body: text });
+    view.messages.push({ role: 'assistant', body: 'Changing it…' });
     drawMessages();
     var sending = view.messages[view.messages.length - 1];
-    invoke(Object.assign({ action: 'chat', project_id: view.project.id, variant: view.project.chosen || 0 }, body)).then(
+    lockPoster(true);
+    status('Dayli AI is making your change…');
+    invoke({ action: 'poster_chat', project_id: id, message: text }).then(
       function (res) {
+        if (!view || view.project.id !== id) return;
         sending.body = res.reply || 'Done.';
-        if (!body.message) view.messages.splice(view.messages.length - 2, 1);
-        var sizeChanged = res.project.size_key !== view.project.size_key;
         view.project = res.project;
-        view.recipes = (res.project.variants || []).map(function (v) {
-          return L().normalise(v);
-        });
-        if (sizeChanged) return drawProject();
         drawMessages();
-        $('#dz-chat-left').textContent = chatLeft() + ' messages left for this design';
-        var i = view.project.chosen || 0;
-        var b = $('.dz-design[data-i="' + i + '"]');
-        if (b) drawDesign(b.querySelector('canvas'), view.recipes[i], sizeOf(view.project), previewWidth(sizeOf(view.project), 'card'), view.project);
-        fillEdits();
+        showPoster();
+        runCheck();
       },
       function (err) {
+        if (!view || view.project.id !== id) return;
         sending.body = friendly(err);
         drawMessages();
+        lockPoster(false);
+        status('');
       },
     );
   }
 
-  function openBig(i) {
-    var r = view.recipes[i];
-    if (!r) return;
-    var size = sizeOf(view.project);
+  function openBig() {
+    var entry = view.project.poster;
+    var size = posterSize(entry);
     var el = document.createElement('div');
     el.className = 'dz-busy dz-big';
     el.innerHTML = '<div class="card"><canvas></canvas><div class="row between" style="margin-top:10px"><span class="muted small">' + esc(size.label + ' · ' + size.dims) + '</span><button type="button" class="btn">Close</button></div></div>';
@@ -1022,12 +911,15 @@ window.DayliDesigns = function (ctx) {
     el.onclick = function (e) {
       if (e.target === el) close();
     };
-    drawDesign(el.querySelector('canvas'), r, size, previewWidth(size, 'big'), view.project);
+    drawPoster(el.querySelector('canvas'), entry, 'big', view.project.qr_url).catch(function (err) {
+      ctx.toast(friendly(err));
+      close();
+    });
   }
 
   function pay(product, btn) {
     ctx.setBusy(btn, true, 'Opening payment…');
-    invoke({ action: 'checkout', project_id: view.project.id, variant: view.project.chosen || 0, product: product }).then(
+    invoke({ action: 'checkout', project_id: view.project.id, product: product }).then(
       function (res) {
         location.href = res.url;
       },
@@ -1095,9 +987,11 @@ window.DayliDesigns = function (ctx) {
             );
           })
           .join('') +
-        '</div><p class="muted small">For the print shop: full-size PDFs' +
-        (sizes.some(function (z) { return z.tier === 'print'; }) ? ' with 3mm bleed and crop marks' : '') +
-        ', fonts built in. Colours can print slightly duller than on screen. Saved here to download again any time.</p><p class="muted small dz-progress" hidden></p></div>';
+        '</div><p class="muted small">' +
+        (isPoster(x)
+          ? 'For the print shop: full-size PDFs with bleed (3mm on posters and flyers) and the trim marked. Each size is checked over before it downloads. '
+          : 'For the print shop: full-size PDFs' + (sizes.some(function (z) { return z.tier === 'print'; }) ? ' with 3mm bleed and crop marks' : '') + ', fonts built in. ') +
+        'Colours can print slightly duller than on screen. Saved here to download again any time.</p><p class="muted small dz-progress" hidden></p></div>';
     });
     $('#dz-downloads').innerHTML = html;
     $$('#dz-downloads .dz-files').forEach(function (card) {
@@ -1105,9 +999,14 @@ window.DayliDesigns = function (ctx) {
       $$('button[data-key]', card).forEach(function (b) {
         b.onclick = function () {
           ctx.setBusy(b, true, 'Making…');
-          fileFor(x, b.dataset.key).then(
+          var note = $('.dz-progress', card);
+          fileFor(x, b.dataset.key, function (text) {
+            note.hidden = !text;
+            note.textContent = text || '';
+          }).then(
             function (f) {
               ctx.setBusy(b, false);
+              note.hidden = true;
               saveFile(f.blob || null, f.name, f.url);
             },
             function (err) {
@@ -1136,8 +1035,50 @@ window.DayliDesigns = function (ctx) {
     return picCache[x.id];
   }
 
+  /** A paid poster at one size: made (pack sizes) and checked, then drawn. */
+  function posterFile(x, key, progress) {
+    var size = L().sizeFor(key, x.width_mm, x.height_mm);
+    if (!size) return Promise.reject(new Error('That size isn’t part of this purchase.'));
+    var name = ('Dayli - ' + (x.title || 'Poster') + ' - ' + size.label).replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ');
+    var have = x.recipe.sizes[key];
+    progress('Making the ' + size.label + '…');
+    var made = have
+      ? Promise.resolve(have)
+      : invoke({ action: 'poster_size', purchase_id: x.id, size_key: key }).then(function (res) {
+          x.recipe.sizes[key] = res.poster;
+          return res.poster;
+        });
+    return made
+      .then(function (entry) {
+        return checkPoster({ purchase_id: x.id, size_key: key }, entry, {
+          status: function (t) {
+            progress(size.label + ': ' + t);
+          },
+          fixed: function (next) {
+            x.recipe.sizes[key] = next;
+          },
+        });
+      })
+      .then(function (entry) {
+        x.recipe.sizes[key] = entry;
+        var svg = P.clean(entry.svg);
+        if (!svg) throw new Error('This poster didn’t come out right. Please contact us.');
+        progress('Drawing the ' + size.label + ' file…');
+        var opts = { qrText: entry.qr ? x.qr_url || 'https://daylicalendar.co.uk' : null, title: x.title || 'Poster' };
+        if (size.tier === 'online') {
+          return P.png(svg, entry.frame, size, opts).then(function (blob) {
+            return { name: name + '.png', blob: blob };
+          });
+        }
+        return P.pdf(svg, entry.frame, size, opts).then(function (blob) {
+          return { name: name + '.pdf', blob: blob };
+        });
+      });
+  }
+
   /** One file of a purchase: { name, url } for a PDF, { name, blob } for a PNG. */
-  function fileFor(x, key) {
+  function fileFor(x, key, progress) {
+    if (isPoster(x)) return posterFile(x, key, progress || function () {});
     var size = L().sizeFor(key, x.width_mm, x.height_mm);
     if (size && size.tier === 'online') {
       return cleanPictures(x).then(function (imgs) {
@@ -1185,7 +1126,10 @@ window.DayliDesigns = function (ctx) {
       }
       var z = sizes[i++];
       note.textContent = 'Making ' + i + ' of ' + sizes.length + ': ' + z.label + '…';
-      fileFor(x, z.key)
+      var n = i;
+      fileFor(x, z.key, function (text) {
+        note.textContent = n + ' of ' + sizes.length + ': ' + text;
+      })
         .then(function (f) {
           if (f.blob) return f.blob.arrayBuffer().then(function (b) { return { name: f.name, bytes: new Uint8Array(b) }; });
           return fetch(f.raw_url || f.url).then(function (r) {
@@ -1209,7 +1153,7 @@ window.DayliDesigns = function (ctx) {
   // --- routing ------------------------------------------------------------------------
 
   function screen(parts, query) {
-    if (!window.DayliDesignLayout || !C) return ctx.render(ctx.notice('error', 'Designs didn’t load. Refresh the page.'));
+    if (!window.DayliDesignLayout || !window.DayliDesignKit || !C || !P) return ctx.render(ctx.notice('error', 'Designs didn’t load. Refresh the page.'));
     if (!parts[1]) return screenList();
     if (parts[1] === 'new') return screenNew(query || {});
     return screenProject(parts[1], query || {});
