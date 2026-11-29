@@ -58,22 +58,135 @@ window.DayliCredits = function (ctx) {
     });
   }
 
-  function buy(pack, btn) {
-    ctx.setBusy(btn, true, 'Opening payment…');
-    invoke({ action: 'checkout', pack: pack }).then(
-      function (res) {
-        location.href = res.url;
-      },
-      function (err) {
-        ctx.setBusy(btn, false);
-        ctx.toast(err && err.message === 'stripe_not_configured' ? 'Payments aren’t set up yet.' : ctx.friendly(err));
-      },
-    );
-  }
-
   var PACK_NOTE = { small: '', mid: 'Most popular', large: 'Best value' };
 
+  /**
+   * Buying credits without leaving the page: the packs in a popup; paying in
+   * a Stripe window over it (or, if the browser blocks windows, Stripe in this
+   * tab, coming back to this page). Resolves the new summary once the credits
+   * are in, or null if they close it.
+   */
+  function buyPopup(opts) {
+    opts = opts || {};
+    return summary().then(function (s) {
+      return new Promise(function (resolve) {
+        var el = document.createElement('div');
+        el.className = 'dz-busy cr-pop';
+        el.innerHTML =
+          '<div class="card" role="dialog" aria-modal="true" aria-label="Buy Dayli credits"><div class="row between"><h3 style="margin:0">' +
+          esc(opts.title || 'Buy Dayli credits') +
+          '</h3><button type="button" class="linkish" data-close aria-label="Close">Close</button></div>' +
+          (opts.need ? '<p class="muted small">You need ' + esc(credits(opts.need)) + ' and have ' + esc(credits(s.balance)) + '.</p>' : '<p class="muted small">You have ' + esc(credits(s.balance)) + '.</p>') +
+          '<div class="cr-packs">' +
+          (s.packs || [])
+            .map(function (k) {
+              return (
+                '<div class="card cr-pack' +
+                (k.pack === 'mid' ? ' hl' : '') +
+                '">' +
+                (PACK_NOTE[k.pack] ? '<span class="cr-tag">' + esc(PACK_NOTE[k.pack]) + '</span>' : '') +
+                '<div class="cr-big">' +
+                n(k.credits) +
+                '<span> credits</span></div><div class="cr-price">' +
+                esc(pounds(k.pence)) +
+                '</div><button type="button" class="btn' +
+                (k.pack === 'mid' ? ' primary' : '') +
+                ' block" data-pack="' +
+                esc(k.pack) +
+                '">Buy</button></div>'
+              );
+            })
+            .join('') +
+          '</div><p class="muted small">Credits last ' +
+          esc(s.expiry_months) +
+          ' months, can only be used on Dayli, and can’t be exchanged for money. You pay securely with Stripe.</p></div>';
+        document.body.appendChild(el);
+        var stop = false;
+        function close(v) {
+          stop = true;
+          el.remove();
+          resolve(v || null);
+        }
+        el.querySelector('[data-close]').onclick = function () {
+          close(null);
+        };
+        el.onclick = function (e) {
+          if (e.target === el) close(null);
+        };
+        $$('[data-pack]', el).forEach(function (b) {
+          b.onclick = function () {
+            // Opened now (in the click), so the browser allows it.
+            var win = window.open('', 'dayli-pay', 'width=520,height=780');
+            ctx.setBusy(b, true, 'Opening…');
+            invoke({ action: 'checkout', pack: b.dataset.pack, popup: Boolean(win), back: location.hash.split('?')[0] }).then(
+              function (res) {
+                if (!win) {
+                  location.href = res.url;
+                  return;
+                }
+                win.location = res.url;
+                $('.cr-packs', el).innerHTML =
+                  '<div class="cr-wait"><span class="spin"></span><div><b>Finish paying in the Stripe window.</b><br /><span class="muted small">Your credits appear here as soon as it’s paid.</span></div></div>';
+                waitForLot(res.lot_id);
+              },
+              function (err) {
+                if (win) win.close();
+                ctx.setBusy(b, false);
+                ctx.toast(err && err.message === 'stripe_not_configured' ? 'Payments aren’t set up yet.' : ctx.friendly(err));
+              },
+            );
+          };
+        });
+        function waitForLot(lot) {
+          var tries = 0;
+          (function check() {
+            if (stop) return;
+            sb.from('credit_lots')
+              .select('status, credits')
+              .eq('id', lot)
+              .maybeSingle()
+              .then(function (r) {
+                if (stop) return;
+                if (r.data && r.data.status === 'active') {
+                  refresh().then(function (fresh) {
+                    $('.cr-packs', el).innerHTML =
+                      '<div class="cr-wait"><span class="tick">✓</span><div><b>' +
+                      esc(credits(r.data.credits)) +
+                      ' added.</b><br /><span class="muted small">You now have ' +
+                      esc(credits(fresh.balance)) +
+                      '.</span></div></div>';
+                    setTimeout(function () {
+                      close(fresh);
+                    }, 1400);
+                  });
+                  return;
+                }
+                if (r.data && r.data.status === 'lapsed') return close(null);
+                if (tries++ > 300) return close(null);
+                setTimeout(check, 2000);
+              });
+          })();
+        }
+      });
+    });
+  }
+
   function screen(query) {
+    query = query || {};
+    // The Stripe window, once paid: the page that opened it is waiting.
+    if (query.popup && window.opener) {
+      ctx.render(
+        '<div class="card empty"><h2>' +
+          (query.cancelled ? 'Payment cancelled' : 'Thanks!') +
+          '</h2><p class="muted">' +
+          (query.cancelled ? 'Nothing was charged.' : 'Your credits are being added.') +
+          ' You can close this window.</p></div>',
+      );
+      setTimeout(function () {
+        window.close();
+      }, 1500);
+      return;
+    }
     ctx.loading();
     Promise.all([
       refresh(),
@@ -153,7 +266,9 @@ window.DayliCredits = function (ctx) {
     ctx.render(html);
     $$('.cr-pack button[data-pack]').forEach(function (b) {
       b.onclick = function () {
-        buy(b.dataset.pack, b);
+        buyPopup().then(function (fresh) {
+          if (fresh) screen({});
+        });
       };
     });
     if (query.bought) waitForPack(query.bought);
@@ -219,5 +334,5 @@ window.DayliCredits = function (ctx) {
     })();
   }
 
-  return { screen: screen, summary: summary, refresh: refresh, credits: credits };
+  return { screen: screen, summary: summary, refresh: refresh, credits: credits, buyPopup: buyPopup };
 };

@@ -9993,3 +9993,32 @@ html.hq .hq-sec-add {
     padding-bottom: calc(10px + env(safe-area-inset-bottom));
   }
 }
+.cr-pop .card[role='dialog'] {
+  max-width: 720px;
+  width: 100%;
+  text-align: left;
+}
+.cr-pop .cr-packs {
+  margin-top: 12px;
+}
+.cr-wait {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 18px 6px;
+}
+.dzc-edit {
+  display: block;
+  margin: 4px 0 0 auto;
+  border: 0;
+  background: none;
+  color: inherit;
+  opacity: 0.85;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+}

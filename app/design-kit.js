@@ -427,7 +427,7 @@ function artAsk(opts) {
     var _a;
     return [
         opts.hasSample
-            ? `This is a sample event poster. Write a prompt for an image AI that will paint the ARTWORK for a NEW poster in exactly this style, for this event: ${opts.event}.`
+            ? `This is a sample event poster. Write a prompt for an image AI that will paint the ARTWORK for a NEW poster in exactly this style, for this event: ${opts.event}. The image AI won't see the sample, so describe its style fully: the textures, colours, illustration technique and decorations, and a fresh composition in that spirit.`
             : `Write a prompt for an image AI that will paint the ARTWORK for a striking event poster for: ${opts.event}.`,
         opts.look ? `The organiser's chosen look: ${opts.look}.` : '',
         ((_a = opts.colours) === null || _a === void 0 ? void 0 : _a.length) ? `Colours they like: ${opts.colours.join(', ')}.` : '',

@@ -479,7 +479,7 @@ window.DayliDesigns = function (ctx) {
           ? 'This uses <b>' + esc(cr(cost)) + '</b>. You have ' + esc(cr(have)) + ', so you’ll have ' + esc(cr(have - cost)) + ' left.'
           : 'This needs <b>' + esc(cr(cost)) + '</b> and you have ' + esc(cr(have)) + '. Buy a pack of credits, then come back to this design.') +
         '</p><div class="row" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn" data-no>Cancel</button>' +
-        (enough ? '<button type="button" class="btn primary" data-yes>Use ' + esc(cr(cost)) + '</button>' : '<a class="btn primary" href="#/credits">Buy credits</a>') +
+        (enough ? '<button type="button" class="btn primary" data-yes>Use ' + esc(cr(cost)) + '</button>' : '<button type="button" class="btn primary" data-buy>Buy credits</button>') +
         '</div></div>';
       document.body.appendChild(el);
       function done(v) {
@@ -494,12 +494,27 @@ window.DayliDesigns = function (ctx) {
         yes.onclick = function () {
           done(true);
         };
-      var link = el.querySelector('a[href="#/credits"]');
-      if (link)
-        link.onclick = function () {
+      var buy = el.querySelector('[data-buy]');
+      if (buy)
+        buy.onclick = function () {
           el.remove();
-          resolve(false);
+          buyCredits(cost).then(function (fresh) {
+            if (fresh && fresh.balance >= cost) confirmSpend(what, cost).then(resolve);
+            else resolve(false);
+          });
         };
+    });
+  }
+
+  /** The buy-credits popup; the balance everywhere on the page follows. */
+  function buyCredits(need) {
+    return ctx.credits.buyPopup(need ? { need: need, title: 'Buy credits for this' } : {}).then(function (fresh) {
+      if (fresh) {
+        cs = fresh;
+        showBalance();
+        drawTools();
+      }
+      return fresh;
     });
   }
 
@@ -529,7 +544,12 @@ window.DayliDesigns = function (ctx) {
   }
   function showBalance() {
     var b = $('#dzc-bal');
-    if (b) b.textContent = cs ? cr(cs.balance) : 'Dayli credits';
+    if (!b) return;
+    b.textContent = (cs ? cr(cs.balance) : 'Dayli credits') + ' · Buy';
+    b.onclick = function (e) {
+      e.preventDefault();
+      buyCredits(0);
+    };
   }
   function scrollDown() {
     var m = $('#dzc-msgs');
@@ -544,14 +564,25 @@ window.DayliDesigns = function (ctx) {
     scrollDown();
     return el.querySelector('.dzc-bub');
   }
-  /** Their message. */
-  function me(html) {
+  /** Their message (with a Change or Remove link while it can be changed). */
+  function me(html, edit) {
     var el = document.createElement('div');
     el.className = 'dzc-me';
-    el.innerHTML = html;
+    el.innerHTML = html + (edit ? '<button type="button" class="dzc-edit">' + esc(edit.label || 'Change') + '</button>' : '');
     $('#dzc-msgs').appendChild(el);
+    if (edit)
+      el.querySelector('.dzc-edit').onclick = function () {
+        if (view.busy || view.mode !== 'new') return;
+        edit.run(el);
+      };
     scrollDown();
     return el;
+  }
+  /** Before the poster is made, their answers can be changed. */
+  function lockAnswers() {
+    $$('.dzc-edit').forEach(function (b) {
+      b.remove();
+    });
   }
   function typing(text) {
     var b = ai('<span class="dzc-dots"><i></i><i></i><i></i></span>' + (text ? ' <span class="muted small">' + esc(text) + '</span>' : ''));
@@ -610,7 +641,7 @@ window.DayliDesigns = function (ctx) {
     return { w: Math.round(w), h: Math.round((w * frame.h) / frame.w) };
   }
   function frameOf(size) {
-    return window.DayliDesignKit.posterFrame(size, size.tier !== 'online');
+    return window.DayliDesignKit.posterFrame(size, true);
   }
   function caption(size) {
     var c = $('#dzc-cap');
@@ -785,7 +816,17 @@ window.DayliDesigns = function (ctx) {
         })
         .filter(Boolean);
       if (on.custom && custom) sizes.unshift(custom);
-      me(esc(pack ? 'The event pack' : sizes.map(function (z) { return z.label; }).join(', ')));
+      me(
+        esc(pack ? 'The event pack' : sizes.map(function (z) { return z.label; }).join(', ')),
+        view.mode === 'new'
+          ? {
+              run: function (el) {
+                el.remove();
+                askSizes('Which sizes would you like?', (pack ? ['pack'] : sizes.map(function (z) { return z.key; })), done);
+              },
+            }
+          : null,
+      );
       done(sizes, pack);
     };
   }
@@ -811,8 +852,11 @@ window.DayliDesigns = function (ctx) {
           : '') +
         '<p class="muted small">You use credits only when you download. You have ' +
         esc(cr(balanceNow())) +
-        '. <a href="#/credits">Buy credits</a></p>',
+        '. <button type="button" class="linkish" data-buy-credits>Buy credits</button></p>',
     );
+    b.querySelector('[data-buy-credits]').onclick = function () {
+      buyCredits(0);
+    };
     return b;
   }
 
@@ -881,15 +925,25 @@ window.DayliDesigns = function (ctx) {
           x.disabled = true;
         });
         c.classList.add('on');
-        me(esc(c.textContent));
+        var first = !view.form.sizesAsked;
+        me(esc(c.textContent), {
+          run: function (el) {
+            el.remove();
+            stepEvent();
+          },
+        });
         var ev = null;
         events.forEach(function (e) {
           if (e.id === c.dataset.k) ev = e;
         });
-        if (ev) {
-          view.form.event = ev;
-          stepSizes();
-        } else stepWords(stepSizes);
+        view.form.event = ev;
+        if (!first) {
+          if (ev) ai('Done: it’s for <b>' + esc(ev.title) + '</b> now.');
+          else stepWords(null);
+          return;
+        }
+        if (ev) stepSizes();
+        else stepWords(stepSizes);
       };
     });
   }
@@ -923,7 +977,12 @@ window.DayliDesigns = function (ctx) {
       view.form.qr_url = out.qr_url || null;
       delete out.qr_url;
       view.form.details = out;
-      me(esc(Object.keys(out).length ? Object.keys(out).map(function (k) { return out[k]; }).join(' · ') : 'Use the event’s words'));
+      me(esc(Object.keys(out).length ? Object.keys(out).map(function (k) { return out[k]; }).join(' · ') : 'Use the event’s words'), {
+        run: function (el) {
+          el.remove();
+          stepWords(null);
+        },
+      });
       if (then) then();
     };
   }
@@ -939,8 +998,12 @@ window.DayliDesigns = function (ctx) {
       function (sizes, pack) {
         view.form.sizes = sizes;
         view.form.pack = pack;
-        // The design is made at the dearest size, the others from it.
-        var c = window.DayliDesignCredits.downloadCost(sizes, prices());
+        // The design is made at the dearest print size (online sizes are
+        // made from it), the others from it.
+        var printed = sizes.filter(function (z) {
+          return z.tier !== 'online';
+        });
+        var c = window.DayliDesignCredits.downloadCost(printed.length ? printed : sizes, prices());
         var mainKey = pack ? 'a4' : c.items[0].key;
         view.form.main = sizes.filter(function (z) { return z.key === mainKey; })[0] || sizes[0];
         emptyStage(view.form.main);
@@ -960,9 +1023,10 @@ window.DayliDesigns = function (ctx) {
             me('The event pack');
             ai('Done: the event pack, every size, all matching, for ' + esc(cr(prices().pack)) + '.');
           };
-        stepStyle();
+        if (!view.form.styleAsked) stepStyle();
       },
     );
+    view.form.sizesAsked = true;
     var w = $$('[data-words]').pop();
     if (w)
       w.onclick = function () {
@@ -972,6 +1036,7 @@ window.DayliDesigns = function (ctx) {
   }
 
   function stepStyle() {
+    view.form.styleAsked = true;
     var b = ai(
       'Show me a poster you like and I’ll design yours in that style. Tap <b>+</b> below to add one (up to 3), or pick a look:' +
         chips(
@@ -1010,7 +1075,18 @@ window.DayliDesigns = function (ctx) {
         var path = uid + '/' + f.id + '/ref-' + Date.now() + '-' + i + '.jpg';
         var url = URL.createObjectURL(blob);
         f.thumbs.push(url);
-        me('<img class="dzc-thumb" src="' + esc(url) + '" alt="A poster you like" />');
+        me('<img class="dzc-thumb" src="' + esc(url) + '" alt="A poster you like" />', {
+          label: 'Remove',
+          run: function (el) {
+            el.remove();
+            f.thumbs = f.thumbs.filter(function (t) {
+              return t !== url;
+            });
+            f.refs = f.refs.filter(function (r) {
+              return r !== path;
+            });
+          },
+        });
         loadImage(url).then(function (img) {
           if (!img) return;
           paletteOf(img).forEach(function (c) {
@@ -1037,6 +1113,7 @@ window.DayliDesigns = function (ctx) {
       if (!go) return;
       btn.disabled = true;
       view.busy = true;
+      lockAnswers();
       me('Make my poster');
       var main = f.main;
       var st = steps('Here goes:', [f.refs.length ? 'Reading your sample' : 'Choosing a style', 'Painting the artwork', 'Setting the words', 'Checking every word']);
@@ -1167,6 +1244,7 @@ window.DayliDesigns = function (ctx) {
         });
         finished(false);
         if (paidOnes().length) drawDownloads(paidOnes());
+        if (view.query.bought) creditsArrived(view.query.bought);
         if (p.art && !p.svg) setWords();
         else if (p.rounds < 2) runCheck(false);
         if (view.query.paid) waitForPayment(view.query.paid);
@@ -1315,7 +1393,8 @@ window.DayliDesigns = function (ctx) {
     });
     html +=
       (missing.length ? '<button type="button" class="btn small" id="dzc-make-sizes">Make ' + (missing.length === 1 ? 'the ' + esc(missing[0].label) : 'my other ' + missing.length + ' sizes') + '</button>' : '') +
-      '<button type="button" class="linkish" id="dzc-change-sizes">Change sizes</button>';
+      '<button type="button" class="linkish" id="dzc-change-sizes">Change sizes</button>' +
+      (main.art ? '<button type="button" class="linkish" id="dzc-change-words">Change the words</button>' : '');
     box.innerHTML = html;
     $$('.dzc-size', box).forEach(function (b) {
       b.onclick = function () {
@@ -1336,6 +1415,8 @@ window.DayliDesigns = function (ctx) {
     $('#dzc-change-sizes').onclick = function () {
       changeSizes();
     };
+    var cw = $('#dzc-change-words');
+    if (cw) cw.onclick = changeWords;
   }
 
   /** Free previews of other sizes (each about a minute; made side by side). */
@@ -1402,6 +1483,67 @@ window.DayliDesigns = function (ctx) {
     });
   }
 
+  /** After it's made: new words on the same artwork (one of the changes). */
+  function changeWords() {
+    if (view.busy) return;
+    if (!chatLeft()) return ai('That’s all the changes for this design. You can get more below the message box.');
+    var p = view.project;
+    var d = p.details || {};
+    var field = function (k, label, max) {
+      return '<label class="field"><span>' + esc(label) + '</span><input type="text" data-w="' + k + '" maxlength="' + max + '" value="' + esc(d[k] || '') + '" /></label>';
+    };
+    var b = ai(
+      'Change any of the words, or the link the QR code goes to. Leave a box empty to use the event’s own.' +
+        '<div class="dzc-form">' +
+        field('headline', 'Name', 60) +
+        field('when', 'When', 120) +
+        field('where', 'Where', 120) +
+        field('price', 'Price', 60) +
+        field('extra', 'Extra line', 120) +
+        '<label class="field"><span>QR code goes to</span><input type="url" data-w="qr_url" value="' +
+        esc(p.qr_url || '') +
+        '" placeholder="https://" /></label><button type="button" class="btn primary small" data-done>Use these words</button></div>',
+    );
+    b.querySelector('[data-done]').onclick = function () {
+      var out = {};
+      var qr;
+      $$('input[data-w]', b).forEach(function (i) {
+        i.disabled = true;
+        if (i.dataset.w === 'qr_url') qr = i.value.trim() || undefined;
+        else if (i.value.trim()) out[i.dataset.w] = i.value.trim();
+      });
+      this.disabled = true;
+      var before = current();
+      me('Change the words');
+      var t = typing('Setting the new words…');
+      view.busy = true;
+      lock();
+      pill('Setting the new words…');
+      invoke({ action: 'poster_details', project_id: p.id, details: out, qr_url: qr }).then(
+        function (res) {
+          t.remove();
+          view.project = Object.assign(view.project, res.project);
+          view.sel = res.project.poster.size_key;
+          ai('Done: the new words are on. I’m checking it over now.');
+          drawStage(res.project.poster).then(function () {
+            return ringChanges(before, res.project.poster);
+          });
+          drawSizes();
+          view.busy = false;
+          lock();
+          runCheck(false);
+        },
+        function (err) {
+          t.remove();
+          view.busy = false;
+          pill('');
+          lock();
+          ai(esc(friendly(err)));
+        },
+      );
+    };
+  }
+
   /** Download (credits): all the sizes they want, or the event pack. */
   function drawTools() {
     var box = $('#dzc-tools');
@@ -1462,7 +1604,12 @@ window.DayliDesigns = function (ctx) {
           ctx.setBusy(btn, false);
           var box = $('#dz-pay-error');
           box.hidden = false;
-          box.innerHTML = err && err.message === 'not_enough_credits' ? 'You don’t have enough credits for that. <a href="#/credits">Buy credits</a>' : esc(friendly(err));
+          box.innerHTML = err && err.message === 'not_enough_credits' ? 'You don’t have enough credits for that. <button type="button" class="linkish" data-buy-credits>Buy credits</button>' : esc(friendly(err));
+          var bc = box.querySelector('[data-buy-credits]');
+          if (bc)
+            bc.onclick = function () {
+              buyCredits(cost);
+            };
         },
       );
     });
@@ -1511,8 +1658,16 @@ window.DayliDesigns = function (ctx) {
       if (!text || view.busy) return;
       input.value = '';
       if (view.mode === 'new') {
-        me(esc(text));
         view.form.notes.push(text);
+        me(esc(text), {
+          label: 'Remove',
+          run: function (el) {
+            el.remove();
+            view.form.notes = view.form.notes.filter(function (t) {
+              return t !== text;
+            });
+          },
+        });
         ai('Got it. I’ll include that.');
         return;
       }
@@ -1557,6 +1712,28 @@ window.DayliDesigns = function (ctx) {
         ai(esc(friendly(err)));
       },
     );
+  }
+
+  /** Back from paying for credits: they appear once Stripe says it's paid. */
+  function creditsArrived(lot) {
+    var tries = 0;
+    (function check() {
+      sb.from('credit_lots')
+        .select('status, credits')
+        .eq('id', lot)
+        .maybeSingle()
+        .then(function (r) {
+          if (r.data && r.data.status === 'active') {
+            return ctx.credits.refresh().then(function (fresh) {
+              cs = fresh;
+              showBalance();
+              drawTools();
+              ai(esc(cr(r.data.credits)) + ' added. You now have ' + esc(cr(fresh.balance)) + '.');
+            });
+          }
+          if (tries++ < 20) setTimeout(check, 2000);
+        });
+    })();
   }
 
   function waitForPayment(purchaseId) {
