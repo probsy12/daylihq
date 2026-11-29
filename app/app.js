@@ -829,7 +829,7 @@
       setBusy(button, true);
       var p =
         mode === 'create'
-          ? sb.auth.signUp({ email: address, password: password })
+          ? sb.auth.signUp({ email: address, password: password, options: { data: { signup_source: 'hq' } } })
           : sb.auth.signInWithPassword({ email: address, password: password });
       p.then(function (res) {
         setBusy(button, false);
@@ -1017,7 +1017,7 @@
     setBusy(button, true);
     var p =
       mode === 'create'
-        ? sb.auth.signUp({ email: address, password: password })
+        ? sb.auth.signUp({ email: address, password: password, options: { data: { signup_source: 'hq' } } })
         : sb.auth.signInWithPassword({ email: address, password: password });
     return p
       .then(function (res) {
@@ -1099,7 +1099,11 @@
 
   function sendCode(address, create) {
     return sb.auth
-      .signInWithOtp({ email: address, options: { shouldCreateUser: Boolean(create) } })
+      .signInWithOtp({
+        email: address,
+        // Accounts made here say so: Admin → Sign-ups shows them as Dayli HQ.
+        options: { shouldCreateUser: Boolean(create), data: create ? { signup_source: 'hq' } : undefined },
+      })
       .then(function (res) {
         if (res.error) throw res.error;
       });
