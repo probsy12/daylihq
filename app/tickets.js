@@ -1601,6 +1601,76 @@ window.DayliTickets = function (ctx) {
 
   // --- Admin: who may sell, the fee, the takings ---------------------------------------------------
 
+  // Admin: what designs (Posters & banners in HQ) cost, and how they're doing.
+  function designPrices(box) {
+    if (!box) return;
+    Promise.all([rpc('design_settings_get', {}), rpc('admin_design_stats', {})]).then(
+      function (r) {
+        var s = r[0] || {};
+        var st = r[1] || {};
+        var field = function (name, label, value, step) {
+          return (
+            '<label class="field" style="margin: 0"><span>' +
+            label +
+            '</span><input type="number" name="' +
+            name +
+            '" min="' +
+            (step ? '0.5' : '1') +
+            '" step="' +
+            (step || '1') +
+            '" value="' +
+            esc(String(value)) +
+            '" style="max-width: 110px" /></label>'
+          );
+        };
+        box.innerHTML =
+          '<h3>Posters &amp; banners</h3><p class="sub">Designs made by Dayli AI in HQ: free to try, paid to download. ' +
+          esc(String(st.designs || 0)) +
+          ' designs by ' +
+          esc(String(st.people || 0)) +
+          ' people · ' +
+          esc(String(st.paid || 0)) +
+          ' paid (' +
+          pounds(st.revenue_pence || 0) +
+          ') · ' +
+          esc(String(st.images_30d || 0)) +
+          ' AI pictures in 30 days.</p><form id="tk-design" class="row">' +
+          field('print', 'Posters, flyers (£)', (s.price_print_pence || 499) / 100, '0.01') +
+          field('banner', 'Banners (£)', (s.price_banner_pence || 799) / 100, '0.01') +
+          field('online', 'Online sizes (£)', (s.price_online_pence || 499) / 100, '0.01') +
+          field('pack', 'Event pack (£)', (s.price_pack_pence || 1499) / 100, '0.01') +
+          field('goes', 'Free goes', s.free_goes || 5) +
+          field('chat', 'Chat messages', s.chat_limit || 50) +
+          '<button class="btn primary" type="submit" style="align-self: flex-end">Save</button></form>';
+        box.querySelector('#tk-design').onsubmit = function (e) {
+          e.preventDefault();
+          var f = e.target;
+          var p = function (n) {
+            return Math.round(Number(f[n].value) * 100);
+          };
+          rpc('admin_design_settings_save', {
+            p_print: p('print'),
+            p_banner: p('banner'),
+            p_online: p('online'),
+            p_pack: p('pack'),
+            p_free_goes: Number(f.goes.value),
+            p_chat_limit: Number(f.chat.value),
+          }).then(
+            function () {
+              toast('Design prices saved');
+            },
+            function (err) {
+              toast(friendly(err));
+            },
+          );
+        };
+      },
+      function (err) {
+        box.innerHTML = '<h3>Posters &amp; banners</h3>' + ctx.notice('error', esc(friendly(err)));
+      },
+    );
+  }
+
   function adminMount(el) {
     el.innerHTML = '<p class="muted">Loading…</p>';
     Promise.all([
@@ -1643,6 +1713,7 @@ window.DayliTickets = function (ctx) {
           '" style="max-width: 120px" /></label><label class="field" style="margin: 0"><span>Plus (pence)</span><input type="number" name="fixed" min="0" max="1000" value="' +
           esc(String(fees.web_fee_fixed_pence == null ? 50 : fees.web_fee_fixed_pence)) +
           '" style="max-width: 120px" /></label><button class="btn primary" type="submit" style="align-self: flex-end">Save</button></form></div>' +
+          '<div class="card" id="tk-designs"><h3>Posters &amp; banners</h3><p class="muted small">Loading…</p></div>' +
           '<div class="card"><div class="row between"><div><h3>Selling tickets is ' +
           (d.open_to_all ? '<span class="tag ok">open to every organiser</span>' : '<span class="tag plain">by invitation</span>') +
           '</h3><p class="sub">' +
@@ -1683,6 +1754,7 @@ window.DayliTickets = function (ctx) {
               '</table></div>'
             : '<p class="muted small">No organisers yet.</p>') +
           '</div>';
+        designPrices(el.querySelector('#tk-designs'));
         el.querySelector('#tk-test').onclick = function () {
           var on = !testOn;
           if (!confirm(on ? 'Turn test sales on? Paid tickets will “sell” without payment until payouts are connected.' : 'Turn test sales off? Paid tickets wait for Stripe again. Test tickets already issued stay valid.')) return;

@@ -629,6 +629,10 @@
         if (!parts[1]) return go('#/payouts');
         setShell(true, 'payouts');
         return parts[0] === 'tickets' ? tickets.eventScreen(parts[1], query) : tickets.checkin(parts[1]);
+      case 'designs':
+        if (!state.organiser) return screenProfile(true);
+        setShell(true, 'designs');
+        return designs.screen(parts, query);
       case 'events':
         if (!state.organiser) return screenProfile(true);
         setShell(true, 'events');
@@ -681,6 +685,23 @@
     go: go,
     isVerified: isVerified,
     coverUrl: coverUrl,
+  });
+  var designs = window.DayliDesigns({
+    sb: sb,
+    esc: esc,
+    $: $,
+    $$: $$,
+    rpc: rpc,
+    render: render,
+    loading: loading,
+    notice: notice,
+    toast: toast,
+    go: go,
+    friendly: friendly,
+    setBusy: setBusy,
+    uid: uid,
+    coverUrl: coverUrl,
+    shrinkPicture: shrinkPicture,
   });
   var admin = window.DayliAdmin(
     {
@@ -1627,6 +1648,9 @@
         '<a class="btn small" href="#/analytics/' +
         esc(ev.id) +
         '">Analytics</a>' +
+        '<a class="btn small" href="#/designs/new?event=' +
+        esc(ev.id) +
+        '">Poster or banner</a>' +
         (state.organiser && state.organiser.can_sell_tickets
           ? '<a class="btn small" href="#/tickets/' + esc(ev.id) + '">Tickets</a>'
           : '') +

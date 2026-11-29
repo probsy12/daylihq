@@ -9143,3 +9143,266 @@ html.hq .hq-sec-add {
   color: var(--muted);
   font-size: 18px;
 }
+
+/* Posters & banners (designs.js) */
+.dz-steps {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 16px;
+}
+.dz-steps span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 6px 12px 6px 7px;
+  border-radius: 999px;
+}
+.dz-steps b {
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--alt);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+}
+.dz-steps .on {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.dz-steps .on b {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.dz-steps .done b {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.dz-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.dz-cols.wide {
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+.dz-cols > div > .card {
+  margin-bottom: 14px;
+}
+@media (max-width: 900px) {
+  .dz-cols,
+  .dz-cols.wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.dz-words summary {
+  cursor: pointer;
+  font-weight: 700;
+  margin-top: 8px;
+}
+.dz-refs {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dz-ref {
+  width: 72px;
+  height: 96px;
+  border-radius: 8px;
+  background: var(--alt) center / cover no-repeat;
+  border: 1px solid var(--border);
+}
+.dz-ref.add {
+  border: 1.5px dashed var(--muted);
+  background: transparent;
+  color: var(--muted);
+  font-size: 26px;
+  cursor: pointer;
+}
+.dz-swatches {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.dz-swatch {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  padding: 0;
+  position: relative;
+}
+.dz-swatch.on {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--accent);
+}
+.dz-swatch.add {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  border: 1.5px dashed var(--muted);
+  font-size: 18px;
+  overflow: hidden;
+}
+.dz-swatch.add input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.dz-chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dz-chips .pill {
+  cursor: pointer;
+  font-size: 13px;
+  padding: 7px 13px;
+}
+.dz-toggles .check {
+  margin: 6px 0;
+}
+.dz-sizebar {
+  margin-bottom: 14px;
+}
+.dz-designs {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.dz-design {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  font: inherit;
+  color: var(--muted);
+}
+.dz-design canvas {
+  display: block;
+  border-radius: 4px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+  outline-offset: 5px;
+}
+.dz-design.on {
+  color: var(--accent);
+}
+.dz-design.on canvas {
+  outline: 3px solid var(--accent);
+}
+.dz-name {
+  font-size: 13px;
+  font-weight: 700;
+}
+.dz-msgs {
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.dz-msg {
+  padding: 8px 11px;
+  border-radius: 12px;
+  font-size: 14px;
+  max-width: 88%;
+  line-height: 1.4;
+}
+.dz-msg.me {
+  align-self: flex-end;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.dz-msg.ai {
+  align-self: flex-start;
+  background: var(--alt);
+}
+.dz-say {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.dz-say input {
+  flex: 1;
+  min-width: 0;
+}
+.dz-pay .between {
+  font-size: 15px;
+}
+.dz-pack {
+  margin-top: 12px;
+  background: var(--orange-bg);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.dz-pack b {
+  color: var(--orange);
+}
+.dz-pack.hl {
+  outline: 2px solid var(--orange);
+}
+.dz-files .dz-filelist .row {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.dz-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+.dz-item {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+  margin: 0;
+}
+.dz-thumb canvas {
+  display: block;
+  border-radius: 3px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+.dz-busy {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 20, 18, 0.45);
+  display: grid;
+  place-items: center;
+  z-index: 50;
+  padding: 16px;
+}
+.dz-busy .card {
+  max-width: 420px;
+  text-align: center;
+}
+.dz-busy .spin-mark {
+  width: 46px;
+  height: 46px;
+}
+.dz-big .card {
+  max-width: none;
+}
+.dz-big canvas {
+  display: block;
+  max-width: 100%;
+  height: auto !important;
+}
