@@ -633,6 +633,10 @@
         if (!state.organiser) return screenProfile(true);
         setShell(true, 'designs');
         return designs.screen(parts, query);
+      case 'credits':
+        if (!state.organiser) return screenProfile(true);
+        setShell(true, 'credits');
+        return credits.screen(query);
       case 'events':
         if (!state.organiser) return screenProfile(true);
         setShell(true, 'events');
@@ -686,7 +690,21 @@
     isVerified: isVerified,
     coverUrl: coverUrl,
   });
+  var credits = window.DayliCredits({
+    sb: sb,
+    esc: esc,
+    $: $,
+    $$: $$,
+    rpc: rpc,
+    render: render,
+    loading: loading,
+    notice: notice,
+    toast: toast,
+    friendly: friendly,
+    setBusy: setBusy,
+  });
   var designs = window.DayliDesigns({
+    credits: credits,
     sb: sb,
     esc: esc,
     $: $,

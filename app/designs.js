@@ -24,9 +24,11 @@ window.DayliDesigns = function (ctx) {
   var ERRORS = {
     no_goes_left: 'This design has had its free go. Change it by asking, or start a new design.',
     daily_limit: 'You’ve made a lot of designs today. Try again tomorrow.',
-    chat_limit: 'That’s all the free changes for this design. Start a new design to keep going.',
+    chat_limit: 'That’s all the changes for this design. Get more with credits below.',
     no_ai: 'Dayli AI isn’t available just now. Please try again in a minute.',
     no_design: 'Make the poster first.',
+    not_enough_credits: 'You don’t have enough Dayli credits for that. Buy a pack on the Dayli credits page.',
+    needs_credits: 'You’ve had your free design. A new design uses Dayli credits.',
     art_failed: 'The artwork couldn’t be painted just now. Please try again.',
     no_pictures: 'Painted artwork isn’t switched on just now.',
     bad_picture: 'The poster couldn’t be checked. Please try again.',
@@ -202,7 +204,7 @@ window.DayliDesigns = function (ctx) {
         });
         var rows = r[0].data || [];
         var html =
-          '<div class="page-head"><div><div class="label">Posters &amp; banners</div><h1>Your designs</h1><p class="muted">Posters, flyers, banners and social images, designed by Dayli AI from your event. Free to try: pay only to download the print-ready files.</p></div>' +
+          '<div class="page-head"><div><div class="label">Posters &amp; banners</div><h1>Your designs</h1><p class="muted">Posters, flyers, banners and social images, designed by Dayli AI from your event. Free to try: downloads use Dayli credits.</p></div>' +
           '<a class="btn primary" href="#/designs/new">+ New design</a></div>';
         if (!rows.length) {
           html +=
@@ -298,8 +300,18 @@ window.DayliDesigns = function (ctx) {
 
   function screenNew(query) {
     ctx.loading();
-    Promise.all([settings(), ctx.rpc('my_public_events')]).then(
+    Promise.all([
+      settings(),
+      ctx.rpc('my_public_events'),
+      ctx.credits.refresh().catch(function () {
+        return null;
+      }),
+      sb.from('design_projects').select('id', { count: 'exact', head: true }).eq('free', true),
+    ]).then(
       function (r) {
+        cs = r[2];
+        var freeUsed = (r[3] && r[3].count) || 0;
+        r[0] = Object.assign({}, r[0], { free_left: Math.max(0, (r[0].free_goes || 1) - freeUsed) });
         drawNew(r[0], (r[1] || []).filter(function (e) {
           return e.status !== 'cancelled';
         }), query);
@@ -363,11 +375,13 @@ window.DayliDesigns = function (ctx) {
       '<label class="field" id="dz-qr-url-box" hidden><span>QR code goes to</span><input type="url" id="dz-qr-url" placeholder="https://" /></label>' +
       '</div>' +
       '<div class="notice error" id="dz-error" hidden></div>' +
-      '<div class="row"><button type="button" class="btn primary" id="dz-go">Make my poster</button><span class="muted small">Free to try: ' +
-      (s.free_goes === 1 ? 'one design' : esc(s.free_goes) + ' designs') +
-      ' and ' +
-      esc(s.chat_limit) +
-      ' changes. You only pay if you download the files.</span></div>' +
+      '<div class="row"><button type="button" class="btn primary" id="dz-go">Make my poster' +
+      (s.free_left ? '' : ' · ' + esc(cr(prices().design))) +
+      '</button><span class="muted small">' +
+      (s.free_left
+        ? 'Your first design is free, with ' + esc(s.chat_limit) + ' changes. Downloads use Dayli credits.'
+        : 'You’ve had your free design. A new design uses ' + esc(cr(prices().design)) + ', with ' + esc(s.chat_limit) + ' changes. You have ' + esc(cr(balanceNow())) + '.') +
+      '</span></div>' +
       '</div></div>';
     ctx.render(html);
 
@@ -506,6 +520,9 @@ window.DayliDesigns = function (ctx) {
         $('#dz-error').textContent = 'Add the name of the event (under “Words on the design”).';
         return;
       }
+      if (!s.free_left) body.use_credits = true;
+      (s.free_left ? Promise.resolve(true) : confirmSpend('A new design', prices().design)).then(function (go) {
+      if (!go) return;
       ctx.setBusy(btn, true, 'Designing…');
       makePoster(body).then(
         function (project) {
@@ -519,6 +536,7 @@ window.DayliDesigns = function (ctx) {
           $('#dz-error').textContent = friendly(err);
         },
       );
+      });
     };
   }
 
@@ -654,6 +672,7 @@ window.DayliDesigns = function (ctx) {
   // --- a design -------------------------------------------------------------------
 
   var view = null; // { project, messages, purchases, settings, query, busy }
+  var cs = null; // Dayli credits: balance, prices (credit_summary)
 
   function screenProject(id, query) {
     ctx.loading();
@@ -662,10 +681,14 @@ window.DayliDesigns = function (ctx) {
       sb.from('design_messages').select('role, body, created_at').eq('project_id', id).order('id', { ascending: true }),
       sb.from('design_purchases').select('*').eq('project_id', id).order('created_at', { ascending: false }),
       settings(),
+      ctx.credits.refresh().catch(function () {
+        return null;
+      }),
     ]).then(
       function (r) {
         if (r[0].error) throw r[0].error;
         if (!r[0].data) return ctx.render(ctx.notice('error', 'We couldn’t find that design.') + '<a class="btn" href="#/designs">Your designs</a>');
+        cs = r[4];
         view = {
           project: r[0].data,
           messages: r[1].data || [],
@@ -684,10 +707,80 @@ window.DayliDesigns = function (ctx) {
   }
 
   function goesLeft() {
-    return Math.max(0, view.settings.free_goes - view.project.goes_used);
+    // The free design is one per account; a design that has its poster has had it.
+    return view.project.goes_used === 0 ? 1 : 0;
   }
   function chatLeft() {
-    return Math.max(0, view.settings.chat_limit - view.project.messages_used);
+    return Math.max(0, view.settings.chat_limit + (view.project.changes_bought || 0) - view.project.messages_used);
+  }
+  function cr(v) {
+    return ctx.credits.credits(v);
+  }
+  function prices() {
+    return (cs && cs.prices) || {};
+  }
+  function balanceNow() {
+    return cs ? Number(cs.balance) || 0 : 0;
+  }
+  /** What a size costs to download on its own (credit_settings). */
+  function sizePrice(size) {
+    var p = prices();
+    if (size.tier === 'banner') return size.key === 'custom' ? p.bespoke : p.banner;
+    return size.tier === 'online' ? p.online : p.print;
+  }
+
+  /**
+   * Asks before spending credits: what it's for, what it costs and what's
+   * left. Not enough: says so, with a link to buy credits. Resolves true to go.
+   */
+  function confirmSpend(what, cost) {
+    return new Promise(function (resolve) {
+      var have = balanceNow();
+      var enough = have >= cost;
+      var el = document.createElement('div');
+      el.className = 'dz-busy';
+      el.innerHTML =
+        '<div class="card" role="dialog" aria-modal="true" style="text-align:left"><h3>' +
+        esc(what) +
+        '</h3><p>' +
+        (enough
+          ? 'This uses <b>' + esc(cr(cost)) + '</b>. You have ' + esc(cr(have)) + ', so you’ll have ' + esc(cr(have - cost)) + ' left.'
+          : 'This needs <b>' + esc(cr(cost)) + '</b> and you have ' + esc(cr(have)) + '. Buy a pack of credits, then come back to this design.') +
+        '</p><div class="row" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn" data-no>Cancel</button>' +
+        (enough
+          ? '<button type="button" class="btn primary" data-yes>Use ' + esc(cr(cost)) + '</button>'
+          : '<a class="btn primary" href="#/credits">Buy credits</a>') +
+        '</div></div>';
+      document.body.appendChild(el);
+      function done(v) {
+        el.remove();
+        resolve(v);
+      }
+      el.querySelector('[data-no]').onclick = function () {
+        done(false);
+      };
+      var yes = el.querySelector('[data-yes]');
+      if (yes)
+        yes.onclick = function () {
+          done(true);
+        };
+      var link = el.querySelector('a[href="#/credits"]');
+      if (link)
+        link.onclick = function () {
+          el.remove();
+          resolve(false);
+        };
+    });
+  }
+
+  function afterSpend(res) {
+    if (res && res.balance != null && cs) cs.balance = res.balance;
+    ctx.credits.refresh().then(
+      function (x) {
+        cs = x;
+      },
+      function () {},
+    );
   }
   function paidOnes() {
     return view.purchases.filter(function (x) {
@@ -716,7 +809,6 @@ window.DayliDesigns = function (ctx) {
     }
     var s = view.settings;
     var size = posterSize(p.poster);
-    var price = priceFor(size, s);
     var html =
       head +
       '<div class="dz-steps"><span class="done"><b>1</b>Size and style</span><span class="' +
@@ -733,12 +825,13 @@ window.DayliDesigns = function (ctx) {
       '</label>' +
       (size.key === 'custom' ? '<span class="muted small">' + esc(size.dims) + '</span>' : '') +
       '</div>' +
+      '<div class="row" style="margin-top:10px"><button type="button" class="btn" id="dz-more">' +
+      (goesLeft() ? 'Try a new design' : 'New design · ' + esc(cr(prices().design))) +
+      '</button><span class="muted small">' +
       (goesLeft()
-        ? '<div class="row" style="margin-top:10px"><button type="button" class="btn" id="dz-more">Try a new design</button><span class="muted small">' +
-          goesLeft() +
-          (goesLeft() === 1 ? ' free go' : ' free goes') +
-          ' left</span></div>'
-        : '') +
+        ? goesLeft() + (goesLeft() === 1 ? ' free go' : ' free goes') + ' left'
+        : 'A brand-new poster in the same style. Or keep this one and change it by asking.') +
+      '</span></div>' +
       '</div><div>' +
       '<div class="card dz-chat"><h3>Ask for changes</h3><div class="dz-msgs" id="dz-msgs"></div>' +
       '<form class="dz-say" id="dz-say"><input type="text" id="dz-msg" maxlength="600" placeholder="Make the title bigger, use more gold…" autocomplete="off" /><button class="btn primary small" type="submit">Send</button></form>' +
@@ -747,21 +840,24 @@ window.DayliDesigns = function (ctx) {
       esc(size.label) +
       (size.tier === 'online' ? ', PNG' : ', print-ready PDF') +
       '</span><b>' +
-      money(price) +
+      esc(cr(sizePrice(size))) +
       '</b></div><p class="muted small">' +
       (size.tier === 'online'
         ? 'Full size, no SAMPLE mark.'
         : size.tier === 'banner'
           ? 'Full size for the printer, no SAMPLE mark, with bleed.'
           : 'No SAMPLE mark, with 3mm bleed for the print shop.') +
-      '</p><button type="button" class="btn primary block" id="dz-buy">Pay ' +
-      money(price) +
-      ' and download</button>' +
+      '</p><button type="button" class="btn primary block" id="dz-buy">Download · ' +
+      esc(cr(sizePrice(size))) +
+      '</button>' +
       '<div class="dz-pack' +
       (view.query.pack ? ' hl' : '') +
-      '"><b>Event pack ' +
-      money(s.price_pack_pence) +
+      '"><b>Event pack · ' +
+      esc(cr(prices().pack)) +
       '</b> · this poster in every size: A4, A5, pull-up banner, PVC banner, Instagram post and story, Facebook cover. <button type="button" class="linkish" id="dz-buy-pack">Get the pack</button></div>' +
+      '<p class="muted small" style="margin:10px 0 0">You have <b>' +
+      esc(cr(balanceNow())) +
+      '</b>. <a href="#/credits">Buy credits</a></p>' +
       '<div class="notice error" id="dz-pay-error" hidden></div></div>' +
       '</div></div>';
     ctx.render(html);
@@ -790,12 +886,24 @@ window.DayliDesigns = function (ctx) {
     view.busy = on;
     ['#dz-more', '#dz-size', '#dz-buy', '#dz-buy-pack'].forEach(function (sel) {
       var el = $(sel);
-      if (el) el.disabled = on || (sel === '#dz-more' && !goesLeft());
+      if (el) el.disabled = on;
     });
     var input = $('#dz-msg');
     if (input) input.disabled = on || !chatLeft();
     var left = $('#dz-chat-left');
-    if (left) left.textContent = chatLeft() + (chatLeft() === 1 ? ' free change' : ' free changes') + ' left for this design';
+    if (left) {
+      var p = prices();
+      left.innerHTML = chatLeft()
+        ? esc(chatLeft() + (chatLeft() === 1 ? ' change' : ' changes') + ' left for this design')
+        : 'That’s all the changes for this design. <button type="button" class="linkish" id="dz-more-changes">' +
+          esc((p.changes_per_topup || 10) + ' more changes · ' + cr(p.changes)) +
+          '</button>';
+      var more = $('#dz-more-changes');
+      if (more) {
+        more.disabled = on;
+        more.onclick = buyChanges;
+      }
+    }
   }
 
   /** Sets the words on new artwork (if that step didn't finish before). */
@@ -892,7 +1000,11 @@ window.DayliDesigns = function (ctx) {
     if ($('#dz-more')) $('#dz-more').onclick = function () {
       var p = view.project;
       var size = posterSize(p.poster);
+      var paidGo = !goesLeft();
+      (paidGo ? confirmSpend('A new design for ' + (p.title || 'this event'), prices().design) : Promise.resolve(true)).then(function (go) {
+      if (!go) return;
       makePoster({
+        use_credits: paidGo,
         action: 'poster',
         project_id: p.id,
         size_key: size.key,
@@ -911,6 +1023,8 @@ window.DayliDesigns = function (ctx) {
         function (project) {
           designing(false);
           view.project = project;
+          if (paidGo) afterSpend(null);
+          if (paidGo && cs) cs.balance = Math.max(0, balanceNow() - (prices().design || 0));
           drawProject();
         },
         function (err) {
@@ -918,6 +1032,7 @@ window.DayliDesigns = function (ctx) {
           ctx.toast(friendly(err));
         },
       );
+      });
     };
     $('#dz-say').onsubmit = function (e) {
       e.preventDefault();
@@ -982,19 +1097,59 @@ window.DayliDesigns = function (ctx) {
     });
   }
 
+  /** Downloads, paid in credits: this size, or the event pack. */
   function pay(product, btn) {
-    ctx.setBusy(btn, true, 'Opening payment…');
-    invoke({ action: 'checkout', project_id: view.project.id, product: product }).then(
-      function (res) {
-        location.href = res.url;
-      },
-      function (err) {
-        ctx.setBusy(btn, false);
-        var box = $('#dz-pay-error');
-        box.hidden = false;
-        box.textContent = friendly(err);
-      },
-    );
+    var size = posterSize(view.project.poster);
+    var cost = product === 'pack' ? prices().pack : sizePrice(size);
+    var what = product === 'pack' ? 'The event pack: this poster in every size' : 'Download your ' + size.label;
+    confirmSpend(what, cost).then(function (go) {
+      if (!go) return;
+      ctx.setBusy(btn, true, 'Unlocking…');
+      invoke({ action: 'unlock', project_id: view.project.id, product: product }).then(
+        function (res) {
+          afterSpend(res);
+          return sb
+            .from('design_purchases')
+            .select('*')
+            .eq('project_id', view.project.id)
+            .order('created_at', { ascending: false })
+            .then(function (r) {
+              if (r.data) view.purchases = r.data;
+              ctx.toast('Unlocked. Your files are ready below.');
+              drawProject();
+              var d = $('#dz-downloads');
+              if (d && d.scrollIntoView) d.scrollIntoView({ behavior: 'smooth' });
+            });
+        },
+        function (err) {
+          ctx.setBusy(btn, false);
+          var box = $('#dz-pay-error');
+          box.hidden = false;
+          box.innerHTML = err && err.message === 'not_enough_credits' ? 'You don’t have enough credits for that. <a href="#/credits">Buy credits</a>' : esc(friendly(err));
+        },
+      );
+    });
+  }
+
+  /** More changes for this design, for credits. */
+  function buyChanges() {
+    var p = prices();
+    confirmSpend((p.changes_per_topup || 10) + ' more changes to this design', p.changes).then(function (go) {
+      if (!go) return;
+      lockPoster(true);
+      invoke({ action: 'more_changes', project_id: view.project.id }).then(
+        function (res) {
+          afterSpend(res);
+          view.project = res.project;
+          lockPoster(false);
+          ctx.toast('Added ' + (p.changes_per_topup || 10) + ' more changes.');
+        },
+        function (err) {
+          lockPoster(false);
+          ctx.toast(friendly(err));
+        },
+      );
+    });
   }
 
   function waitForPayment(purchaseId) {
@@ -1019,10 +1174,21 @@ window.DayliDesigns = function (ctx) {
 
   // --- downloads ------------------------------------------------------------------
 
+  /** The sizes a purchase covers (as the design function works them out). */
   function purchaseSizes(x) {
-    if (x.product === 'pack') return L().PACK.map(function (k) { return L().sizeFor(k); });
+    var pack = L().PACK.map(function (k) {
+      return L().sizeFor(k);
+    });
+    // Designs bought before posters: the pack was the pack sizes only.
+    if (x.product === 'pack' && !isPoster(x)) return pack;
     var one = L().sizeFor(x.size_key, x.width_mm, x.height_mm);
-    return one ? [one] : [];
+    if (!one) return [];
+    var list = x.product === 'pack' ? pack : x.product === 'bundle' ? (x.sizes || []).map(function (k) { return k === one.key ? one : L().sizeFor(k); }) : [];
+    var out = [one];
+    list.forEach(function (z) {
+      if (z && !out.some(function (o) { return o.key === z.key; })) out.push(z);
+    });
+    return out;
   }
 
   function drawDownloads(paid) {
@@ -1032,10 +1198,10 @@ window.DayliDesigns = function (ctx) {
       html +=
         '<div class="card dz-files" data-id="' +
         esc(x.id) +
-        '"><div class="row between"><b>Paid ' +
-        money(x.price_pence) +
+        '"><div class="row between"><b>' +
+        (x.credits ? esc(cr(x.credits)) : 'Paid ' + money(x.price_pence)) +
         ' · ' +
-        (x.product === 'pack' ? 'Event pack' : esc(sizes[0] ? sizes[0].label : 'Design')) +
+        (x.product === 'pack' ? 'Event pack' : x.product === 'bundle' ? sizes.length + ' sizes' : esc(sizes[0] ? sizes[0].label : 'Design')) +
         ' · no SAMPLE mark</b>' +
         (sizes.length > 1 ? '<button type="button" class="btn primary small" data-zip="1">Download all (ZIP)</button>' : '') +
         '</div><div class="dz-filelist">' +

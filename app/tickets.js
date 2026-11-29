@@ -1634,30 +1634,24 @@ window.DayliTickets = function (ctx) {
           pounds(st.revenue_pence || 0) +
           ') · ' +
           esc(String(st.images_30d || 0)) +
-          ' AI pictures in 30 days.</p><form id="tk-design" class="row">' +
-          field('print', 'Posters, flyers (£)', (s.price_print_pence || 499) / 100, '0.01') +
-          field('banner', 'Banners (£)', (s.price_banner_pence || 799) / 100, '0.01') +
-          field('online', 'Online sizes (£)', (s.price_online_pence || 499) / 100, '0.01') +
-          field('pack', 'Event pack (£)', (s.price_pack_pence || 1499) / 100, '0.01') +
-          field('goes', 'Free goes', s.free_goes || 1) +
-          field('chat', 'Free changes', s.chat_limit || 5) +
+          ' AI pictures in 30 days. Downloads are paid in Dayli credits (below).</p><form id="tk-design" class="row">' +
+          field('goes', 'Free designs per account', s.free_goes || 1) +
+          field('chat', 'Changes per design', s.chat_limit || 5) +
           '<button class="btn primary" type="submit" style="align-self: flex-end">Save</button></form>';
         box.querySelector('#tk-design').onsubmit = function (e) {
           e.preventDefault();
           var f = e.target;
-          var p = function (n) {
-            return Math.round(Number(f[n].value) * 100);
-          };
+          // Pound prices from before credits stay as they were.
           rpc('admin_design_settings_save', {
-            p_print: p('print'),
-            p_banner: p('banner'),
-            p_online: p('online'),
-            p_pack: p('pack'),
+            p_print: s.price_print_pence || 499,
+            p_banner: s.price_banner_pence || 799,
+            p_online: s.price_online_pence || 499,
+            p_pack: s.price_pack_pence || 1499,
             p_free_goes: Number(f.goes.value),
             p_chat_limit: Number(f.chat.value),
           }).then(
             function () {
-              toast('Design prices saved');
+              toast('Design allowances saved');
             },
             function (err) {
               toast(friendly(err));
@@ -1669,6 +1663,108 @@ window.DayliTickets = function (ctx) {
         box.innerHTML = '<h3>Posters &amp; banners</h3>' + ctx.notice('error', esc(friendly(err)));
       },
     );
+  }
+
+  // Admin: Dayli credits: the packs, what things cost, giving credits, sales.
+  function creditAdmin(box) {
+    if (!box) return;
+    Promise.all([rpc('credit_summary', {}), rpc('admin_credit_stats', {})]).then(
+      function (r) {
+        draw(r[0] || {}, r[1] || {});
+      },
+      function (err) {
+        box.innerHTML = '<h3>Dayli credits</h3>' + ctx.notice('error', esc(friendly(err)));
+      },
+    );
+    function draw(sum, st) {
+      var packs = {};
+      (sum.packs || []).forEach(function (k) {
+        packs[k.pack] = k;
+      });
+      var pr = sum.prices || {};
+      var field = function (name, label, value, step) {
+        return (
+          '<label class="field" style="margin: 0"><span>' +
+          esc(label) +
+          '</span><input type="number" name="' +
+          name +
+          '" min="0" step="' +
+          (step || '1') +
+          '" value="' +
+          esc(String(value)) +
+          '" style="max-width: 110px" /></label>'
+        );
+      };
+      box.innerHTML =
+        '<h3>Dayli credits</h3><p class="sub">Bought in packs in HQ, last ' +
+        esc(String(sum.expiry_months || 12)) +
+        ' months. Last 30 days: ' +
+        esc(String(st.packs_30d || 0)) +
+        ' packs sold (' +
+        pounds(st.revenue_30d_pence || 0) +
+        '), ' +
+        esc(String(st.spent_30d || 0)) +
+        ' credits spent. ' +
+        esc(String(st.outstanding || 0)) +
+        ' credits held by organisers.</p>' +
+        '<form id="tk-credit-packs" class="row">' +
+        ['small', 'mid', 'large']
+          .map(function (k) {
+            var pk = packs[k] || {};
+            return field('pack_' + k + '_credits', k.charAt(0).toUpperCase() + k.slice(1) + ' pack: credits', pk.credits || 0) + field('pack_' + k + '_pence', 'price (£)', ((pk.pence || 0) / 100).toFixed(2), '0.01');
+          })
+          .join('') +
+        field('expiry_months', 'Months they last', sum.expiry_months || 12) +
+        '<button class="btn primary" type="submit" style="align-self: flex-end">Save packs</button></form>' +
+        '<form id="tk-credit-prices" class="row" style="margin-top:12px">' +
+        field('print_credits', 'Poster, flyer', pr.print) +
+        field('online_credits', 'Online size', pr.online) +
+        field('banner_credits', 'Banner', pr.banner) +
+        field('bespoke_credits', 'Bespoke banner', pr.bespoke) +
+        field('extra_size_credits', 'Extra size', pr.extra_size) +
+        field('pack_credits', 'Event pack', pr.pack) +
+        field('design_credits', 'Another design', pr.design) +
+        field('changes_credits', 'More changes', pr.changes) +
+        field('changes_per_topup', 'Changes each time', pr.changes_per_topup) +
+        '<button class="btn primary" type="submit" style="align-self: flex-end">Save prices</button></form>' +
+        '<form id="tk-credit-give" class="row" style="margin-top:12px"><label class="field" style="margin:0"><span>Give credits to (email)</span><input type="email" name="email" required style="min-width:220px" /></label>' +
+        field('credits', 'Credits (minus to take away)', 50) +
+        '<label class="field" style="margin:0;flex:1"><span>Note (they see it)</span><input type="text" name="note" maxlength="200" placeholder="Thanks for testing" /></label>' +
+        '<button class="btn" type="submit" style="align-self: flex-end">Give</button></form>';
+      var save = function (form, pence) {
+        form.onsubmit = function (e) {
+          e.preventDefault();
+          var out = {};
+          Array.prototype.forEach.call(form.querySelectorAll('input[type=number]'), function (i) {
+            out[i.name] = pence.indexOf(i.name) >= 0 ? Math.round(Number(i.value) * 100) : Math.round(Number(i.value));
+          });
+          rpc('admin_credit_settings_save', { p: out }).then(
+            function () {
+              toast('Saved');
+            },
+            function (err) {
+              toast(friendly(err));
+            },
+          );
+        };
+      };
+      save(box.querySelector('#tk-credit-packs'), ['pack_small_pence', 'pack_mid_pence', 'pack_large_pence']);
+      save(box.querySelector('#tk-credit-prices'), []);
+      box.querySelector('#tk-credit-give').onsubmit = function (e) {
+        e.preventDefault();
+        var f = e.target;
+        rpc('admin_credit_grant', { p_email: f.email.value, p_credits: Math.round(Number(f.credits.value)), p_note: f.note.value || null }).then(
+          function (bal) {
+            toast('Done. They now have ' + bal + ' credits.');
+            f.email.value = '';
+            f.note.value = '';
+          },
+          function (err) {
+            toast(/no_such_user/.test(String(err && err.message)) ? 'No Dayli account with that email.' : friendly(err));
+          },
+        );
+      };
+    }
   }
 
   function adminMount(el) {
@@ -1714,6 +1810,7 @@ window.DayliTickets = function (ctx) {
           esc(String(fees.web_fee_fixed_pence == null ? 50 : fees.web_fee_fixed_pence)) +
           '" style="max-width: 120px" /></label><button class="btn primary" type="submit" style="align-self: flex-end">Save</button></form></div>' +
           '<div class="card" id="tk-designs"><h3>Posters &amp; banners</h3><p class="muted small">Loading…</p></div>' +
+          '<div class="card" id="tk-credits"><h3>Dayli credits</h3><p class="muted small">Loading…</p></div>' +
           '<div class="card"><div class="row between"><div><h3>Selling tickets is ' +
           (d.open_to_all ? '<span class="tag ok">open to every organiser</span>' : '<span class="tag plain">by invitation</span>') +
           '</h3><p class="sub">' +
@@ -1755,6 +1852,7 @@ window.DayliTickets = function (ctx) {
             : '<p class="muted small">No organisers yet.</p>') +
           '</div>';
         designPrices(el.querySelector('#tk-designs'));
+        creditAdmin(el.querySelector('#tk-credits'));
         el.querySelector('#tk-test').onclick = function () {
           var on = !testOn;
           if (!confirm(on ? 'Turn test sales on? Paid tickets will “sell” without payment until payouts are connected.' : 'Turn test sales off? Paid tickets wait for Stripe again. Test tickets already issued stay valid.')) return;

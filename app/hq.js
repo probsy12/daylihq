@@ -207,7 +207,7 @@
       if (m) return 'team:' + m[1];
       var h = location.hash.split('?')[0];
       if (/^#\/games/.test(h)) return 'games';
-      if (/^#\/(overview|events|analytics|payouts|tickets|checkin|designs|profile|settings\/events)/.test(h)) return 'events';
+      if (/^#\/(overview|events|analytics|payouts|tickets|checkin|designs|credits|profile|settings\/events)/.test(h)) return 'events';
       if (h === '#/settings/social') return runs('games') ? 'games' : null;
       if (h === '#/settings/teams' && runs('teams')) {
         var home = spaceHome('teams').match(/^#\/teams\/([0-9a-f-]{36})/);
@@ -297,6 +297,7 @@
       home: '<path d="M3 12l9-8 9 8M5 10v10h14V10"/>',
       chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
       brush: '<path d="M14.5 4.5l5 5L10 19H5v-5z"/><path d="M12.5 6.5l5 5"/>',
+      coin: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/>',
       globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
       ticket: '<path d="M4 8h16v3a2 2 0 000 4v3H4v-3a2 2 0 000-4z"/>',
       person: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
@@ -387,6 +388,7 @@
           link('#/analytics', 'chart', 'Analytics', /^#\/analytics/.test(h)) +
           link('#/payouts', 'ticket', 'Tickets & payouts', /^#\/(payouts|tickets|checkin)/.test(h)) +
           link('#/designs', 'brush', 'Posters & banners', /^#\/designs/.test(h)) +
+          link('#/credits', 'coin', 'Dayli credits', /^#\/credits/.test(h)) +
           link('#/profile', 'person', 'Profile', h === '#/profile');
       }
       if (bare) return out;

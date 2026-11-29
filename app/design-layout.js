@@ -64,6 +64,18 @@ exports.SIZES = [
         hidden: 150,
     },
     {
+        key: 'banner1m',
+        label: '1m × 1m banner',
+        dims: '1000 × 1000 mm, eyelets',
+        group: 'Banners',
+        tier: 'banner',
+        w: 1000,
+        h: 1000,
+        bleed: 5,
+        hem: 40,
+        eyelets: true,
+    },
+    {
         key: 'pvc6x3',
         label: 'PVC banner',
         dims: '6 × 3 ft, eyelets',
