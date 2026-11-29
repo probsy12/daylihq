@@ -9830,6 +9830,19 @@ html.hq .hq-sec-add {
 .dzc-clip[hidden] {
   display: none;
 }
+.dzc-details .dzc-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.dzc-details select,
+.dzc-details input[type='date'],
+.dzc-details input[type='time'] {
+  width: 100%;
+}
+.dzc-said {
+  margin: -2px 0 6px;
+}
 .dzc-drop {
   display: flex;
   flex-direction: column;

@@ -1,9 +1,9 @@
-/* Dayli HQ: posters, flyers, banners and social images, made by Dayli AI.
+/* Dayli HQ: posters, flyers, banners and social images, made by Dayli Designer.
  *   #/designs            your designs
  *   #/designs/new        a new design, as a chat (?event=<id> starts from an event)
  *   #/designs/<id>       the design: the chat on one side, the poster on the
  *                        other (SAMPLE across it), the other sizes, downloads
- * Dayli AI asks what they're making (several sizes at once) and explains the
+ * Dayli Designer asks what they're making (several sizes at once) and explains the
  * price in Dayli credits; Seedream paints the artwork in the style of a
  * poster they like and Claude Haiku sets the words, checked and fixed (the
  * design Edge Function). Posters are drawn, measured and made into print
@@ -27,7 +27,7 @@ window.DayliDesigns = function (ctx) {
     no_goes_left: 'This design has had its free go. Change it by asking, or start a new design.',
     daily_limit: 'You’ve made a lot of designs today. Try again tomorrow.',
     chat_limit: 'That’s all the changes for this design. Get more with credits below.',
-    no_ai: 'Dayli AI isn’t available just now. Please try again in a minute.',
+    no_ai: 'Dayli Designer isn’t available just now. Please try again in a minute.',
     no_design: 'Make the poster first.',
     not_enough_credits: 'You don’t have enough Dayli credits for that. Buy a pack on the Dayli credits page.',
     needs_credits: 'You’ve had your free design. A new design uses Dayli credits.',
@@ -36,7 +36,7 @@ window.DayliDesigns = function (ctx) {
     failed: 'Something went wrong on Dayli’s side.',
     no_pictures: 'Painted artwork isn’t switched on just now.',
     bad_picture: 'The poster couldn’t be checked. Please try again.',
-    ai_failed: 'Dayli AI didn’t answer that time. Please try again.',
+    ai_failed: 'Dayli Designer didn’t answer that time. Please try again.',
     stripe_not_configured: 'Payments aren’t set up yet. Please try again later.',
     bad_size: 'That size doesn’t work. Custom sizes are 50 to 5000 mm each way.',
     not_paid: 'That isn’t paid for yet.',
@@ -208,11 +208,11 @@ window.DayliDesigns = function (ctx) {
         });
         var rows = r[0].data || [];
         var html =
-          '<div class="page-head"><div><div class="label">Posters &amp; banners</div><h1>Your designs</h1><p class="muted">Posters, flyers, banners and social images, designed by Dayli AI from your event. Free to try: downloads use Dayli credits.</p></div>' +
+          '<div class="page-head"><div><div class="label">Posters &amp; banners</div><h1>Your designs</h1><p class="muted">Posters, flyers, banners and social images, designed by Dayli Designer from your event. Free to try: downloads use Dayli credits.</p></div>' +
           '<a class="btn primary" href="#/designs/new">+ New design</a></div>';
         if (!rows.length) {
           html +=
-            '<div class="card empty"><h2>No designs yet</h2><p class="muted">Pick an event and a size, show Dayli AI a poster you like, and it designs a new one in that style. Change anything by asking.</p><a class="btn primary" href="#/designs/new">Design a poster or banner</a></div>';
+            '<div class="card empty"><h2>No designs yet</h2><p class="muted">Pick an event and a size, show Dayli Designer a poster you like, and it designs a new one in that style. Change anything by asking.</p><a class="btn primary" href="#/designs/new">Design a poster or banner</a></div>';
           return ctx.render(html);
         }
         html += '<div class="dz-list">';
@@ -460,7 +460,7 @@ window.DayliDesigns = function (ctx) {
       hooks.status('Checking every word…');
       return P.measure(svg, e.frame)
         .then(function (problems) {
-          hooks.status('Dayli AI is looking it over…');
+          hooks.status('Dayli Designer is looking it over…');
           var w = 700;
           return Promise.all([artOf(e), prep(svg)])
             .then(function (r) {
@@ -484,7 +484,7 @@ window.DayliDesigns = function (ctx) {
 
   // --- the chat ------------------------------------------------------------------
   //
-  // One screen for a design, like a chat: Dayli AI on the left asks what
+  // One screen for a design, like a chat: Dayli Designer on the left asks what
   // they're making (several sizes at once) and explains the price in credits,
   // takes a poster they like, and builds it on the right while they watch
   // (the artwork paints in, the words appear line by line, every word is
@@ -630,7 +630,7 @@ window.DayliDesigns = function (ctx) {
       '</b><button type="button" class="dzc-del" id="dzc-del" hidden>Delete</button><a class="cr-chip" href="#/credits" id="dzc-bal">Dayli credits</a></div>' +
       '<div class="dzc-main"><section class="dzc-stage" id="dzc-stage"><div class="dzc-pill" id="dzc-pill" hidden></div><div class="dzc-paperbox" id="dzc-paperbox"></div><div class="dzc-cap" id="dzc-cap"></div><div class="dzc-sizes" id="dzc-sizes"></div><div class="dzc-tools" id="dzc-tools"></div><div id="dz-downloads"></div></section>' +
       '<section class="dzc-chat"><div class="dzc-msgs" id="dzc-msgs" aria-live="polite"></div><div class="dzc-left" id="dzc-left"></div>' +
-      '<form class="dzc-say" id="dzc-say"><label class="dzc-clip" id="dzc-clip" title="Add a picture" aria-label="Add a picture">+<input type="file" id="dzc-file" accept="image/*" multiple hidden /></label><textarea id="dzc-in" rows="1" maxlength="600" autocomplete="off" placeholder="Message Dayli AI…" aria-label="Message Dayli AI"></textarea><button class="dzc-send" type="submit" aria-label="Send">↑</button></form></section></div></div>'
+      '<form class="dzc-say" id="dzc-say"><label class="dzc-clip" id="dzc-clip" title="Add a picture" aria-label="Add a picture">+<input type="file" id="dzc-file" accept="image/*" multiple hidden /></label><textarea id="dzc-in" rows="1" maxlength="600" autocomplete="off" placeholder="Message Dayli Designer…" aria-label="Message Dayli Designer"></textarea><button class="dzc-send" type="submit" aria-label="Send">↑</button></form></section></div></div>'
     );
   }
   function showBalance() {
@@ -646,7 +646,7 @@ window.DayliDesigns = function (ctx) {
     var m = $('#dzc-msgs');
     if (m) m.scrollTop = m.scrollHeight;
   }
-  /** A message from Dayli AI (returns its bubble). */
+  /** A message from Dayli Designer (returns its bubble). */
   function ai(html) {
     var el = document.createElement('div');
     el.className = 'dzc-ai';
@@ -930,7 +930,7 @@ window.DayliDesigns = function (ctx) {
     };
   }
 
-  /** Dayli AI explains what it costs, in credits. */
+  /** Dayli Designer explains what it costs, in credits. */
   function quote(sizes, pack, intro) {
     var p = prices();
     var c = window.DayliDesignCredits.downloadCost(sizes, p);
@@ -1005,7 +1005,7 @@ window.DayliDesigns = function (ctx) {
   function stepEvent() {
     var events = view.events;
     var b = ai(
-      (events.length ? 'Hi! I’m Dayli AI. Which event is this for?' : 'Hi! I’m Dayli AI. What’s the event called?') +
+      (events.length ? 'Hi! I’m Dayli Designer. Which event is this for?' : 'Hi! I’m Dayli Designer. What’s the event called?') +
         chips(
           events
             .map(function (e) {
@@ -1145,7 +1145,7 @@ window.DayliDesigns = function (ctx) {
     emptyStage(view.form.main);
   }
 
-  // --- Dayli AI, a marketing and design expert, talks the design through ------------------
+  // --- Dayli Designer, a marketing and design expert, talks the design through ------------------
 
   function eventLabel(e) {
     var when = e.starts_at ? new Date(e.starts_at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: e.timezone || 'Europe/London' }) : '';
@@ -1155,15 +1155,37 @@ window.DayliDesigns = function (ctx) {
   function said(text) {
     return esc(text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
   }
+  /**
+   * Every new design is made as an A4 poster first; the other sizes Dayli
+   * Designer suggests are kept to add afterwards (made only when they ask,
+   * so nobody pays to paint sizes no one uses).
+   */
+  function startSizes() {
+    var f = view.form;
+    var a4 = L().sizeFor('a4');
+    var later = (f.suggested || [])
+      .filter(function (k) {
+        return k !== 'a4' && k !== 'custom';
+      })
+      .map(function (k) {
+        return L().sizeFor(k);
+      })
+      .filter(Boolean);
+    f.sizes = [a4].concat(later);
+    f.pack = false;
+    f.main = a4;
+    emptyStage(a4);
+  }
   function consultStart(ev) {
     var f = view.form;
     f.consult = true;
     f.chat = [];
+    startSizes();
     var hello;
     if (ev) {
       f.event = ev;
       hello =
-        'Hi! I’m Dayli AI, your designer. Let’s make something great for **' +
+        'Hi! I’m Dayli Designer. Let’s make something great for **' +
         ev.title +
         '**. Write exactly what you’re picturing: the feel, the colours, what’s in the picture, any words it needs. I’ll refine it with you, then make it.';
       f.chat.push({ role: 'assistant', text: hello });
@@ -1172,7 +1194,7 @@ window.DayliDesigns = function (ctx) {
       return;
     }
     hello =
-      'Hi! I’m Dayli AI, your designer. Write exactly what you’re picturing: the event, the feel, the colours, what’s in the picture, any words it needs. I’ll refine it with you, then make it.';
+      'Hi! I’m Dayli Designer. Write exactly what you’re picturing: the event, the feel, the colours, what’s in the picture, any words it needs. I’ll refine it with you, then make it.';
     f.chat.push({ role: 'assistant', text: hello });
     ai(said(hello));
     $('#dzc-in').placeholder = 'Describe your poster…';
@@ -1207,7 +1229,7 @@ window.DayliDesigns = function (ctx) {
           view.form.event = null;
           me('Something new');
           view.form.chat.push({ role: 'user', text: 'It’s a new event, not one on Dayli yet.' });
-          var q = 'Lovely. Tell me about it: what is it, when and where, and is it free or ticketed?';
+          var q = 'Lovely. Write exactly what you’re picturing: the event, the feel, the colours, what’s in the picture.';
           view.form.chat.push({ role: 'assistant', text: q });
           ai(said(q));
           $('#dzc-in').focus();
@@ -1249,14 +1271,14 @@ window.DayliDesigns = function (ctx) {
     };
   }
   /**
-   * One turn of the conversation: what they said (or tapped), and Dayli AI's
+   * One turn of the conversation: what they said (or tapped), and Dayli Designer's
    * answer, with quick replies and whatever it wants to show (their events,
    * the size picker, add a picture, the plan). quiet: not shown as theirs.
    */
   function consultTurn(text, quiet) {
     var f = view.form;
     if (view.busy) {
-      // Told while Dayli AI is answering (a picture's answer): it hears it next.
+      // Told while Dayli Designer is answering (a picture's answer): it hears it next.
       if (quiet) (f.queued = f.queued || []).push(text);
       return;
     }
@@ -1268,36 +1290,32 @@ window.DayliDesigns = function (ctx) {
       function (res) {
         t.remove();
         view.busy = false;
-        f.details = res.details || {};
+        f.details = Object.assign({}, f.details || {}, res.details || {});
         var waiting = (f.queued || []).splice(0);
         if (res.look) f.look = res.look;
         if (res.notes && res.notes.length) f.notes = res.notes;
-        if (res.sizes && res.sizes.length) f.suggested = res.sizes;
+        if (res.sizes && res.sizes.length) {
+          f.suggested = res.sizes;
+          startSizes();
+        }
         var reply = res.reply || 'Got it.';
         f.chat.push({ role: 'assistant', text: reply });
-        var b = ai(
-          said(reply) +
-            (res.chips && res.chips.length
-              ? chips(
-                  res.chips.map(function (c) {
-                    return { k: c, label: c };
-                  }),
-                  'qr',
-                )
-              : ''),
-        );
-        bindQuick(b);
+        var b = ai(said(reply));
         if (waiting.length) return consultTurn(waiting.join(' '), true);
-        if (res.make && f.sizes.length && (f.event || f.details.headline)) return makeIt(f.makeBtn || b);
-        if (res.widget === 'event' && view.events.length) eventChoices();
-        else if (res.widget === 'sizes' || (res.make && !f.sizes.length)) consultSizes();
-        else if (res.widget === 'pictures') pictureButton();
-        else if (res.widget === 'plan') showPlan();
+        if (res.make && f.sizes.length && (f.event || f.details.headline) && !needDetails()) return makeIt(f.makeBtn || b);
+        // The details in one short form; then a picture (always asked once); then the plan.
+        if (needDetails()) {
+          if (!f.detailsBox) detailsForm();
+        } else if (!f.picturesAsked && !(f.pics || []).length) {
+          f.picturesAsked = true;
+          pictureButton();
+        } else if (res.widget === 'plan' || res.make) showPlan();
+        else if (res.widget === 'event' && view.events.length) eventChoices();
       },
       function (err) {
         t.remove();
         view.busy = false;
-        // Without Dayli AI's help, the questions one by one.
+        // Without Dayli Designer's help, the questions one by one.
         f.consult = false;
         ai('I’m having trouble thinking just now (' + esc(friendly(err)) + '), so let’s do it step by step.');
         if (!f.event && !f.details.headline) stepWords(stepSizes);
@@ -1306,7 +1324,85 @@ window.DayliDesigns = function (ctx) {
       },
     );
   }
-  /** The size picker, with Dayli AI's suggestions ticked. */
+  /** Still missing the essentials (a Dayli event has them all): the title, when and where. */
+  function needDetails() {
+    var f = view.form;
+    if (f.event) return false;
+    var d = f.details || {};
+    return !(d.headline && d.when && d.where);
+  }
+  /** "14 January, 8pm" from a date and a time picker. */
+  function whenText(date, time) {
+    if (!date) return '';
+    var d = new Date(date + 'T' + (time || '12:00'));
+    if (isNaN(d.getTime())) return '';
+    var day = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+    if (!time) return day;
+    var h = d.getHours();
+    var m = d.getMinutes();
+    return day + ', ' + ((h % 12) || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? 'am' : 'pm');
+  }
+  /**
+   * The event's details in one short form (not one question at a time):
+   * what Dayli Designer already took from the chat is filled in.
+   */
+  function detailsForm() {
+    var f = view.form;
+    var d = f.details || {};
+    var paid = d.price && !/free/i.test(d.price);
+    var field = function (label, html) {
+      return '<label class="field"><span>' + esc(label) + '</span>' + html + '</label>';
+    };
+    var b = ai(
+      'Pop the details in here:' +
+        '<div class="dzc-form dzc-details">' +
+        field('Title', '<input type="text" data-f="headline" maxlength="60" value="' + esc(d.headline || '') + '" placeholder="e.g. House Party" />') +
+        '<div class="dzc-two">' +
+        field('Date', '<input type="date" data-f="date" />') +
+        field('Start time', '<input type="time" data-f="time" />') +
+        '</div>' +
+        (d.when ? '<p class="muted small dzc-said">You said: ' + esc(d.when) + '</p>' : '') +
+        field('Where', '<input type="text" data-f="where" maxlength="120" value="' + esc(d.where || '') + '" placeholder="e.g. 29 Wren Road, London" />') +
+        '<div class="dzc-two">' +
+        field('Entry', '<select data-f="entry"><option value="free"' + (paid ? '' : ' selected') + '>Free</option><option value="paid"' + (paid ? ' selected' : '') + '>Ticket price</option></select>') +
+        field('Price', '<input type="text" data-f="price" maxlength="40" value="' + esc(paid ? d.price : '') + '" placeholder="e.g. £5"' + (paid ? '' : ' disabled') + ' />') +
+        '</div>' +
+        field('Extra line (optional)', '<input type="text" data-f="extra" maxlength="120" value="' + esc(d.extra || '') + '" placeholder="e.g. Bring a bottle" />') +
+        '<button type="button" class="btn primary small" data-done>Done</button></div>',
+    );
+    f.detailsBox = b;
+    var get = function (k) {
+      return b.querySelector('[data-f="' + k + '"]');
+    };
+    get('entry').onchange = function () {
+      get('price').disabled = this.value !== 'paid';
+      if (this.value === 'paid') get('price').focus();
+    };
+    b.querySelector('[data-done]').onclick = function () {
+      var title = get('headline').value.trim();
+      var when = whenText(get('date').value, get('time').value) || (get('date').value ? '' : d.when || '');
+      var where = get('where').value.trim();
+      var missing = [!title && 'the title', !when && 'the date', !where && 'where it is'].filter(Boolean);
+      if (missing.length) {
+        [['headline', !title], ['date', !when], ['where', !where]].forEach(function (x) {
+          get(x[0]).classList.toggle('dzc-need', Boolean(x[1]));
+        });
+        return ctx.toast('Add ' + missing.join(' and ') + '.');
+      }
+      var price = get('entry').value === 'paid' ? get('price').value.trim() || 'Tickets' : 'Free';
+      var extra = get('extra').value.trim();
+      $$('input, select, button', b).forEach(function (x) {
+        x.disabled = true;
+      });
+      f.detailsBox = null;
+      f.details = Object.assign({}, f.details, { headline: title, when: when, where: where, price: price, extra: extra });
+      var summary = [title, when, where, price, extra].filter(Boolean).join(' · ');
+      me(esc(summary));
+      consultTurn('The details: title “' + title + '”, ' + when + ', at ' + where + ', ' + price + (extra ? ', extra line “' + extra + '”' : '') + '.', true);
+    };
+  }
+
+  /** The size picker, with Dayli Designer's suggestions ticked. */
   function consultSizes() {
     var f = view.form;
     askSizes('Tick the sizes you’d like' + (f.suggested && f.suggested.length ? ' (I’ve ticked my suggestions)' : '') + ':', f.suggested || [], function (sizes, pack) {
@@ -1317,7 +1413,8 @@ window.DayliDesigns = function (ctx) {
   /** Somewhere to add a picture: a framed + in the chat (tap it, or drop a picture on it). */
   function pictureButton() {
     var b = ai(
-      '<button type="button" class="dzc-drop" data-pic aria-label="Add a picture"><span class="dzc-drop-plus" aria-hidden="true">+</span><b>Add a picture</b><small>A poster you like, your own photo, or a logo. Tap here or drop it in.</small></button>' +
+      'Got a picture to use? A poster whose style you like, your own photo to turn into the artwork, or a logo.' +
+        '<button type="button" class="dzc-drop" data-pic aria-label="Add a picture"><span class="dzc-drop-plus" aria-hidden="true">+</span><b>Add a picture</b><small>A poster you like, your own photo, or a logo. Tap here or drop it in.</small></button>' +
         chips([{ k: 'No pictures, thanks', label: 'No pictures, thanks' }], 'qr'),
     );
     var drop = b.querySelector('[data-pic]');
@@ -1344,7 +1441,6 @@ window.DayliDesigns = function (ctx) {
   /** Here's the plan: everything it'll be made from, to confirm. */
   function showPlan() {
     var f = view.form;
-    if (!f.sizes.length) return consultSizes();
     var d = f.details || {};
     var e = f.event;
     var row = function (label, value) {
@@ -1369,10 +1465,19 @@ window.DayliDesigns = function (ctx) {
             })
             .join('; '),
         ) +
-        row('Sizes', f.pack ? 'The event pack (every size)' : f.sizes.map(function (z) { return z.label; }).join(', ')) +
-        row('To download', f.pack ? cr(prices().pack) : cr(window.DayliDesignCredits.downloadCost(f.sizes, prices()).total) + ' (no SAMPLE mark)') +
+        row('Making', 'An A4 poster') +
+        row(
+          'Add after',
+          f.sizes
+            .slice(1)
+            .map(function (z) {
+              return z.label;
+            })
+            .join(', '),
+        ) +
+        row('To download the A4', cr(window.DayliDesignCredits.downloadCost([f.main], prices()).total) + ' (no SAMPLE mark)') +
         (f.notes.length ? '<ul class="dzc-plan-notes">' + f.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' : '') +
-        '</div><div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px"><button type="button" class="btn primary" data-make>Make it' +
+        '</div><div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px"><button type="button" class="btn primary" data-make>Make my A4 poster' +
         (view.freeLeft ? ' · free' : ' · ' + esc(cr(prices().design))) +
         '</button><button type="button" class="btn" data-change>Change something</button></div>',
     );
@@ -1420,7 +1525,7 @@ window.DayliDesigns = function (ctx) {
   }
 
   /**
-   * Setting up: Dayli AI reads what they typed (the title, when, where,
+   * Setting up: Dayli Designer reads what they typed (the title, when, where,
    * price, sizes, anything else, or "make it"), fills in what it can, and the
    * chat carries on from the next thing it still needs.
    */
@@ -1580,7 +1685,7 @@ window.DayliDesigns = function (ctx) {
     var b = ai(esc(intro) + chips(PICTURE_USES.concat(extra || []), 'dzc-choices uses'));
     $$('.uses .chip', b).forEach(function (c) {
       c.onclick = function () {
-        // While setting up, a picture's answer is fine any time (it waits for Dayli AI if it's busy).
+        // While setting up, a picture's answer is fine any time (it waits for Dayli Designer if it's busy).
         if (view.busy && view.mode !== 'new') return;
         $$('.uses .chip', b).forEach(function (x) {
           x.classList.toggle('on', x === c);
@@ -1771,7 +1876,7 @@ window.DayliDesigns = function (ctx) {
     });
   }
 
-  /** Two ways to change it: tell Dayli AI, or edit it by hand (tap the poster). */
+  /** Two ways to change it: tell Dayli Designer, or edit it by hand (tap the poster). */
   function waysToChange(b) {
     $$('.ways .chip', b).forEach(function (c) {
       c.onclick = function () {
@@ -1797,7 +1902,7 @@ window.DayliDesigns = function (ctx) {
           'Here’s your <b>' +
             esc(size.label) +
             '</b>. I checked every word: all clear and readable. Change anything by telling me, like “bigger title” or “make it night-time”, or tap the poster to edit it yourself.' +
-            (others > 0 ? ' When you’re happy, I’ll make your other ' + (others === 1 ? 'size' : others + ' sizes') + ' from it.' : '') +
+            (others > 0 ? ' When you’re happy, tap a size card below to make it from this one (free).' : ' Want it in other sizes too? Tap <b>+ Sizes</b> below.') +
             chips(WAYS, 'ways'),
         ),
       );
@@ -2235,7 +2340,7 @@ window.DayliDesigns = function (ctx) {
    * poster, fonts, colours from the artwork, effects, badges and shapes,
    * their own pictures, layers. Free; saved to the size showing, and their
    * new words, fonts and colours copied onto the other sizes if they like.
-   * Asking Dayli AI from the editor saves first, then sends the request.
+   * Asking Dayli Designer from the editor saves first, then sends the request.
    */
   function editByHand(pick) {
     var entry = current();
@@ -2648,7 +2753,7 @@ window.DayliDesigns = function (ctx) {
     );
   }
   /**
-   * Their picture worked into the poster as they described it: Dayli AI sets
+   * Their picture worked into the poster as they described it: Dayli Designer sets
    * the words again around it (free), then checks it over.
    */
   function placeIt(pic, place) {

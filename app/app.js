@@ -2045,7 +2045,7 @@
         '<button class="btn ef-design" type="submit" data-go="design">Make a poster or banner</button>' +
         '<p class="muted small ef-foot">Saves ' +
         (published ? 'your changes' : 'it as a draft') +
-        ', then Dayli AI designs one with this event’s details filled in.</p>' +
+        ', then Dayli Designer designs one with this event’s details filled in.</p>' +
         '</aside></form></div>',
     );
     var form = $('#event-form');

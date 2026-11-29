@@ -6,7 +6,7 @@
  * to size, the round handle to turn. A bar of tools for what's picked (font,
  * size, colour, capitals, effects, arrange), and panels: Text (add words,
  * font pairs), Elements (badges, shapes), Uploads (their pictures), Artwork
- * (darken behind words, the QR code), Layers, and Dayli AI. Colours come
+ * (darken behind words, the QR code), Layers, and Dayli Designer. Colours come
  * from the artwork. Effects: shadow, outline, neon, highlight, gradient,
  * letter spacing, curve, see-through. Centre guides, a print-safe warning,
  * undo and redo. On a phone the panels are a sheet at the bottom.
@@ -119,7 +119,7 @@ window.DayliPosterEditor = (function () {
     ['uploads', 'Uploads'],
     ['artwork', 'Artwork'],
     ['layers', 'Layers'],
-    ['ai', 'Dayli AI'],
+    ['ai', 'Dayli Designer'],
   ];
 
   function esc(s) {
@@ -783,7 +783,7 @@ window.DayliPosterEditor = (function () {
     svg.addEventListener('pointerdown', function (e) {
       var g = pieceAt(e.target);
       if (!g && artEl && e.target === artEl && o.paintedTitle) {
-        status.textContent = 'The title is painted into the artwork. To change it, ask Dayli AI.';
+        status.textContent = 'The title is painted into the artwork. To change it, ask Dayli Designer.';
       }
       var wasSel = g && g === sel;
       select(g);
@@ -1419,7 +1419,7 @@ window.DayliPosterEditor = (function () {
           '<button type="button" class="pe-add pe-add-h" data-add="heading">Add a heading</button>' +
           '<button type="button" class="pe-add pe-add-s" data-add="sub">Add a subheading</button>' +
           '<button type="button" class="pe-add pe-add-b" data-add="body">Add a little text</button>' +
-          (o.paintedTitle ? '<p class="pe-note">Your title, “' + esc(o.paintedTitle) + '”, is painted into the artwork. To change it, ask Dayli AI.</p>' : '') +
+          (o.paintedTitle ? '<p class="pe-note">Your title, “' + esc(o.paintedTitle) + '”, is painted into the artwork. To change it, ask Dayli Designer.</p>' : '') +
           '<div class="pe-lbl">Font pairs</div><div class="pe-pairs">' +
           PAIRS.map(function (p, i) {
             return '<button type="button" class="pe-pair" data-pair="' + i + '"><span style="font-family:' + p.a[0] + '">' + esc(p.a[1]) + '</span><span style="font-family:' + p.b[0] + ';color:' + p.b[2] + '">' + esc(p.b[1]) + '</span></button>';
@@ -1449,8 +1449,8 @@ window.DayliPosterEditor = (function () {
           '<button type="button" class="pe-add" data-fade>Darken behind the words at the bottom</button>' +
           '<label class="pe-slide"><span>Dim the whole artwork</span><input type="range" min="0" max="60" value="' + Math.round(num(dim && dim.getAttribute('opacity'), 0) * 100) + '" data-dim /></label>' +
           (frame.qr ? '<p class="pe-note">The white square is where Dayli puts the QR code, linking to your event. Keep words out of it.</p>' : '') +
-          '<p class="pe-note">Want a different picture, background or colours in the artwork? Ask Dayli AI: it repaints the artwork and keeps your words.</p>' +
-          '<button type="button" class="pe-add" data-tab="ai">Ask Dayli AI</button>'
+          '<p class="pe-note">Want a different picture, background or colours in the artwork? Ask Dayli Designer: it repaints the artwork and keeps your words.</p>' +
+          '<button type="button" class="pe-add" data-tab="ai">Ask Dayli Designer</button>'
         );
       }
       if (which === 'layers') {
@@ -1467,11 +1467,11 @@ window.DayliPosterEditor = (function () {
       if (which === 'ai') {
         var t = sel && textOf(sel);
         return (
-          '<h4>Dayli AI</h4><p class="pe-note">Ask for a change in your own words. Dayli saves your edits first. ' +
+          '<h4>Dayli Designer</h4><p class="pe-note">Ask for a change in your own words. Dayli saves your edits first. ' +
           (o.changesLeft != null ? 'You have ' + esc(String(o.changesLeft)) + ' change' + (o.changesLeft === 1 ? '' : 's') + ' left for this design.' : '') +
           '</p><textarea class="pe-ask" data-ask rows="4" placeholder="Make the title glitter gold, add balloons…">' +
           (t ? esc('Make “' + textValue(t) + '” stand out more') : '') +
-          '</textarea><button type="button" class="btn primary" data-send>Ask Dayli AI</button>'
+          '</textarea><button type="button" class="btn primary" data-send>Ask Dayli Designer</button>'
         );
       }
       return '';
@@ -1751,7 +1751,7 @@ window.DayliPosterEditor = (function () {
         side.innerHTML = sel
           ? '<div data-sec="colour">' + colourBlock() + '</div><div data-sec="effects">' + effectsBlock() + '</div><div data-sec="arrange">' + arrangeBlock() + '</div>'
           : '<h4>Edit by hand</h4><p class="pe-note">Tap any words on the poster to pick them, then tap again to type. Drag to move, drag a corner to make it bigger, the round handle to turn it.</p><p class="pe-note">The dashed line is where the printer trims: keep words inside it.</p>' +
-            (o.paintedTitle ? '<p class="pe-note">Your title is painted into the artwork. To change it, ask Dayli AI.</p>' : '');
+            (o.paintedTitle ? '<p class="pe-note">Your title is painted into the artwork. To change it, ask Dayli Designer.</p>' : '');
       }
       bindPanel(side);
       root.classList.toggle('pe-sheet-open', isPhone() && !!sheet && (sheet === 'panel' ? !!tab : !!(sel && panelMode)));
@@ -1908,7 +1908,7 @@ window.DayliPosterEditor = (function () {
         select(picked);
         if (textOf(picked) && !picked.hasAttribute('data-locked')) startEditing(picked);
       } else if (o.pick && o.paintedTitle) {
-        status.textContent = 'Tap any words to change them. Your title is painted into the artwork: to change it, ask Dayli AI.';
+        status.textContent = 'Tap any words to change them. Your title is painted into the artwork: to change it, ask Dayli Designer.';
       }
       artColours(o.art).then(function (c) {
         palette = c;
