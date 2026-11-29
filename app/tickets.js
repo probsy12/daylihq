@@ -636,6 +636,7 @@ window.DayliTickets = function (ctx) {
               return (
                 '<tr><td>' +
                 esc(o.buyer || '') +
+                (o.web ? ' <span class="tag plain">web</span>' : '') +
                 '</td><td>' +
                 esc(o.items || '') +
                 '</td><td class="r">' +
@@ -1607,10 +1608,14 @@ window.DayliTickets = function (ctx) {
       rpc('ticket_test_sales').catch(function () {
         return false;
       }),
+      rpc('ticket_fee_settings').catch(function () {
+        return {};
+      }),
     ])
       .then(function (r) {
         var d = r[0];
         var testOn = r[1] === true;
+        var fees = r[2] || {};
         var t = d.totals || {};
         el.innerHTML =
           '<div class="grid g4">' +
@@ -1632,6 +1637,11 @@ window.DayliTickets = function (ctx) {
           esc(String(d.fee_percent)) +
           '" style="max-width: 120px" /></label><label class="field" style="margin: 0"><span>Plus (pence)</span><input type="number" name="fixed" min="0" max="1000" value="' +
           esc(String(d.fee_fixed_pence)) +
+          '" style="max-width: 120px" /></label><button class="btn primary" type="submit" style="align-self: flex-end">Save</button></form></div>' +
+          '<div class="card"><h3>Web booking fee</h3><p class="sub">For people buying on the event’s web page without the app or an account (tickets by email). Shown before they pay, next to the app’s fee. Where an organiser pays the fee, a web order costs them the app’s fee.</p><form id="tk-web-fee" class="row"><label class="field" style="margin: 0"><span>Percent</span><input type="number" name="pct" step="0.1" min="0" max="50" value="' +
+          esc(String(fees.web_fee_percent == null ? 8 : fees.web_fee_percent)) +
+          '" style="max-width: 120px" /></label><label class="field" style="margin: 0"><span>Plus (pence)</span><input type="number" name="fixed" min="0" max="1000" value="' +
+          esc(String(fees.web_fee_fixed_pence == null ? 50 : fees.web_fee_fixed_pence)) +
           '" style="max-width: 120px" /></label><button class="btn primary" type="submit" style="align-self: flex-end">Save</button></form></div>' +
           '<div class="card"><div class="row between"><div><h3>Selling tickets is ' +
           (d.open_to_all ? '<span class="tag ok">open to every organiser</span>' : '<span class="tag plain">by invitation</span>') +
@@ -1692,6 +1702,18 @@ window.DayliTickets = function (ctx) {
           rpc('admin_ticket_open_save', { p_open: open }).then(
             function () {
               toast(open ? 'Open to every organiser' : 'Invitation only');
+              adminMount(el);
+            },
+            function (err) {
+              toast(friendly(err));
+            },
+          );
+        };
+        el.querySelector('#tk-web-fee').onsubmit = function (e) {
+          e.preventDefault();
+          rpc('admin_ticket_web_fee_save', { p_percent: Number(this.pct.value), p_fixed_pence: Number(this.fixed.value) }).then(
+            function () {
+              toast('Web fee saved');
               adminMount(el);
             },
             function (err) {
