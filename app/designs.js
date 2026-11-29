@@ -22,11 +22,13 @@ window.DayliDesigns = function (ctx) {
   var FONT_BASE = '../fonts/design/';
   var LOOKS = ['Pub classic', 'Bold', 'Retro', 'Minimal', 'Festive', 'Neon', 'Elegant', 'Hand-drawn'];
   var ERRORS = {
-    no_goes_left: 'That’s all the free goes for this design. Keep this one, or start a new design.',
+    no_goes_left: 'This design has had its free go. Change it by asking, or start a new design.',
     daily_limit: 'You’ve made a lot of designs today. Try again tomorrow.',
     chat_limit: 'That’s all the free changes for this design. Start a new design to keep going.',
     no_ai: 'Dayli AI isn’t available just now. Please try again in a minute.',
     no_design: 'Make the poster first.',
+    art_failed: 'The artwork couldn’t be painted just now. Please try again.',
+    no_pictures: 'Painted artwork isn’t switched on just now.',
     bad_picture: 'The poster couldn’t be checked. Please try again.',
     ai_failed: 'Dayli AI didn’t answer that time. Please try again.',
     stripe_not_configured: 'Payments aren’t set up yet. Please try again later.',
@@ -362,10 +364,10 @@ window.DayliDesigns = function (ctx) {
       '</div>' +
       '<div class="notice error" id="dz-error" hidden></div>' +
       '<div class="row"><button type="button" class="btn primary" id="dz-go">Make my poster</button><span class="muted small">Free to try: ' +
-      esc(s.free_goes) +
-      ' goes and ' +
+      (s.free_goes === 1 ? 'one design' : esc(s.free_goes) + ' designs') +
+      ' and ' +
       esc(s.chat_limit) +
-      ' changes per design. You only pay if you download the files.</span></div>' +
+      ' changes. You only pay if you download the files.</span></div>' +
       '</div></div>';
     ctx.render(html);
 
@@ -505,11 +507,10 @@ window.DayliDesigns = function (ctx) {
         return;
       }
       ctx.setBusy(btn, true, 'Designing…');
-      designing(true);
-      invoke(body).then(
-        function (res) {
+      makePoster(body).then(
+        function (project) {
           designing(false);
-          ctx.go('#/designs/' + res.project.id + (pack ? '?pack=1' : ''));
+          ctx.go('#/designs/' + project.id + (pack ? '?pack=1' : ''));
         },
         function (err) {
           designing(false);
@@ -519,6 +520,25 @@ window.DayliDesigns = function (ctx) {
         },
       );
     };
+  }
+
+  /** A new go: the artwork (about a minute), then the words on it. */
+  function makePoster(body) {
+    designing(true);
+    return invoke(body).then(function (res) {
+      var p = res.project;
+      if (!p.poster || p.poster.svg || !p.poster.art) return p;
+      designing(true, 'Setting the words', 'Dayli AI is setting your words on the artwork. About 15 seconds.');
+      return invoke({ action: 'poster_words', project_id: p.id }).then(
+        function (r) {
+          return r.project;
+        },
+        function () {
+          // The poster page tries again.
+          return p;
+        },
+      );
+    });
   }
 
   function designing(on, title, text) {
@@ -533,9 +553,9 @@ window.DayliDesigns = function (ctx) {
     el.className = 'dz-busy';
     el.innerHTML =
       '<div class="card"><img class="spin-mark" src="../img/logo.svg" alt="" /><h3>' +
-      esc(title || 'Dayli AI is designing your poster') +
+      esc(title || 'Dayli AI is painting your poster') +
       '</h3><p class="muted">' +
-      esc(text || 'In the style of the poster you added. This takes about 30 seconds.') +
+      esc(text || 'Painting the artwork in the style of the poster you added, with no words yet. This takes about a minute.') +
       '</p></div>';
     document.body.appendChild(el);
   }
@@ -558,16 +578,36 @@ window.DayliDesigns = function (ctx) {
   }
 
   /** Draws a poster with SAMPLE across it (and its QR code). */
+  /** The poster's painted artwork, loaded (null for posters drawn whole). */
+  function artOf(entry) {
+    if (!entry.art) return Promise.resolve(null);
+    return pictureUrl(entry.art)
+      .then(loadImage)
+      .then(function (img) {
+        if (!img) throw new Error('The artwork didn’t load. Refresh the page.');
+        return img;
+      });
+  }
+
+  /** The words layer, made safe (an empty one while the words are being set). */
+  function wordsOf(entry) {
+    if (!entry.svg && entry.art) return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + entry.frame.w + ' ' + entry.frame.h + '"></svg>';
+    return P.clean(entry.svg);
+  }
+
   function drawPoster(canvas, entry, box, qrUrl) {
-    var svg = P.clean(entry.svg);
+    var svg = wordsOf(entry);
     if (!svg) return Promise.reject(new Error('This poster didn’t come out right. Try again.'));
     var w = frameWidth(entry.frame, box);
     var h = Math.round((w * entry.frame.h) / entry.frame.w);
     var dpr = Math.min(2, window.devicePixelRatio || 1);
-    return P.canvas(svg, entry.frame, Math.round(w * dpr), Math.round(h * dpr), {
-      canvas: canvas,
-      sample: true,
-      qrText: entry.qr ? qrUrl || 'https://daylicalendar.co.uk' : null,
+    return artOf(entry).then(function (art) {
+      return P.canvas(svg, entry.frame, Math.round(w * dpr), Math.round(h * dpr), {
+        canvas: canvas,
+        sample: true,
+        art: art,
+        qrText: entry.qr && entry.svg ? qrUrl || 'https://daylicalendar.co.uk' : null,
+      });
     }).then(function (c) {
       c.style.width = w + 'px';
       c.style.height = h + 'px';
@@ -591,7 +631,11 @@ window.DayliDesigns = function (ctx) {
         .then(function (problems) {
           hooks.status('Dayli AI is looking it over…');
           var w = 700;
-          return P.canvas(svg, e.frame, w, Math.round((w * e.frame.h) / e.frame.w)).then(function (c) {
+          return artOf(e)
+            .then(function (art) {
+              return P.canvas(svg, e.frame, w, Math.round((w * e.frame.h) / e.frame.w), { art: art, qrText: e.qr ? hooks.qrText || 'https://daylicalendar.co.uk' : null });
+            })
+            .then(function (c) {
             return invoke(
               Object.assign({ action: 'poster_check', png: c.toDataURL('image/jpeg', 0.85), code_problems: problems }, target),
             );
@@ -689,12 +733,12 @@ window.DayliDesigns = function (ctx) {
       '</label>' +
       (size.key === 'custom' ? '<span class="muted small">' + esc(size.dims) + '</span>' : '') +
       '</div>' +
-      '<div class="row" style="margin-top:10px"><button type="button" class="btn" id="dz-more"' +
-      (goesLeft() ? '' : ' disabled') +
-      '>Try a new design</button><span class="muted small">' +
-      goesLeft() +
-      (goesLeft() === 1 ? ' free go' : ' free goes') +
-      ' left</span></div>' +
+      (goesLeft()
+        ? '<div class="row" style="margin-top:10px"><button type="button" class="btn" id="dz-more">Try a new design</button><span class="muted small">' +
+          goesLeft() +
+          (goesLeft() === 1 ? ' free go' : ' free goes') +
+          ' left</span></div>'
+        : '') +
       '</div><div>' +
       '<div class="card dz-chat"><h3>Ask for changes</h3><div class="dz-msgs" id="dz-msgs"></div>' +
       '<form class="dz-say" id="dz-say"><input type="text" id="dz-msg" maxlength="600" placeholder="Make the title bigger, use more gold…" autocomplete="off" /><button class="btn primary small" type="submit">Send</button></form>' +
@@ -725,7 +769,8 @@ window.DayliDesigns = function (ctx) {
     showPoster();
     if (paid.length) drawDownloads(paid);
     bindProject();
-    if (p.poster.rounds < 2) runCheck();
+    if (p.poster.art && !p.poster.svg) setWords();
+    else if (p.poster.rounds < 2) runCheck();
   }
 
   function status(text) {
@@ -753,6 +798,26 @@ window.DayliDesigns = function (ctx) {
     if (left) left.textContent = chatLeft() + (chatLeft() === 1 ? ' free change' : ' free changes') + ' left for this design';
   }
 
+  /** Sets the words on new artwork (if that step didn't finish before). */
+  function setWords() {
+    var id = view.project.id;
+    lockPoster(true);
+    status('Setting the words on the artwork…');
+    invoke({ action: 'poster_words', project_id: id }).then(
+      function (res) {
+        if (!view || view.project.id !== id) return;
+        view.project = res.project;
+        showPoster();
+        runCheck();
+      },
+      function (err) {
+        if (!view || view.project.id !== id) return;
+        lockPoster(false);
+        status('Couldn’t set the words: ' + friendly(err) + ' Refresh to try again.');
+      },
+    );
+  }
+
   /** The automatic check after every go, change and new size. */
   function runCheck() {
     var id = view.project.id;
@@ -760,6 +825,7 @@ window.DayliDesigns = function (ctx) {
     var fixes = 0;
     checkPoster({ project_id: id }, view.project.poster, {
       status: status,
+      qrText: view.project.qr_url,
       fixed: function (next, problems) {
         if (!view || view.project.id !== id) return;
         fixes += problems.length;
@@ -809,7 +875,7 @@ window.DayliDesigns = function (ctx) {
         body.width_mm = Number(prompt('Width in millimetres (50 to 5000)', '600'));
         body.height_mm = Number(prompt('Height in millimetres (50 to 5000)', '400'));
       }
-      designing(true, 'Dayli AI is reshaping your poster', 'The same design, rearranged for the new size. About 20 seconds.');
+      designing(true, 'Dayli AI is reshaping your poster', 'The same artwork recomposed for the new size, and the words set again. About a minute.');
       invoke(body).then(
         function (res) {
           designing(false);
@@ -823,11 +889,10 @@ window.DayliDesigns = function (ctx) {
         },
       );
     };
-    $('#dz-more').onclick = function () {
+    if ($('#dz-more')) $('#dz-more').onclick = function () {
       var p = view.project;
       var size = posterSize(p.poster);
-      designing(true);
-      invoke({
+      makePoster({
         action: 'poster',
         project_id: p.id,
         size_key: size.key,
@@ -843,9 +908,9 @@ window.DayliDesigns = function (ctx) {
         use_photo: false,
         use_ai_art: false,
       }).then(
-        function (res) {
+        function (project) {
           designing(false);
-          view.project = res.project;
+          view.project = project;
           drawProject();
         },
         function (err) {
@@ -873,7 +938,7 @@ window.DayliDesigns = function (ctx) {
   function say(text) {
     var id = view.project.id;
     view.messages.push({ role: 'user', body: text });
-    view.messages.push({ role: 'assistant', body: 'Changing it…' });
+    view.messages.push({ role: 'assistant', body: 'Changing it… (if the artwork needs repainting, this takes about a minute)' });
     drawMessages();
     var sending = view.messages[view.messages.length - 1];
     lockPoster(true);
@@ -1051,6 +1116,7 @@ window.DayliDesigns = function (ctx) {
     return made
       .then(function (entry) {
         return checkPoster({ purchase_id: x.id, size_key: key }, entry, {
+          qrText: x.qr_url,
           status: function (t) {
             progress(size.label + ': ' + t);
           },
@@ -1064,7 +1130,14 @@ window.DayliDesigns = function (ctx) {
         var svg = P.clean(entry.svg);
         if (!svg) throw new Error('This poster didn’t come out right. Please contact us.');
         progress('Drawing the ' + size.label + ' file…');
-        var opts = { qrText: entry.qr ? x.qr_url || 'https://daylicalendar.co.uk' : null, title: x.title || 'Poster' };
+        return artOf(entry).then(function (art) {
+          return { entry: entry, svg: svg, art: art };
+        });
+      })
+      .then(function (d) {
+        var entry = d.entry;
+        var svg = d.svg;
+        var opts = { qrText: entry.qr ? x.qr_url || 'https://daylicalendar.co.uk' : null, title: x.title || 'Poster', art: d.art };
         if (size.tier === 'online') {
           return P.png(svg, entry.frame, size, opts).then(function (blob) {
             return { name: name + '.png', blob: blob };

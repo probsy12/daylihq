@@ -65,33 +65,41 @@ window.DayliPoster = (function () {
 
   // --- ready to draw ----------------------------------------------------------------
 
-  var fontCss = null;
-  /** The poster fonts as data (an SVG drawn as a picture can't load files). */
-  function fonts() {
-    if (!fontCss) {
-      var map = K().POSTER_FONTS;
-      fontCss = Promise.all(
-        Object.keys(map).map(function (family) {
-          return fetch(FONT_BASE + map[family])
-            .then(function (r) {
-              if (!r.ok) throw new Error('font ' + r.status);
-              return r.arrayBuffer();
-            })
-            .then(function (buf) {
-              var bytes = new Uint8Array(buf);
-              var bin = '';
-              for (var i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-              return '@font-face{font-family:"' + family + '";src:url(data:font/ttf;base64,' + btoa(bin) + ') format("truetype")}';
-            });
-        }),
-      ).then(function (list) {
-        return list.join('');
-      });
-      fontCss.catch(function () {
-        fontCss = null;
+  var fontCache = {};
+  /** One poster font as CSS with the file inside (an SVG drawn as a picture can't load files). */
+  function fontFace(family) {
+    var file = K().POSTER_FONTS[family];
+    if (!fontCache[family]) {
+      fontCache[family] = fetch(FONT_BASE + file)
+        .then(function (r) {
+          if (!r.ok) throw new Error('font ' + r.status);
+          return r.arrayBuffer();
+        })
+        .then(function (buf) {
+          var bytes = new Uint8Array(buf);
+          var bin = '';
+          for (var i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+          var woff2 = /\.woff2$/.test(file);
+          return (
+            '@font-face{font-family:"' + family + '";src:url(data:font/' + (woff2 ? 'woff2' : 'ttf') + ';base64,' + btoa(bin) + ') format("' + (woff2 ? 'woff2' : 'truetype') + '")}'
+          );
+        });
+      fontCache[family].catch(function () {
+        delete fontCache[family];
       });
     }
-    return fontCss;
+    return fontCache[family];
+  }
+
+  /** The fonts a poster uses (only those are put inside it). */
+  function fonts(svg) {
+    var map = K().POSTER_FONTS;
+    var used = Object.keys(map).filter(function (f) {
+      return new RegExp('font-family\\s*[:=]\\s*["\']?[^;"\'>]*\\b' + f + '\\b').test(svg);
+    });
+    return Promise.all(used.map(fontFace)).then(function (list) {
+      return list.join('');
+    });
   }
 
   var pageFonts = null;
@@ -167,10 +175,14 @@ window.DayliPoster = (function () {
     });
   }
 
-  /** Draws a poster at w × h pixels (with SAMPLE across it if asked). */
+  /**
+   * Draws a poster at w × h pixels: the painted artwork (opts.art, a loaded
+   * image) if it has one, the words over it, the QR code, and SAMPLE across
+   * it if asked.
+   */
   function canvas(svg, frame, w, h, opts) {
     opts = opts || {};
-    return fonts().then(function (css) {
+    return fonts(svg).then(function (css) {
       var full = compose(svg, frame, { fontCss: css, qrText: opts.qrText, width: w, height: h });
       return picture(full).then(function (img) {
         var c = opts.canvas || document.createElement('canvas');
@@ -179,11 +191,22 @@ window.DayliPoster = (function () {
         var g = c.getContext('2d');
         g.fillStyle = '#fff';
         g.fillRect(0, 0, w, h);
+        if (opts.art) cover(g, opts.art, w, h);
         g.drawImage(img, 0, 0, w, h);
         if (opts.sample) watermark(g, w, h);
         return c;
       });
     });
+  }
+
+  /** The painted artwork, filling the page (cropped to its shape if need be). */
+  function cover(g, img, w, h) {
+    var iw = img.naturalWidth || img.width;
+    var ih = img.naturalHeight || img.height;
+    var k = Math.max(w / iw, h / ih);
+    var sw = w / k;
+    var sh = h / k;
+    g.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, 0, 0, w, h);
   }
 
   function watermark(g, w, h) {
@@ -214,6 +237,10 @@ window.DayliPoster = (function () {
     var w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
     var h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
     return w > 0 && h > 0 ? w * h : 0;
+  }
+  /** Roughly where the letters are in a line's box (it has room for accents and tails). */
+  function ink(b) {
+    return { x: b.x, y: b.y + b.h * 0.22, w: b.w, h: b.h * 0.62 };
   }
   function where(b, frame) {
     var cx = b.x + b.w / 2;
@@ -303,7 +330,8 @@ window.DayliPoster = (function () {
         var c = boxes[j];
         if (a.words === c.words) continue; // a shadow copy
         if (a.el.contains(c.el) || c.el.contains(a.el)) continue;
-        if (overlap(a.b, c.b) > Math.min(area(a.b), area(c.b)) * 0.15) {
+        // The letters themselves, not the line's full height (stacked titles sit tight).
+        if (overlap(ink(a.b), ink(c.b)) > Math.min(area(ink(a.b)), area(ink(c.b))) * 0.15) {
           problems.push('"' + a.words + '" and "' + c.words + '" overlap (' + where(a.b, frame) + ')');
         }
       }
@@ -357,7 +385,7 @@ window.DayliPoster = (function () {
   /** A print-ready PDF: full size with bleed, the trim marked for the printer. */
   function pdf(svg, frame, size, opts) {
     var px = printPixels(size);
-    return Promise.all([loadPdfLib(), canvas(svg, frame, px.w, px.h, { qrText: opts.qrText })])
+    return Promise.all([loadPdfLib(), canvas(svg, frame, px.w, px.h, { qrText: opts.qrText, art: opts.art })])
       .then(function (r) {
         return blobOf(r[1], 'image/jpeg', 0.92).then(function (jpg) {
           return jpg.arrayBuffer().then(function (buf) {
@@ -390,7 +418,7 @@ window.DayliPoster = (function () {
   /** A picture for social media at its exact pixels. */
   function png(svg, frame, size, opts) {
     var px = size.px || [Math.round(size.w * 4), Math.round(size.h * 4)];
-    return canvas(svg, frame, px[0], px[1], { qrText: opts.qrText }).then(function (c) {
+    return canvas(svg, frame, px[0], px[1], { qrText: opts.qrText, art: opts.art }).then(function (c) {
       return blobOf(c, 'image/png');
     });
   }

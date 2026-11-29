@@ -13,7 +13,7 @@ window.DayliDesignKit = (function () {
  * and Dayli HQ (drawing the kit, cleaning what the AI wrote): pure, no Deno.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
+exports.ROUTE_PROMPT = exports.RESHAPE_ART = exports.REPAINT_ART = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
 exports.posterFrame = posterFrame;
 exports.posterSystem = posterSystem;
 exports.posterWords = posterWords;
@@ -24,6 +24,10 @@ exports.svgWords = svgWords;
 exports.wordProblems = wordProblems;
 exports.problemList = problemList;
 exports.lookProblems = lookProblems;
+exports.artSize = artSize;
+exports.artAsk = artAsk;
+exports.letteringSystem = letteringSystem;
+exports.routeFrom = routeFrom;
 // --- the kit -----------------------------------------------------------------
 const GRADIENTS_AND_FILTERS = `<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fc3ea"/><stop offset=".55" stop-color="#bfe6f5"/><stop offset="1" stop-color="#e9f6fb"/></linearGradient>
 <linearGradient id="beer" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e58a07"/><stop offset=".35" stop-color="#ffc533"/><stop offset=".55" stop-color="#ffd85c"/><stop offset="1" stop-color="#d97c04"/></linearGradient>
@@ -33,8 +37,55 @@ const GRADIENTS_AND_FILTERS = `<linearGradient id="sky" x1="0" y1="0" x2="0" y2=
 <linearGradient id="sunset" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7a59"/><stop offset=".6" stop-color="#ffb25b"/><stop offset="1" stop-color="#ffe3a3"/></linearGradient>
 <filter id="rough" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" seed="7" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -7 4.9" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in"/></filter>
 <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="3" seed="3"/><feColorMatrix type="matrix" values="0 0 0 0 .2 0 0 0 0 .15 0 0 0 0 .1 0 0 0 .09 0"/></filter>
-<filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="5" stdDeviation="0" flood-color="#1b2a2c" flood-opacity=".9"/></filter>`;
+<filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="5" stdDeviation="0" flood-color="#1b2a2c" flood-opacity=".9"/></filter>
+<linearGradient id="lager" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#d9860a"/><stop offset=".3" stop-color="#ffc21f"/><stop offset=".55" stop-color="#ffd34d"/><stop offset="1" stop-color="#cf7a06"/></linearGradient>
+<linearGradient id="lagerEdge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".25"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#8a4a00" stop-opacity=".3"/></linearGradient>
+<linearGradient id="chalkG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2c3a33"/><stop offset="1" stop-color="#1c2622"/></linearGradient>
+`;
 const INK = '#2d3b3e';
+/** Noise tinted one colour, as a texture layer (alpha: how strong). */
+function noise(id, freq, octaves, rgb, alpha, seed = 2) {
+    const [r, g, b] = rgb.map((v) => (v / 255).toFixed(3));
+    return `<filter id="${id}" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="${freq}" numOctaves="${octaves}" seed="${seed}"/><feColorMatrix type="matrix" values="0 0 0 0 ${r} 0 0 0 0 ${g} 0 0 0 0 ${b} ${alpha} 0 0 0 0"/></filter>`;
+}
+/** Vertical wooden planks with grain (840 x 1200, stretches to any page). */
+function wood() {
+    const shades = ['#b07a45', '#a06a39', '#b8834d', '#9c6634', '#ad7642', '#a37040'];
+    let o = '';
+    for (let i = 0; i < 6; i++)
+        o += `<rect x="${i * 140}" y="0" width="140" height="1200" fill="${shades[i]}"/>`;
+    o += '<rect width="840" height="1200" filter="url(#woodgrain)"/>';
+    o += '<rect width="840" height="1200" filter="url(#knots)"/>';
+    for (let i = 1; i < 6; i++) {
+        o += `<rect x="${i * 140 - 3}" y="0" width="6" height="1200" fill="#4a2c14" opacity=".75"/><rect x="${i * 140 + 3}" y="0" width="3" height="1200" fill="#d9a46a" opacity=".35"/>`;
+    }
+    return o;
+}
+/** A tall glass of lager: amber with rising bubbles and a foam head. */
+function glass() {
+    const body = 'M40 150 C 30 330 58 520 92 650 Q 150 676 208 650 C 242 520 270 330 260 150 Z';
+    let o = `<path d="${body}" fill="url(#lager)"/>`;
+    o += `<path d="${body}" fill="url(#lagerEdge)"/>`;
+    for (let i = 0; i < 70; i++) {
+        const x = 70 + ((i * 53) % 160);
+        const y = 200 + ((i * 97) % 440);
+        const r = 2 + (i % 4) * 1.3;
+        o += `<circle cx="${x}" cy="${y}" r="${n(r)}" fill="#fff" opacity="${(0.35 + (i % 3) * 0.15).toFixed(2)}"/>`;
+    }
+    o += '<path d="M62 190 C 56 340 76 500 102 620" stroke="#fff" stroke-opacity=".45" stroke-width="12" stroke-linecap="round" fill="none"/>';
+    let foam = '';
+    for (let i = 0; i < 11; i++)
+        foam += `<circle cx="${40 + i * 22}" cy="${150 - (i % 3) * 8}" r="${24 + (i % 4) * 4}"/>`;
+    o += `<g fill="#fffaf0">${foam}<rect x="34" y="120" width="232" height="58" rx="10"/></g>`;
+    for (let i = 0; i < 18; i++)
+        o += `<circle cx="${52 + ((i * 41) % 200)}" cy="${118 + ((i * 29) % 52)}" r="${2 + (i % 3)}" fill="#e9dcc3"/>`;
+    o += `<path d="${body}" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="3"/>`;
+    return o;
+}
+/** A rough rubber-stamp ring; its colour comes from color="" on the <use>. */
+function stamp() {
+    return '<g filter="url(#rough)" fill="none" stroke="currentColor"><circle r="92" stroke-width="10"/><circle r="76" stroke-width="3"/></g>';
+}
 const n = (v) => Number(v.toFixed(1));
 function bunting(colors) {
     const W = 840;
@@ -82,7 +133,15 @@ function pint(question) {
     }
     return o;
 }
+/** Kit drawings that fill the page (stretched to any shape). */
+const BACKGROUNDS = ['wood', 'paper', 'kraft', 'chalkboard'];
 const SYMBOLS = [
+    ['wood', '0 0 840 1200', wood()],
+    ['paper', '0 0 840 1200', '<rect width="840" height="1200" fill="#f3ead6"/><rect width="840" height="1200" filter="url(#paperT)"/>'],
+    ['kraft', '0 0 840 1200', '<rect width="840" height="1200" fill="#c49a6c"/><rect width="840" height="1200" filter="url(#kraftT)"/>'],
+    ['chalkboard', '0 0 840 1200', '<rect width="840" height="1200" fill="url(#chalkG)"/><rect width="840" height="1200" filter="url(#chalkT)"/>'],
+    ['glass', '0 0 300 680', glass()],
+    ['stamp', '-100 -100 200 200', stamp()],
     ['pint', '0 0 300 520', pint(false)],
     ['pint-question', '0 0 300 520', pint(true)],
     ['wheat', '-40 -100 80 230', wheat()],
@@ -138,25 +197,41 @@ const SYMBOLS = [
         `<g filter="url(#sh)"><path d="M0 30 L60 30 L60 100 L0 100 L22 65 Z" fill="#a8243a" stroke="${INK}" stroke-width="4"/><path d="M600 30 L540 30 L540 100 L600 100 L578 65 Z" fill="#a8243a" stroke="${INK}" stroke-width="4"/><rect x="40" y="10" width="520" height="80" fill="#d8335b" stroke="${INK}" stroke-width="4"/></g>`,
     ],
 ];
+const TEXTURE_FILTERS = noise('woodgrain', '0.004 0.09', 3, [60, 30, 8], '1.1', 4) +
+    noise('knots', '0.02 0.005', 2, [70, 40, 15], '0.45', 9) +
+    noise('paperT', '0.9', 3, [90, 70, 40], '0.3', 5) +
+    noise('kraftT', '0.6 0.9', 3, [80, 50, 20], '0.5', 6) +
+    noise('chalkT', '0.012', 3, [230, 235, 225], '0.3', 8);
 /** The kit, as a <defs> block put at the start of every poster. */
-exports.KIT_DEFS = `<defs>${GRADIENTS_AND_FILTERS}${SYMBOLS.map(([id, box, body]) => `<symbol id="${id}" viewBox="${box}" overflow="visible">${body}</symbol>`).join('')}</defs>`;
+exports.KIT_DEFS = `<defs>${GRADIENTS_AND_FILTERS}${TEXTURE_FILTERS}${SYMBOLS.map(([id, box, body]) => `<symbol id="${id}" viewBox="${box}"${BACKGROUNDS.includes(id) ? ' preserveAspectRatio="none"' : ' overflow="visible"'}>${body}</symbol>`).join('')}</defs>`;
 /** The kit, as the AI is told about it (proportions are width x height). */
-exports.KIT_GUIDE = `A drawing kit is already defined; do not write a <defs> for it. Place kit drawings with <use href="#id" x=".." y=".." width=".." height=".."/> keeping their proportions (width x height):
-- #pint (300 x 520): illustrated pint of beer with a frothy head; #pint-question (300 x 520): the same with a big question mark
+exports.KIT_GUIDE = `A drawing kit is already defined; do not write a <defs> for it. Use a kit drawing only when it suits the sample's style; never scatter decorations just because they exist. Place one with <use href="#id" x=".." y=".." width=".." height=".."/> keeping its proportions (width x height):
+- Page backgrounds (any size, they stretch): #wood (vertical wooden planks), #paper (cream paper), #kraft (brown kraft paper), #chalkboard (dark chalkboard)
+- #glass (300 x 680): a realistic tall glass of golden lager with bubbles and a foam head, no outline; great as a huge hero picture behind a title
+- #stamp (200 x 200): a rough rubber-stamp ring; set its colour with color="#hex"; put short text inside it
+- #pint (300 x 520): cartoon pint with thick dark outlines; #pint-question (300 x 520): the same with a big question mark
 - #wheat (80 x 230): a golden wheat ear; mirror it with transform="scale(-1,1)" placed accordingly
 - #cloud (190 x 115); #sun (120 x 120); #star (100 x 100); #sparkle (20 x 20): a small four-point star
 - #bunting-a (red, teal, orange, blue) and #bunting-b (pink, yellow, teal, purple) (840 x 150): flags across the top
 - #hill (840 x 300): rolling green grass along the bottom
 - #music (100 x 120): music notes; #balloon (80 x 150); #heart (100 x 90); #tree (120 x 170): a Christmas tree
 - #ribbon (600 x 120): a pink ribbon banner to put a title on
-Gradients: fill="url(#sky)", url(#night), url(#sunset), url(#grass), url(#beer). Filters: filter="url(#rough)" (distressed print texture: use it sparingly, only on very big lettering, never on small text), filter="url(#sh)" (hard drop shadow for shapes), filter="url(#grain)" (put <rect width="100%" height="100%" filter="url(#grain)"/> last for paper grain).
-Draw anything else yourself with SVG shapes (paths, circles, rects, gradients you define in your own <defs>). Curved lettering: a <path id=".."/> plus <textPath href="#..">.
-Fonts (already loaded): font-family "Bebas" (tall condensed capitals), "Archivo" (heavy wide capitals), "SansB" (bold rounded sans). No others.`;
+Gradients: fill="url(#sky)", url(#night), url(#sunset), url(#grass), url(#beer). Filters: filter="url(#rough)" (distressed print texture: only on very big lettering or stamps), filter="url(#sh)" (hard drop shadow), filter="url(#grain)" (put <rect width="100%" height="100%" filter="url(#grain)"/> last for paper grain).
+Draw anything else yourself with SVG shapes (paths, circles, rects, gradients you define in your own <defs>). Curved lettering: a <path id=".."/> plus <textPath href="#..">. Rotated text: transform="rotate(..)".
+Fonts (already loaded; use the ones closest to the sample's lettering, at most three):
+"Slab" (Alfa Slab One: heavy slab serif, wood-type posters), "Ultra" (fat vintage slab serif), "Western" (Rye: ornate western/circus), "Bebas" (tall condensed capitals), "Archivo" (heavy wide sans capitals), "SansB" (bold rounded sans), "Abril" (fat elegant display serif), "Playfair" (black classic serif), "DMSerif" (soft display serif), "Script" (Pacifico: casual brush script).`;
 /** Font files for the families the posters use (web/fonts/design). */
 exports.POSTER_FONTS = {
+    Slab: 'alfa-slab-one.woff2',
+    Ultra: 'ultra.woff2',
+    Western: 'rye.woff2',
     Bebas: 'bebas.ttf',
     Archivo: 'archivo-black.ttf',
     SansB: 'dmsans-bold.ttf',
+    Abril: 'abril.ttf',
+    Playfair: 'playfair-black.ttf',
+    DMSerif: 'dmserif.ttf',
+    Script: 'pacifico.ttf',
 };
 /** The frame for a size in millimetres, with bleed and any stand or hem. */
 function posterFrame(size, withQr = true) {
@@ -187,7 +262,7 @@ Rules:
 - Use EXACTLY the words given, spelled exactly, each once, and NO other words, numbers, prices, slogans, logos, badges or dates.
 - Backgrounds and pictures fill the whole page (the outer ${frame.bleed} units are trimmed off by the printer). Keep every word at least ${frame.margin} units from every edge${frame.bottomClear ? `, and out of the bottom ${frame.bottomClear + frame.margin} units (hidden by the banner's stand)` : ''}.
 - Every line of text must fit inside its shape: give long lines textLength with lengthAdjust="spacingAndGlyphs". No text may overlap other text or be covered by a shape drawn after it. Make text big and easy to read from a distance, with strong contrast against what's behind it.
-${qr ? `- Leave a plain white rounded square exactly at x=${qr.x} y=${qr.y} width=${qr.size} height=${qr.size} for a QR code (Dayli adds the code; draw nothing inside or over it), and put the words "SCAN TO BOOK" centred just below it.\n` : ''}- Follow the visual style of the attached sample poster when there is one (its kind of layout, colours, illustration, lettering and decoration) but make a NEW design: never copy its words, logos or badges.
+${qr ? `- Leave a plain white rounded square exactly at x=${qr.x} y=${qr.y} width=${qr.size} height=${qr.size} for a QR code (Dayli adds the code; draw nothing inside or over it), and put the words "SCAN TO BOOK" centred just below it.\n` : ''}- When there is a sample poster, the new one must look like it belongs to the same campaign: the same background, the same kind and size of hero picture, the same lettering style and scale, the same layout and decorations. Only the words change: never copy its words, logos or names.
 - Make it rich and polished, like a professional poster. No <script>, no <foreignObject>, no links, no external images.`;
 }
 /** The words on the poster, in order. */
@@ -210,11 +285,30 @@ function posterBrief(opts) {
         ((_a = opts.colours) === null || _a === void 0 ? void 0 : _a.length) ? `Colours the organiser likes: ${opts.colours.join(', ')}.` : '',
         opts.notes ? `The organiser says: ${opts.notes}` : '',
         `The words (each exactly once, nothing else): ${opts.words.map((w) => `"${w}"`).join(', ')}.`,
+        opts.plan ? `\nThe art director's plan (follow it closely):\n${opts.plan.trim().slice(0, 2500)}` : '',
     ]
         .filter(Boolean)
         .join('\n');
 }
-const CHECK_PROMPT = (words) => `You check event posters before they're printed. Look at this poster carefully and list every real problem you can see: words hidden, covered, cut off, overlapping or hard to read; poor contrast; anything off the page or awkwardly cropped; clumsy or unbalanced layout (big empty areas, crowding). The white square at the bottom right is where Dayli adds the QR code: it's meant to be blank, so never count that as a problem. The words that should be on it: ${words.join(' | ')}. Reply with JSON only: {"ok": true|false, "problems": ["short, specific, saying where it is"]}. Don't invent problems: if it's good, say ok with an empty list.`;
+/**
+ * Step one: Haiku studies the sample like an art director and writes a plan
+ * for the new poster, before any drawing (it copies the style far better than
+ * going straight to code).
+ */
+const PLAN_PROMPT = (frame, words) => `You are an art director. Study the attached sample poster closely: this is the style the organiser wants. Plan a NEW poster in the same style, ${frame.w} x ${frame.h} units, with only these words: ${words.map((w) => `"${w}"`).join(', ')}.
+
+Write the plan as short numbered lines, no more than 220 words:
+1. Background: the texture or colours, exactly as in the sample (name kit backgrounds if one matches).
+2. Hero picture: what it is, how big (share of the page), where.
+3. Headline: which words, the font (from the list), size in units, how many stacked lines, colour, any outline/shadow, and how it sits with the hero (for example over it).
+4. Each other line: font, size, colour, where (y range in units).
+5. Decorations: only the kinds the sample really has (badges, stamps, stripes, borders...), where, and what words go in them.
+6. Colours as #hex.
+Match the sample's proportions: if its title fills half the page, so does yours. Don't add anything the sample doesn't have.${frame.qr ? ` Keep the QR square (x ${frame.qr.x}, y ${frame.qr.y}, ${frame.qr.size} wide) clear, with "SCAN TO BOOK" under it.` : ''}
+
+${exports.KIT_GUIDE}`;
+exports.PLAN_PROMPT = PLAN_PROMPT;
+const CHECK_PROMPT = (words) => `You check event posters before they're printed. Look at this poster carefully and list every real problem you can see: words hidden, covered, cut off, overlapping or hard to read; poor contrast; anything off the page or awkwardly cropped; clumsy or unbalanced layout (big empty areas, crowding). The QR code at the bottom right (and its white square) is added by Dayli: never count it as a problem. Empty badges or stamp rings with nothing in them look unfinished: count those. The words that should be on it: ${words.join(' | ')}. Reply with JSON only: {"ok": true|false, "problems": ["short, specific, saying where it is"]}. Don't invent problems: if it's good, say ok with an empty list.`;
 exports.CHECK_PROMPT = CHECK_PROMPT;
 const FIX_PROMPT = (problems) => `This is how your poster came out. A check found these problems:\n- ${problems.join('\n- ')}\n\nFix every one of them and return the whole corrected SVG. Keep the rest of the design as it is.`;
 exports.FIX_PROMPT = FIX_PROMPT;
@@ -301,6 +395,88 @@ function lookProblems(reply) {
     }
     catch {
         return [];
+    }
+}
+// --- posters with painted artwork (v3) ----------------------------------------------
+//
+// An image AI (Seedream) paints the artwork with no words, in the style of the
+// sample; Haiku sets the real words on top as an SVG of lettering only.
+/** The artwork's pixels for a frame: its shape, long side 2048 (Seedream paints it in under a minute). */
+function artSize(frame) {
+    const long = 2048;
+    const r = frame.w / frame.h;
+    const even = (n) => Math.max(1024, Math.round(n / 16) * 16);
+    return r >= 1 ? { width: long, height: even(long / r) } : { width: even(long * r), height: long };
+}
+function shapeWord(frame) {
+    const r = frame.w / frame.h;
+    if (r > 1.6)
+        return 'a very wide landscape banner';
+    if (r > 1.1)
+        return 'a landscape';
+    if (r > 0.9)
+        return 'a square';
+    if (r < 0.5)
+        return 'a very tall, narrow portrait banner';
+    return 'a portrait';
+}
+/** Always added to what the image AI is asked for. */
+exports.ART_RULES = ' Absolutely no text, letters, numbers, words, logos, signatures or watermarks anywhere: every badge, stamp ring, banner, sign and label is blank. The artwork fills the whole image right to every edge: no border, no frame, no margin, no torn or ragged edges, no paper edge.';
+/** Haiku writes the image AI's brief (from the sample when there is one). */
+function artAsk(opts) {
+    var _a;
+    return [
+        opts.hasSample
+            ? `This is a sample event poster. Write a prompt for an image AI that will paint the ARTWORK for a NEW poster in exactly this style, for this event: ${opts.event}.`
+            : `Write a prompt for an image AI that will paint the ARTWORK for a striking event poster for: ${opts.event}.`,
+        opts.look ? `The organiser's chosen look: ${opts.look}.` : '',
+        ((_a = opts.colours) === null || _a === void 0 ? void 0 : _a.length) ? `Colours they like: ${opts.colours.join(', ')}.` : '',
+        opts.notes ? `The organiser says: ${opts.notes}` : '',
+        `The artwork has NO words at all: Dayli sets the words on top afterwards. It is ${shapeWord(opts.frame)} (${opts.frame.w} x ${opts.frame.h}).`,
+        `Describe: the background (texture, colours), the hero illustration (what, how big, where), decorations such as badges, stamp rings, banners or stripes, left EMPTY, and the technique (vector, painted, textured, distressed...), lighting and colours. Say where to leave calm, clear areas for the words${opts.hasSample ? ': match where the sample has its title, its details and its badges' : ': a big area for the title and a calmer area for the details'}. Keep the bottom-right corner calm (a QR code goes there).`,
+        opts.hasSample ? "Never mention the sample's words, names or brands." : '',
+        'Nothing unsafe, no real people, no brand logos. 90 to 140 words. Reply with the prompt only.',
+    ]
+        .filter(Boolean)
+        .join('\n');
+}
+/** Asking the image AI to repaint the artwork: a change, or a new shape. */
+const REPAINT_ART = (instruction) => `Repaint this poster artwork with this change: ${instruction}. Keep everything else the same: the style, the colours, the composition and the empty areas for words.`;
+exports.REPAINT_ART = REPAINT_ART;
+const RESHAPE_ART = (frame) => `Recompose this same poster artwork as ${shapeWord(frame)}: the same style, colours, hero picture and decorations, rearranged to suit the new shape, with calm areas left for the words and a calm bottom-right corner.`;
+exports.RESHAPE_ART = RESHAPE_ART;
+/** Haiku sets the words on the artwork (an SVG of lettering only). */
+function letteringSystem(frame, hasSample) {
+    const qr = frame.qr;
+    return `You are a typographer setting the words on a finished poster. The FIRST attached image is the artwork (no words yet): Dayli stretches it to fill the whole page, viewBox 0 0 ${frame.w} ${frame.h}.${hasSample ? ' The SECOND attached image is the sample poster whose lettering style to follow.' : ''}
+
+Write ONE SVG document and nothing else (no markdown, no explanation): <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${frame.w} ${frame.h}"> ... </svg>. It holds ONLY the lettering: never draw a background or pictures (the artwork is underneath). Small shapes are allowed only to help reading (a soft shadow, a thin band), sparingly.
+
+Rules:
+- Use EXACTLY the words given, spelled exactly, each once, and nothing else: no other words, numbers, prices, slogans or dates.
+- Put them where the artwork has room, like a professional poster: a big, bold title (stacked over several lines if that suits the style), the details in the clear areas, and short words inside empty stamp rings, badges or banners if the artwork has them (measure where they are). Never leave an empty badge or stamp ring that would look unfinished if a short line fits in it.
+- Fonts (already loaded; family names exactly): "Slab" (heavy slab serif), "Ultra" (fat vintage slab), "Western" (ornate western), "Bebas" (tall condensed capitals), "Archivo" (heavy wide sans), "SansB" (bold rounded sans), "Abril", "Playfair", "DMSerif" (display serifs), "Script" (brush script). Use at most three.
+- Strong contrast with what is behind every word (an outline with paint-order="stroke" or a shadow when the artwork is busy). Keep every word at least ${frame.margin} units from the edges${frame.bottomClear ? `, and out of the bottom ${frame.bottomClear + frame.margin} units (hidden by the banner's stand)` : ''}. Long lines get textLength with lengthAdjust="spacingAndGlyphs". Words never overlap each other.
+${qr ? `- Dayli puts a white QR code at x=${qr.x} y=${qr.y}, ${qr.size} square: keep words out of it, and put "SCAN TO BOOK" centred just below it.\n` : ''}- No <script>, <image>, <foreignObject>, links or external files.`;
+}
+/** Is a change in words about the words, or does the artwork need repainting? */
+const ROUTE_PROMPT = (message) => `An organiser wants this change to their poster: "${message}"
+The poster is painted artwork (pictures, background, colours of the picture) with the words set on top separately. Does this change need the ARTWORK repainted (for example: a different picture, background, scene, time of day, colours of the artwork, adding or removing something drawn), or only the WORDS changed (size, position, font, colour of the lettering)? If it needs both, say repaint.
+Reply with JSON only: {"repaint": true|false, "art": "if repaint: the change to the artwork, as a short instruction for an image AI, with no words or lettering in it"}`;
+exports.ROUTE_PROMPT = ROUTE_PROMPT;
+/** What the image AI was asked for, read back from Haiku's reply. */
+function routeFrom(reply) {
+    const start = reply.indexOf('{');
+    const end = reply.lastIndexOf('}');
+    if (start < 0 || end < start)
+        return { repaint: false, art: '' };
+    try {
+        const v = JSON.parse(reply.slice(start, end + 1));
+        const art = typeof v.art === 'string' ? v.art.replace(/\s+/g, ' ').trim().slice(0, 400) : '';
+        return { repaint: v.repaint === true && art.length > 0, art };
+    }
+    catch {
+        return { repaint: false, art: '' };
     }
 }
 
