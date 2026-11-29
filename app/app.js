@@ -44,6 +44,8 @@
 
   var CATEGORIES = [
     ['music', 'Music'],
+    ['quiz', 'Pub quiz'],
+    ['market', 'Market'],
     ['comedy', 'Comedy'],
     ['family', 'Family & kids'],
     ['food_drink', 'Food & drink'],
