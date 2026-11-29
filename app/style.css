@@ -9840,6 +9840,11 @@ html.hq .hq-sec-add {
 .dzc-details input[type='time'] {
   width: 100%;
 }
+.dzc-points {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
 .dzc-said {
   margin: -2px 0 6px;
 }

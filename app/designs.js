@@ -1342,6 +1342,29 @@ window.DayliDesigns = function (ctx) {
     var m = d.getMinutes();
     return day + ', ' + ((h % 12) || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? 'am' : 'pm');
   }
+  /** The selling points as a list (kept as "a | b | c" with the details). */
+  function pointsOf(v) {
+    return (Array.isArray(v) ? v : String(v || '').split('|'))
+      .map(function (x) {
+        return String(x).trim();
+      })
+      .filter(Boolean)
+      .slice(0, 4);
+  }
+  /** Four small boxes for selling points (each in its own box or badge on the poster). */
+  function pointsFields(points) {
+    var eg = ['10 local breweries', 'Live music', 'Street food', 'Meet the brewers'];
+    var out = '';
+    for (var i = 0; i < 4; i++) out += '<input type="text" data-h maxlength="30" value="' + esc(points[i] || '') + '" placeholder="e.g. ' + esc(eg[i]) + '" />';
+    return '<label class="field"><span>Highlights (optional, up to 4: each gets its own box)</span><div class="dzc-points">' + out + '</div></label>';
+  }
+  function pointsFrom(box) {
+    return $$('input[data-h]', box)
+      .map(function (i) {
+        return i.value.trim();
+      })
+      .filter(Boolean);
+  }
   /**
    * The event's details in one short form (not one question at a time):
    * what Dayli Designer already took from the chat is filled in.
@@ -1367,6 +1390,8 @@ window.DayliDesigns = function (ctx) {
         field('Entry', '<select data-f="entry"><option value="free"' + (paid ? '' : ' selected') + '>Free</option><option value="paid"' + (paid ? ' selected' : '') + '>Ticket price</option></select>') +
         field('Price', '<input type="text" data-f="price" maxlength="40" value="' + esc(paid ? d.price : '') + '" placeholder="e.g. £5"' + (paid ? '' : ' disabled') + ' />') +
         '</div>' +
+        field('Offer (optional)', '<input type="text" data-f="offer" maxlength="60" value="' + esc(d.offer || '') + '" placeholder="e.g. 20% off if you book by 1 January" />') +
+        pointsFields(pointsOf(d.highlights)) +
         field('Extra line (optional)', '<input type="text" data-f="extra" maxlength="120" value="' + esc(d.extra || '') + '" placeholder="e.g. Bring a bottle" />') +
         '<button type="button" class="btn primary small" data-done>Done</button></div>',
     );
@@ -1391,14 +1416,30 @@ window.DayliDesigns = function (ctx) {
       }
       var price = get('entry').value === 'paid' ? get('price').value.trim() || 'Tickets' : 'Free';
       var extra = get('extra').value.trim();
+      var offer = get('offer').value.trim();
+      var points = pointsFrom(b);
       $$('input, select, button', b).forEach(function (x) {
         x.disabled = true;
       });
       f.detailsBox = null;
-      f.details = Object.assign({}, f.details, { headline: title, when: when, where: where, price: price, extra: extra });
-      var summary = [title, when, where, price, extra].filter(Boolean).join(' · ');
+      f.details = Object.assign({}, f.details, { headline: title, when: when, where: where, price: price, offer: offer, highlights: points.join(' | '), extra: extra });
+      var summary = [title, when, where, price, offer, points.join(', '), extra].filter(Boolean).join(' · ');
       me(esc(summary));
-      consultTurn('The details: title “' + title + '”, ' + when + ', at ' + where + ', ' + price + (extra ? ', extra line “' + extra + '”' : '') + '.', true);
+      consultTurn(
+        'The details: title “' +
+          title +
+          '”, ' +
+          when +
+          ', at ' +
+          where +
+          ', ' +
+          price +
+          (offer ? ', offer “' + offer + '”' : '') +
+          (points.length ? ', highlights: ' + points.join(', ') : '') +
+          (extra ? ', extra line “' + extra + '”' : '') +
+          '.',
+        true,
+      );
     };
   }
 
@@ -1455,6 +1496,8 @@ window.DayliDesigns = function (ctx) {
         row('When', d.when || (e && eventLabel(e).split(', ').slice(1, 2)[0])) +
         row('Where', d.where || (e && e.venue_name)) +
         row('Price', d.price) +
+        row('Offer', d.offer) +
+        row('Highlights', pointsOf(d.highlights).join(', ')) +
         row('Extra line', d.extra) +
         row('Style', f.look) +
         row(
@@ -2290,6 +2333,8 @@ window.DayliDesigns = function (ctx) {
         field('when', 'When', 120) +
         field('where', 'Where', 120) +
         field('price', 'Price', 60) +
+        field('offer', 'Offer', 60) +
+        pointsFields(pointsOf(d.highlights)) +
         field('extra', 'Extra line', 120) +
         '<label class="field"><span>QR code goes to</span><input type="url" data-w="qr_url" value="' +
         esc(p.qr_url || '') +
@@ -2302,6 +2347,10 @@ window.DayliDesigns = function (ctx) {
         i.disabled = true;
         if (i.dataset.w === 'qr_url') qr = i.value.trim() || undefined;
         else if (i.value.trim()) out[i.dataset.w] = i.value.trim();
+      });
+      out.highlights = pointsFrom(b);
+      $$('input[data-h]', b).forEach(function (i) {
+        i.disabled = true;
       });
       this.disabled = true;
       var before = current();

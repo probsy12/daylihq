@@ -13,10 +13,13 @@ window.DayliDesignKit = (function () {
  * and Dayli HQ (drawing the kit, cleaning what the AI wrote): pure, no Deno.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
+exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
 exports.posterFrame = posterFrame;
 exports.posterSystem = posterSystem;
 exports.posterWords = posterWords;
+exports.cleanHighlights = cleanHighlights;
+exports.wordParts = wordParts;
+exports.wordsPlan = wordsPlan;
 exports.posterBrief = posterBrief;
 exports.svgFrom = svgFrom;
 exports.cleanSvg = cleanSvg;
@@ -26,9 +29,12 @@ exports.svgWords = svgWords;
 exports.wordProblems = wordProblems;
 exports.problemList = problemList;
 exports.lookProblems = lookProblems;
+exports.unreadWords = unreadWords;
 exports.artSize = artSize;
 exports.paintableTitle = paintableTitle;
 exports.artRules = artRules;
+exports.pickLayout = pickLayout;
+exports.sampleRepaint = sampleRepaint;
 exports.artAsk = artAsk;
 exports.titleReadsOk = titleReadsOk;
 exports.placingRule = placingRule;
@@ -294,10 +300,42 @@ ${qr ? `- Leave a plain white rounded square exactly at x=${qr.x} y=${qr.y} widt
 }
 /** The words on the poster, in order. */
 function posterWords(f, withQr) {
+    var _a, _b;
     const clean = (s) => s.replace(/\s+/g, ' ').trim();
-    return [f.title, f.when, f.where, f.price, f.extra, withQr ? 'SCAN TO BOOK' : '']
+    return [f.title, f.when, f.where, f.price, (_a = f.offer) !== null && _a !== void 0 ? _a : '', ...((_b = f.highlights) !== null && _b !== void 0 ? _b : []), f.extra, withQr ? 'SCAN TO BOOK' : '']
         .map(clean)
         .filter(Boolean);
+}
+/** The selling points (up to 4, each short) from a list or a "|"/new-line separated string. */
+function cleanHighlights(v) {
+    const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\n|\|/) : [];
+    return [
+        ...new Set(list
+            .filter((x) => typeof x === 'string')
+            .map((x) => x.replace(/\s+/g, ' ').trim().slice(0, 40))
+            .filter(Boolean)),
+    ].slice(0, 4);
+}
+/** The poster's parts for the lettering: which words are selling points, and the offer. */
+function wordParts(f) {
+    var _a, _b;
+    return { highlights: ((_a = f.highlights) !== null && _a !== void 0 ? _a : []).map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean), offer: ((_b = f.offer) !== null && _b !== void 0 ? _b : '').replace(/\s+/g, ' ').trim() };
+}
+/** What words the poster will carry, in a line for the art brief (so it leaves room for them). */
+function wordsPlan(f) {
+    var _a, _b;
+    const n = ((_a = f.highlights) !== null && _a !== void 0 ? _a : []).filter(Boolean).length;
+    return [
+        'the title',
+        f.when ? 'the date and time' : '',
+        f.where ? 'the place' : '',
+        f.price ? 'the price' : '',
+        f.offer ? 'a special offer' : '',
+        n ? `${n} short selling point${n > 1 ? 's' : ''} (for example "${((_b = f.highlights) !== null && _b !== void 0 ? _b : [])[0]}")` : '',
+        f.extra ? 'a short extra line' : '',
+    ]
+        .filter(Boolean)
+        .join(', ');
 }
 function posterBrief(opts) {
     var _a;
@@ -335,7 +373,7 @@ Match the sample's proportions: if its title fills half the page, so does yours.
 
 ${exports.KIT_GUIDE}`;
 exports.PLAN_PROMPT = PLAN_PROMPT;
-const CHECK_PROMPT = (words, opts = {}) => `You check event posters before they're printed. Look at this poster carefully and list every real problem you can see: words hidden, covered, cut off, overlapping or hard to read; poor contrast; anything off the page or awkwardly cropped; clumsy or unbalanced layout (big empty areas, crowding); no clear main title (the title must be by far the biggest words, everything else clearly smaller); fonts that don't suit the event (for example a Western font at a disco). The QR code at the bottom right (and its white square) is added by Dayli: never count it as a problem. Empty badges or stamp rings with nothing in them look unfinished: count those. The words that should be on it: ${[opts.paintedTitle, ...words].filter(Boolean).join(' | ')}.${opts.paintedTitle ? ` The title "${opts.paintedTitle}" is painted into the artwork: only count it as a problem if it is misspelt or hard to read; the other words are set on top and can be fixed.` : ''}${opts.hasSample ? " The SECOND image is the sample poster the organiser wants it to feel like: if the lettering looks clearly plainer or weaker than the sample's (flat, small, the wrong kind of letters), say how to change the lettering to match it." : ''} Reply with JSON only: {"ok": true|false, "problems": ["short, specific, saying where it is"]}. Don't invent problems: if it's good, say ok with an empty list.`;
+const CHECK_PROMPT = (words, opts = {}) => `You check event posters before they're printed. First read out every line of text you can actually read on the poster, exactly as it appears ("read"): leave out anything you can't read clearly in full, for example words partly behind the picture, lost against a busy area or too faint. Then list every real problem you can see: words hidden, covered, cut off, overlapping or hard to read (name the words, and where they are; small lines set over a busy part of the picture are a problem); poor contrast; anything off the page or awkwardly cropped; clumsy or unbalanced layout (big empty areas, crowding); no clear main title (the title must be by far the biggest words, everything else clearly smaller); fonts that don't suit the event (for example a Western font at a disco). The QR code at the bottom right (and its white square) is added by Dayli: never count it as a problem. Empty badges or stamp rings with nothing in them look unfinished: count those. The words that should be on it: ${[opts.paintedTitle, ...words].filter(Boolean).join(' | ')}.${opts.paintedTitle ? ` The title "${opts.paintedTitle}" is painted into the artwork: only count it as a problem if it is misspelt or hard to read; the other words are set on top and can be fixed.` : ''}${opts.hasSample ? " The SECOND image is the sample poster the organiser wants it to feel like: if the lettering looks clearly plainer or weaker than the sample's (flat, small, the wrong kind of letters), say how to change the lettering to match it." : ''} Reply with JSON only: {"read": ["each line of text you can read clearly"], "ok": true|false, "problems": ["short, specific, saying where it is"]}. Don't invent problems: if it's good, say ok with an empty list.`;
 exports.CHECK_PROMPT = CHECK_PROMPT;
 const FIX_PROMPT = (problems) => `This is how your poster came out. A check found these problems:\n- ${problems.join('\n- ')}\n\nFix every one of them and return the whole corrected SVG. Keep the rest of the design as it is.`;
 exports.FIX_PROMPT = FIX_PROMPT;
@@ -423,18 +461,39 @@ function problemList(v, max) {
         .slice(0, max);
 }
 /** Haiku's look-over reply: {"ok", "problems"} (anything else counts as ok). */
-function lookProblems(reply) {
+function lookProblems(reply, words = []) {
     const start = reply.indexOf('{');
     const end = reply.lastIndexOf('}');
     if (start < 0 || end < start)
         return [];
     try {
         const parsed = JSON.parse(reply.slice(start, end + 1));
-        return problemList(parsed.problems, 8);
+        return [...unreadWords(parsed.read, words), ...problemList(parsed.problems, 8)];
     }
     catch {
         return [];
     }
+}
+/**
+ * The words the checker couldn't read on the poster (hidden behind the
+ * picture, lost on a busy patch): a line counts as read when most of its
+ * words were read back. Only when the checker sent what it read.
+ */
+function unreadWords(read, words) {
+    if (!Array.isArray(read) || !read.length)
+        return [];
+    const bits = (s) => s
+        .toUpperCase()
+        .replace(/[^\p{L}\p{N}£$€%]+/gu, ' ')
+        .split(' ')
+        .filter((x) => x.length > 1 || /\d/.test(x));
+    const seen = new Set(read.filter((x) => typeof x === 'string').flatMap(bits));
+    return words
+        .filter((w) => {
+        const want = bits(w);
+        return want.length > 0 && want.filter((x) => seen.has(x)).length / want.length < 0.6;
+    })
+        .map((w) => `"${w}" can't be read clearly on the poster (hidden behind the picture or lost on a busy area): move it to a calm area or give it a solid band behind it`);
 }
 // --- posters with painted artwork (v3) ----------------------------------------------
 //
@@ -471,30 +530,98 @@ function artRules(title) {
         return exports.ART_RULES;
     return ` The ONLY text anywhere in the picture is the title "${paintableTitle(title)}", spelled exactly like that, once. No other letters, numbers, words, logos, signatures or watermarks: every other badge, sign and label is blank. The artwork fills the whole image right to every edge: no border, no frame, no margin, no torn or ragged edges, no paper edge.`;
 }
+exports.LAYOUTS = [
+    {
+        key: 'hero',
+        art: 'ONE big hero picture that suits the event fills the middle of the poster (about half of it or more, never small), with depth: something glowing or textured behind it (light, bokeh, smoke, texture) and a few props in front or around it. The top fifth is calm enough for a big title, and the bottom quarter is darker and calm for the details.',
+        words: 'The title is big across the top (it may overlap the hero on purpose); the details are grouped in the calm band at the bottom.',
+    },
+    {
+        key: 'emblem',
+        art: 'A big round emblem in the centre: a wide, EMPTY, plain-coloured ring band (for a curved title) around a hero picture inside it, with ornaments at its sides (laurels, wheat, stars or ribbons) and one blank ribbon banner across its lower part. A textured or illustrated background around it, with bunting or props at the edges. The bottom fifth is calm for the details.',
+        words: 'The title curves round the top of the empty ring band (a <path> arc with <textPath>), in bold capitals that fill the band; a short word or the offer can go in the ribbon banner; the details sit in the calm area below the emblem.',
+    },
+    {
+        key: 'type',
+        art: 'A type-led poster: a bold graphic background (rich colour with a pattern, halftone, rays or texture) and smaller illustrated props round the edges and corners. The whole middle is open and calm for HUGE stacked lettering: no single big hero picture in the middle.',
+        words: 'The title is the hero: huge, stacked over two to four lines across the middle, with the props framing it; the details neatly grouped below it.',
+    },
+    {
+        key: 'photo',
+        art: 'A full-bleed, atmospheric photographic scene of the event\'s setting and mood, with cinematic lighting (any people small, from behind or blurred, never recognisable). A strong dark gradient over the top third and the bottom third, calm for words.',
+        words: 'The title is big in the top third; the details in the bottom third, in white or a bright accent colour with soft shadows.',
+    },
+    {
+        key: 'split',
+        art: 'A split design: an illustrated hero picture fills the top 60%, and the bottom 40% is a SOLID block of one bold colour from the picture, joined to it by a bold angled or wavy edge, with a prop or two breaking over the edge.',
+        words: 'The title is huge on the join or at the top of the colour block; all the details are set neatly on the colour block.',
+    },
+];
+/** For a poster with selling points: a hero and a set of empty boxes for them. */
+exports.PANELS_LAYOUT = {
+    key: 'panels',
+    art: 'A hero picture in the upper half, with a glowing or textured background behind it. The lower half holds EMPTY rounded boxes in different bright colours (plain fills, nothing written in them), arranged like a lively info flyer: exactly one box for each selling point (no spare boxes), each big enough for two lines of bold words, plus one bigger starburst only if there is an offer, and a calm strip along the very bottom.',
+    words: 'The title is big across the top or over the hero; each selling point in its own box (measure where the boxes are and fill them), the offer in the boldest box or starburst; the date, place and price in a strong strip above the boxes or along the bottom.',
+};
+/** The lettering's layout for a poster painted after a sample (kept for the check and later changes). */
+exports.SAMPLE_LAYOUT_WORDS = "It follows a sample poster's layout: the title in the biggest empty area (a ring band goes on a <path> arc with <textPath>), and the other words in the artwork's empty banners, strips, boxes and badges, as a lively event flyer would.";
+/** A layout for a poster with no sample: varied by `seed` (the design and its go), boxes when there are selling points. */
+function pickLayout(seed, hasHighlights) {
+    let h = 0;
+    for (const c of seed)
+        h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    if (hasHighlights && h % 2 === 0)
+        return exports.PANELS_LAYOUT;
+    return exports.LAYOUTS[h % exports.LAYOUTS.length];
+}
+exports.SAMPLE_MODE = 'describe';
+/** The image AI's brief when it's shown the sample poster ('show'). */
+function sampleRepaint(opts) {
+    return [
+        `The attached image is a sample poster for a DIFFERENT event. Paint the artwork for a NEW poster for this event: ${opts.event}.`,
+        'Keep the sample\'s layout and style: the same composition, the same kind of background, colours, lighting and texture, and the same kinds of lettering areas, rings, banners, boxes, badges and decorations, in the same places.',
+        'Redraw everything else: a new hero picture and props that suit this event. Never copy the sample\'s own photos, people, logos, brand names or emblems.',
+        `Remove ALL text: every place the sample has writing becomes an EMPTY area of plain colour (blank banners, an empty ring band, blank boxes and badges) where Dayli will set this event's own words: ${opts.words}.`,
+        opts.qr ? 'Keep the bottom-right corner calm: Dayli puts a QR code there.' : '',
+        opts.look ? `The organiser's chosen look: ${opts.look}.` : '',
+        opts.notes ? `The organiser says: ${opts.notes}` : '',
+        'Nothing unsafe, no real people, no brand logos.',
+    ]
+        .filter(Boolean)
+        .join(' ');
+}
 /**
  * Haiku writes the image AI's brief (from the sample when there is one).
  * With `title`, the title is painted into the artwork as styled lettering
  * (Dayli sets the other words on top); without, the artwork has no words.
  */
 function artAsk(opts) {
-    var _a;
+    var _a, _b;
     const title = opts.title ? paintableTitle(opts.title) : '';
+    // A sample's own layout is followed (not ours) when it's the style to copy.
+    const followSample = opts.hasSample && !opts.hasSubject;
+    const layout = (_a = opts.layout) !== null && _a !== void 0 ? _a : exports.LAYOUTS[0];
     return [
         opts.hasSubject
             ? `The FIRST attached image is the organiser's own photo. Write a prompt for an image AI that will be given this photo and must turn it into the ARTWORK for a striking poster for this event: ${opts.event}. What's in the photo (the building, the people, the place or the thing) must stay clearly recognisable: describe it precisely (its shape, colours, features and details) and say to redraw it as the poster's big hero picture${opts.hasSample ? ", in the style of the SECOND attached image, a sample poster: describe that style fully (textures, colours, lighting, technique). Don't copy the sample's own picture, words or layout" : ' in an artistic style that suits the event (for example illustrated, painted, neon or papercut)'}.`
             : opts.hasSample
-                ? `This is a sample event poster. Write a prompt for an image AI that will paint a NEW poster in exactly this style, for this event: ${opts.event}. The image AI won't see the sample, so describe its style fully: the textures, colours, lighting, technique (illustration, 3D, photo, collage...), the kind of hero picture and props, and the kind of lettering.`
+                ? `This is a sample event poster. Write a prompt for an image AI that will paint the artwork for a NEW poster with the same LAYOUT and the same style, for this event: ${opts.event}. The image AI won't see the sample, so describe it fully. (1) The layout, part by part with where each sits (top, centre, bottom-left...) and how big: the hero picture, the background (for example a photo of a crowd, sky, a pattern), and every area that holds lettering in the sample: the title's shape (curved round a ring, in a banner, stacked), the boxes, badges, panels, ribbons and strips, with their shapes and colours. (2) The style: the textures, colours, lighting, technique (illustration, 3D, photo, collage...), the props and decorations. Every area that holds lettering in the sample is painted EMPTY (a plain ring band, blank banners, blank coloured boxes and badges) for Dayli to set this event's words in, and each is big enough for bold words that can be read from across a room. Only keep areas that one of this event's words will fill: exactly one box or badge per selling point, and leave out the sample's extras (sponsor or logo roundels, extra boxes). Change the hero picture and props to suit this event where they differ.`
                 : `Write a prompt for an image AI that will paint a striking, professional poster for this event: ${opts.event}.`,
         opts.look ? `The organiser's chosen look: ${opts.look}.` : '',
-        ((_a = opts.colours) === null || _a === void 0 ? void 0 : _a.length) ? `Colours they like: ${opts.colours.join(', ')}.` : '',
+        ((_b = opts.colours) === null || _b === void 0 ? void 0 : _b.length) ? `Colours they like: ${opts.colours.join(', ')}.` : '',
         opts.notes ? `The organiser says: ${opts.notes}` : '',
-        `Composition, like a professional flyer: ONE big hero picture that suits the event and fills the middle of the poster (about half of it or more, never small), with depth: something glowing or textured behind it (light, bokeh, smoke, texture) and a few props in front or around it${opts.hasSample ? ' of the same kinds the sample has' : ''}. Strong lighting and contrast, rich colour. No border, no frame, no torn paper or paper edges.`,
+        opts.words ? `The words Dayli will set on it afterwards: ${opts.words}. Leave room for them${followSample ? " in the sample's kinds of lettering areas (as many boxes or badges as there are selling points)" : ''}.` : '',
+        followSample
+            ? "Composition: the sample's own layout, as described, not a standard one. Strong lighting and contrast, rich colour. No border, no frame, no torn paper or paper edges."
+            : `Composition, like a professional flyer: ${opts.hasSubject ? 'ONE big hero picture (their photo, redrawn) fills the middle of the poster (about half of it or more), with depth: something glowing or textured behind it and a few props around it.' : layout.art} Strong lighting and contrast, rich colour. No border, no frame, no torn paper or paper edges.`,
         title
             ? `The title "${title}" is part of the artwork: huge, bold, styled lettering${opts.hasSample ? " in the sample's kind of lettering (the same letter shapes, effects and colours)" : ' that suits the event (for example neon, glitter, chrome, chalk, painted or 3D)'}, across or overlapping the hero, like the title on a professional flyer. Spell it exactly "${title}". It is the ONLY text in the picture.`
-            : 'The artwork has NO words at all: Dayli sets the words on top afterwards. Leave the top or middle of the hero calm enough for a big title to be set across it.',
-        `Keep the bottom quarter darker and calmer, with nothing busy there: Dayli sets the date, place and price on it${opts.qr ? ', with a QR code in the bottom-right corner' : ''}. It is ${shapeWord(opts.frame)} (${opts.frame.w} x ${opts.frame.h}).`,
+            : followSample
+                ? "The artwork has NO words at all: Dayli sets the words on top afterwards, in the sample's lettering areas."
+                : 'The artwork has NO words at all: Dayli sets the words on top afterwards.',
+        `${followSample || (!opts.hasSubject && layout.key !== 'hero') ? 'Small details (the date, place, price) must never need to sit over the busy picture: keep a calm area, band or panel for them' : 'Keep the bottom quarter darker and calmer, with nothing busy there: Dayli sets the date, place and price on it'}${opts.qr ? ', and keep the bottom-right corner calm for a QR code' : ''}. It is ${shapeWord(opts.frame)} (${opts.frame.w} x ${opts.frame.h}).`,
         opts.hasSample ? "Never mention the sample's own words, names or brands." : '',
-        'Nothing unsafe, no real people, no brand logos. 100 to 160 words. Reply with the prompt only.',
+        `Nothing unsafe, no real people, no brand logos. ${followSample ? '140 to 220' : '100 to 160'} words. Reply with the prompt only.`,
     ]
         .filter(Boolean)
         .join('\n');
@@ -551,8 +678,9 @@ ${pictures
 `;
 }
 /** Haiku sets the words on the artwork (an SVG of lettering only). */
-function letteringSystem(frame, hasSample, paintedTitle, pictures = []) {
+function letteringSystem(frame, hasSample, paintedTitle, pictures = [], extra = {}) {
     const qr = frame.qr;
+    const parts = extra.parts;
     return `You are a typographer setting the words on a finished poster. The FIRST attached image is the artwork${paintedTitle ? `, with the title "${paintableTitle(paintedTitle)}" already painted into it (never set the title again)` : ' (no words yet)'}: Dayli stretches it to fill the whole page, viewBox 0 0 ${frame.w} ${frame.h}.${hasSample ? ' The SECOND attached image is the sample poster whose lettering style to follow.' : ''}
 
 Write ONE SVG document and nothing else (no markdown, no explanation): <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${frame.w} ${frame.h}"> ... </svg>. It holds ONLY the lettering: never draw a background or pictures (the artwork is underneath). Small shapes are allowed only to help reading (a soft shadow, a thin band), sparingly.
@@ -560,6 +688,10 @@ Write ONE SVG document and nothing else (no markdown, no explanation): <svg xmln
 Rules:
 - Use EXACTLY the words given, spelled exactly, each once, and nothing else: no other words, numbers, prices, slogans or dates.
 - Hierarchy, like a professional flyer: ${paintedTitle ? 'the painted title is the star; set the other words as its supporting cast, grouped together (usually in the calm band at the bottom), clearly smaller than the title and never covering it' : 'ONE star line, the first word given (the title): huge and bold, at least twice the height of any other line, stacked over two or three lines if that suits the style, and it may overlap the hero picture on purpose (with an outline or shadow so it reads); everything else clearly smaller and grouped: the date and place together, the price as a bold accent or in a badge'}. Short words can go inside empty stamp rings, badges or banners if the artwork has them (measure where they are). Never leave an empty badge or stamp ring that would look unfinished if a short line fits in it.
+- Layout: ${hasSample ? "follow the sample's layout for where the words go: if the artwork has the sample's kinds of empty areas (a ring band, banners, boxes, badges, strips), set the words in them the way the sample does (a title round a ring goes on a <path> arc with <textPath>, in bold capitals filling the band)." : extra.layout ? `${extra.layout} Measure the artwork's empty areas and fill them.` : 'set the words in the calm areas of the artwork.'}${(parts === null || parts === void 0 ? void 0 : parts.highlights.length) ? `\n- Selling points: ${parts.highlights.map((w) => `"${w}"`).join(', ')}. Set each in its own box, badge or ribbon (the artwork's empty boxes if it has them, otherwise draw neat rounded boxes or badges in colours from the artwork), bold, chunky capitals, like a lively event flyer.` : ''}${(parts === null || parts === void 0 ? void 0 : parts.offer) ? `\n- The offer "${parts.offer}" is an eye-catcher: a starburst, a bold box or a ribbon, in a bright accent colour.` : ''}
+- Sizes (the page is ${frame.w} units wide): the title's letters at least ${Math.round(frame.w * 0.09)} units tall (it can be stacked over lines to get there), set in the biggest, most prominent empty area if the artwork has one (a top banner, the ring band, a big panel), filling it; the date, place, price and offer at least ${Math.round(frame.w * 0.04)} tall; selling points at least ${Math.round(frame.w * 0.035)} tall, filling their boxes; nothing smaller than ${Math.round(frame.w * 0.025)} except "SCAN TO BOOK". Shorter lines, not smaller letters: break long ones over two lines.
+- Fill every empty banner, box, badge and ring the artwork has with one of the words (an empty one looks unfinished): use a spare one for the date, place or price.
+- Every word must be easy to read in full. Small lines (the date, place, price and selling points) never sit over the busy hero picture or its props: put them on calm areas, the artwork's bands, boxes or panels, or on a solid band you draw behind them. Nothing may be hidden behind, or lost in, the picture.
 - Fonts (already loaded; family names exactly): tall and condensed "Bebas", "Anton", "Oswald"; heavy sans "Archivo", "Montserrat", "Poppins", "SansB" (rounded); scripts and handwriting "Script" (brush), "Lobster" (retro), "Dancing" (flowing), "Vibes" (elegant, weddings and galas), "Shrikhand" (fat retro), "Marker" (felt pen), "Caveat" (handwriting); serifs "Slab", "Ultra" (fat vintage slab), "Abril", "Playfair", "DMSerif", "Cinzel" (classical capitals); display "Bangers" (comic), "Monoton" (neon outline, big words only), "Righteous" (retro), "Bungee" (signage), "Fredoka" (rounded, children's events), "Stencil" (military, sport); seasonal "Festive" (Christmas only), "Creepster" (Halloween only), "Western" (western only). ${hasSample ? "Match the sample's lettering: tall narrow capitals → Bebas, Anton or Oswald; wide heavy sans → Archivo, Montserrat or Poppins; handwritten or script accents → Script, Lobster, Dancing, Vibes or Marker; slab or vintage → Slab or Ultra; elegant serif → Abril, Playfair, DMSerif or Cinzel; neon → Monoton or Righteous." : 'Pick what suits the event: parties, gigs and nights out → Bebas, Anton or Archivo with a Script, Lobster or Shrikhand accent; fairs, markets and pubs → Slab or Ultra; children\'s events → Fredoka or Bangers; formal events → Playfair, Abril, Cinzel or Vibes.'} Use "Western" ONLY for western, country, rodeo or saloon events, "Festive" only for Christmas and "Creepster" only for Halloween. Two fonts is best; never more than three. A short Script accent line (a few words) is a good way to add energy when it suits.
 - Strong contrast with what is behind every word (an outline with paint-order="stroke" or a shadow when the artwork is busy). Keep every word at least ${frame.margin} units from the edges${frame.bottomClear ? `, and out of the bottom ${frame.bottomClear + frame.margin} units (hidden by the banner's stand)` : ''}. Long lines get textLength with lengthAdjust="spacingAndGlyphs". Words never overlap each other.
 ${qr ? `- Dayli puts a white QR code at x=${qr.x} y=${qr.y}, ${qr.size} square: keep words out of it, and put "SCAN TO BOOK" centred just below it.\n` : ''}- The organiser may have placed things by hand (<g data-dz ...> with a transform) and added their own pictures (<image data-upload="...">): keep their pictures exactly as they are, and keep things where they put them unless asked to move them.
@@ -605,9 +737,9 @@ How to work:
 Sizes Dayli can make (key: name): ${sizes.join('; ')}.
 
 Reply with JSON only, no other text:
-{"reply": "what you say now", "chips": [], "widget": "none" | "event" | "sizes" | "pictures" | "plan", "details": {"headline": "", "when": "", "where": "", "price": "", "extra": ""}, "sizes": ["keys you suggest or they chose"], "look": "the style in 2 to 4 words", "notes": ["each thing the designer should know: who it's for, the feel, colours, what the picture should show, ideas they agreed"], "make": false}
+{"reply": "what you say now", "chips": [], "widget": "none" | "event" | "sizes" | "pictures" | "plan", "details": {"headline": "", "when": "", "where": "", "price": "", "offer": "", "highlights": ["up to 4"], "extra": ""}, "sizes": ["keys you suggest or they chose"], "look": "the style in 2 to 4 words", "notes": ["each thing the designer should know: who it's for, the feel, colours, what the picture should show, ideas they agreed"], "make": false}
 
-- details: the poster's words as agreed so far, complete each time (keep what's known; "" for unknown). headline is the main title.
+- details: the poster's words as agreed so far, complete each time (keep what's known; "" for unknown). headline is the main title. highlights: up to 4 short selling points they've given (for example "10 local breweries", "Live music", "Street food"), each under 30 characters; offer: a special offer they've given (for example "20% off if you book by 1 January"). Suggest selling points or an offer if they'd help, but only put them in details once they've said yes.
 - widget "event": ask which of their Dayli events it's for (Dayli shows their events as buttons). "pictures": Dayli shows a place to add a picture. "plan": you're showing the plan to confirm: say "Here's the plan" in a sentence or two and ask if they're happy for you to make the A4 poster; only when there's a headline (or a Dayli event). Never use "sizes".
 - make: true ONLY when they've seen the plan and said yes (make it, go ahead, looks good).`;
 exports.CONSULT_SYSTEM = CONSULT_SYSTEM;
@@ -625,11 +757,14 @@ function consultFrom(reply, sizeKeys) {
         const list = (x, n, max) => Array.isArray(x) ? x.map((i) => text(i, max)).filter(Boolean).slice(0, n) : [];
         const d = ((_a = v.details) !== null && _a !== void 0 ? _a : {});
         const details = {};
-        for (const [k, max] of [['headline', 60], ['when', 120], ['where', 120], ['price', 60], ['extra', 120]]) {
+        for (const [k, max] of [['headline', 60], ['when', 120], ['where', 120], ['price', 60], ['offer', 60], ['extra', 120]]) {
             const t = text(d[k], max);
             if (t)
                 details[k] = t;
         }
+        const points = cleanHighlights(d.highlights);
+        if (points.length)
+            details.highlights = points.join(' | ');
         const widgets = ['none', 'event', 'sizes', 'pictures', 'plan'];
         return {
             reply: text(v.reply, 700),
