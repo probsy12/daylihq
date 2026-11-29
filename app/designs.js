@@ -32,6 +32,8 @@ window.DayliDesigns = function (ctx) {
     not_enough_credits: 'You don’t have enough Dayli credits for that. Buy a pack on the Dayli credits page.',
     needs_credits: 'You’ve had your free design. A new design uses Dayli credits.',
     art_failed: 'The artwork couldn’t be painted just now. Please try again.',
+    busy: 'Dayli was busy for a moment and that didn’t finish.',
+    failed: 'Something went wrong on Dayli’s side.',
     no_pictures: 'Painted artwork isn’t switched on just now.',
     bad_picture: 'The poster couldn’t be checked. Please try again.',
     ai_failed: 'Dayli AI didn’t answer that time. Please try again.',
@@ -368,8 +370,8 @@ window.DayliDesigns = function (ctx) {
   /** Width (CSS pixels) for a poster's frame in a box. */
   function frameWidth(frame, box) {
     var aspect = frame.w / frame.h;
-    var maxH = box === 'big' ? 620 : box === 'thumb' ? 150 : 560;
-    var maxW = box === 'big' ? 720 : box === 'thumb' ? 170 : 460;
+    var maxH = box === 'big' ? 620 : box === 'thumb' ? 150 : box === 'chip' ? 64 : 560;
+    var maxW = box === 'big' ? 720 : box === 'thumb' ? 170 : box === 'chip' ? 84 : 460;
     return Math.round(Math.min(maxW, maxH * aspect));
   }
 
@@ -1160,23 +1162,27 @@ window.DayliDesigns = function (ctx) {
     var hello;
     if (ev) {
       f.event = ev;
-      hello = 'Hi! I’m Dayli AI, your design and marketing partner. Let’s make something great for **' + ev.title + '**. Who’s it for, and what do you want people to do: book, buy tickets, or just turn up?';
+      hello =
+        'Hi! I’m Dayli AI, your designer. Let’s make something great for **' +
+        ev.title +
+        '**. Write exactly what you’re picturing: the feel, the colours, what’s in the picture, any words it needs. I’ll refine it with you, then make it.';
       f.chat.push({ role: 'assistant', text: hello });
-      var b = ai(said(hello) + chips([{ k: 'Book tickets', label: 'Book tickets' }, { k: 'Just turn up', label: 'Just turn up' }, { k: 'Spread the word', label: 'Spread the word' }], 'qr'));
-      bindQuick(b);
+      ai(said(hello));
+      $('#dzc-in').placeholder = 'Describe your poster…';
       return;
     }
-    hello = view.events.length
-      ? 'Hi! I’m Dayli AI, your design and marketing partner. I’ll ask a few questions, suggest ideas, then make it for you. Which event is it for? Pick one of yours, or tell me about a new one.'
-      : 'Hi! I’m Dayli AI, your design and marketing partner. I’ll ask a few questions, suggest ideas, then make it for you. What’s the event?';
+    hello =
+      'Hi! I’m Dayli AI, your designer. Write exactly what you’re picturing: the event, the feel, the colours, what’s in the picture, any words it needs. I’ll refine it with you, then make it.';
     f.chat.push({ role: 'assistant', text: hello });
     ai(said(hello));
-    if (view.events.length) eventChoices();
+    $('#dzc-in').placeholder = 'Describe your poster…';
+    $('#dzc-in').focus();
+    if (view.events.length) eventChoices(true);
   }
-  /** Their Dayli events as buttons (or a new one). */
-  function eventChoices() {
+  /** Their Dayli events as buttons (or a new one). quiet: offered as a shortcut under the greeting. */
+  function eventChoices(quiet) {
     var b = ai(
-      'Your events:' +
+      (quiet ? '<span class="muted small">Or start from one of your events:</span>' : 'Your events:') +
         chips(
           view.events
             .slice(0, 8)
@@ -1308,10 +1314,30 @@ window.DayliDesigns = function (ctx) {
       consultTurn('I’ve picked: ' + (pack ? 'the event pack (every size)' : sizes.map(function (z) { return z.label; }).join(', ')) + '.', true);
     });
   }
+  /** Somewhere to add a picture: a framed + in the chat (tap it, or drop a picture on it). */
   function pictureButton() {
-    var b = ai('<button type="button" class="btn small" data-pic>+ Add a picture</button>' + chips([{ k: 'No pictures, thanks', label: 'No pictures, thanks' }], 'qr'));
-    b.querySelector('[data-pic]').onclick = function () {
+    var b = ai(
+      '<button type="button" class="dzc-drop" data-pic aria-label="Add a picture"><span class="dzc-drop-plus" aria-hidden="true">+</span><b>Add a picture</b><small>A poster you like, your own photo, or a logo. Tap here or drop it in.</small></button>' +
+        chips([{ k: 'No pictures, thanks', label: 'No pictures, thanks' }], 'qr'),
+    );
+    var drop = b.querySelector('[data-pic]');
+    drop.onclick = function () {
       $('#dzc-file').click();
+    };
+    drop.ondragover = function (e) {
+      e.preventDefault();
+      drop.classList.add('over');
+    };
+    drop.ondragleave = function () {
+      drop.classList.remove('over');
+    };
+    drop.ondrop = function (e) {
+      e.preventDefault();
+      drop.classList.remove('over');
+      var files = Array.prototype.filter.call((e.dataTransfer && e.dataTransfer.files) || [], function (x) {
+        return /^image\//.test(x.type);
+      });
+      if (files.length) addSamples(files);
     };
     bindQuick(b);
   }
@@ -1994,40 +2020,63 @@ window.DayliDesigns = function (ctx) {
   }
 
   /** The sizes they want: the poster, and a preview of each other size. */
+  var ICON = {
+    edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>',
+    words: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M12 6v13M8 19h8"/></svg>',
+    sizes: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="9" height="13" rx="1.5"/><rect x="14" y="9" width="7" height="9" rx="1.5"/></svg>',
+    download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+  };
+
+  /**
+   * The sizes they want as cards, each with a little picture of it (the one
+   * showing is picked); a size not made yet is a dashed card to make it, and
+   * a last card adds or changes sizes.
+   */
   function drawSizes() {
     var box = $('#dzc-sizes');
     if (!box || !view.project) return;
     var main = mainEntry();
-    var html = wanted()
-      .map(function (z) {
-        var isMain = z.key === main.size_key;
-        var p = isMain ? main : (view.project.previews || {})[z.key];
-        var on = (view.sel || main.size_key) === z.key;
-        var state = isMain ? '' : !p || !p.svg ? '<span class="muted">Not made yet</span>' : fresh(p) ? '' : '<span class="muted">Out of date</span>';
-        return (
-          '<button type="button" class="dzc-size' +
-          (on ? ' on' : '') +
-          '" data-k="' +
-          esc(z.key) +
-          '"><b>' +
-          esc(z.label) +
-          '</b>' +
-          state +
-          '</button>'
-        );
-      })
-      .join('');
     var missing = wanted().filter(function (z) {
       var p = (view.project.previews || {})[z.key];
       return z.key !== main.size_key && !fresh(p);
     });
-    html +=
-      (missing.length ? '<button type="button" class="btn small" id="dzc-make-sizes">Make ' + (missing.length === 1 ? 'the ' + esc(missing[0].label) : 'my other ' + missing.length + ' sizes') + '</button>' : '') +
-      '<button type="button" class="linkish" id="dzc-change-sizes">Change sizes</button>' +
-      (main.art ? '<button type="button" class="linkish" id="dzc-change-words">Change the words</button>' : '');
+    var html =
+      '<div class="dzs-strip">' +
+      wanted()
+        .map(function (z) {
+          var isMain = z.key === main.size_key;
+          var p = isMain ? main : (view.project.previews || {})[z.key];
+          var made = Boolean(p && p.svg);
+          var on = made && (view.sel || main.size_key) === z.key;
+          var note = made ? (isMain || fresh(p) ? '' : 'Out of date') : 'Make it · free';
+          return (
+            '<button type="button" class="dzs-card' +
+            (on ? ' on' : '') +
+            (made ? '' : ' todo') +
+            '" data-k="' +
+            esc(z.key) +
+            '"><span class="dzs-pic">' +
+            (made ? '<canvas data-thumb="' + esc(z.key) + '"></canvas>' : '<i>+</i>') +
+            '</span><b>' +
+            esc(z.label) +
+            '</b>' +
+            (note ? '<small>' + esc(note) + '</small>' : '') +
+            '</button>'
+          );
+        })
+        .join('') +
+      '<button type="button" class="dzs-card add" id="dzc-change-sizes"><span class="dzs-pic"><i>+</i></span><b>Sizes</b><small>Add or change</small></button>' +
+      '</div>' +
+      (missing.length > 1 ? '<button type="button" class="linkish dzs-all" id="dzc-make-sizes">Make all ' + missing.length + ' other sizes · free</button>' : '');
     box.innerHTML = html;
-    $$('.dzc-size', box).forEach(function (b) {
+    $$('canvas[data-thumb]', box).forEach(function (c) {
+      var k = c.getAttribute('data-thumb');
+      var p = k === main.size_key ? main : (view.project.previews || {})[k];
+      if (p) drawPoster(c, p, 'chip', view.project.qr_url).catch(function () {});
+    });
+    $$('.dzs-card[data-k]', box).forEach(function (b) {
       b.onclick = function () {
+        if (view.busy) return;
         var k = b.dataset.k;
         var p = k === main.size_key ? main : (view.project.previews || {})[k];
         if (!p || !p.svg) return makeSizes([L().sizeFor(k)]);
@@ -2045,8 +2094,6 @@ window.DayliDesigns = function (ctx) {
     $('#dzc-change-sizes').onclick = function () {
       changeSizes();
     };
-    var cw = $('#dzc-change-words');
-    if (cw) cw.onclick = changeWords;
   }
 
   /** Free previews of other sizes (each about a minute; made side by side). */
@@ -2062,7 +2109,16 @@ window.DayliDesigns = function (ctx) {
     var done = 0;
     Promise.all(
       list.map(function (z) {
-        return invoke({ action: 'poster_preview', project_id: id, size_key: z.key }).then(function (res) {
+        var ask = function () {
+          return invoke({ action: 'poster_preview', project_id: id, size_key: z.key });
+        };
+        // A passing hiccup on Dayli's side: tried once more before saying so.
+        return ask()
+          .catch(function (err) {
+            if (err && (err.message === 'busy' || err.message === 'failed')) return ask();
+            throw err;
+          })
+          .then(function (res) {
           var p = (res.project.previews || {})[z.key];
           store(z.key, p);
           done++;
@@ -2353,26 +2409,67 @@ window.DayliDesigns = function (ctx) {
   function drawTools() {
     var box = $('#dzc-tools');
     if (!box || !view.project) return;
+    var main = mainEntry();
     var p = prices();
-    var sizes = wanted();
-    var c = window.DayliDesignCredits.downloadCost(sizes, p);
-    var packBetter = c.packIsBetter;
-    var label = sizes.length === 1 ? sizes[0].label : 'all ' + sizes.length + ' sizes';
+    var c = window.DayliDesignCredits.downloadCost(wanted(), p);
+    var from = c.packIsBetter ? p.pack : c.total;
     box.innerHTML =
-      '<button type="button" class="btn" id="dzc-hand">Edit poster</button>' +
-      '<button type="button" class="btn" id="dzc-big">See it bigger</button>' +
-      (packBetter
-        ? '<button type="button" class="btn primary" data-buy="pack">Download the event pack · ' + esc(cr(p.pack)) + '</button>'
-        : '<button type="button" class="btn primary" data-buy="' + (sizes.length === 1 ? 'single' : 'bundle') + '">Download ' + esc(label) + ' · ' + esc(cr(c.total)) + '</button>' +
-          '<button type="button" class="linkish" data-buy="pack">Event pack · ' + esc(cr(p.pack)) + '</button>') +
-      '<div class="notice error" id="dz-pay-error" hidden></div>';
-    $('#dzc-big').onclick = openBig;
+      '<div class="dzt-row">' +
+      '<button type="button" class="dzt" id="dzc-hand">' + ICON.edit + 'Edit poster</button>' +
+      (main.art ? '<button type="button" class="dzt" id="dzc-change-words">' + ICON.words + 'Change the words</button>' : '') +
+      '<button type="button" class="dzt dzt-go" id="dzc-download">' + ICON.download + 'Download · ' + esc(cr(from)) + '</button>' +
+      '</div><div class="notice error" id="dz-pay-error" hidden></div>';
     $('#dzc-hand').onclick = function () {
       editByHand();
     };
-    $$('[data-buy]', box).forEach(function (b) {
+    var cw = $('#dzc-change-words');
+    if (cw) cw.onclick = changeWords;
+    $('#dzc-download').onclick = openDownload;
+  }
+
+  /**
+   * Download, without the SAMPLE mark: what each size costs in credits, the
+   * total, the event pack when it's better value, and their balance.
+   */
+  function openDownload() {
+    var p = prices();
+    var sizes = wanted();
+    var c = window.DayliDesignCredits.downloadCost(sizes, p);
+    var have = balanceNow();
+    var el = document.createElement('div');
+    el.className = 'dz-busy';
+    var rows = c.items
+      .map(function (it, i) {
+        return '<div class="r"><span>' + esc(it.label) + (i ? ' <span class="muted">(extra size)</span>' : '') + '</span><b>' + esc(cr(it.credits)) + '</b></div>';
+      })
+      .join('');
+    var all = sizes.length === 1 ? 'Download your ' + sizes[0].label : 'Download all ' + sizes.length + ' sizes';
+    el.innerHTML =
+      '<div class="card dz-dl" role="dialog" aria-modal="true" aria-label="Download"><h3>Download, without the SAMPLE mark</h3>' +
+      '<div class="price">' +
+      rows +
+      (c.items.length > 1 ? '<div class="r tot"><span>All ' + c.items.length + ' sizes</span><b>' + esc(cr(c.total)) + '</b></div>' : '') +
+      '</div>' +
+      '<button type="button" class="dz-opt' + (c.packIsBetter ? '' : ' best') + '" data-buy="' + (sizes.length === 1 ? 'single' : 'bundle') + '"><b>' + esc(all) + '</b><span>' + esc(cr(c.total)) + '</span></button>' +
+      '<button type="button" class="dz-opt' + (c.packIsBetter ? ' best' : '') + '" data-buy="pack"><b>The event pack</b><small>Every size, all matching: posters, flyers, banners and social' + (c.packIsBetter ? '. Better value.' : '.') + '</small><span>' + esc(cr(p.pack)) + '</span></button>' +
+      '<p class="muted small">You have ' + esc(cr(have)) + '. <button type="button" class="linkish" data-buy-credits>Buy credits</button></p>' +
+      '<div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-no>Close</button></div></div>';
+    document.body.appendChild(el);
+    var close = function () {
+      el.remove();
+    };
+    el.onclick = function (e) {
+      if (e.target === el) close();
+    };
+    el.querySelector('[data-no]').onclick = close;
+    el.querySelector('[data-buy-credits]').onclick = function () {
+      close();
+      buyCredits(0);
+    };
+    $$('.dz-opt', el).forEach(function (b) {
       b.onclick = function () {
-        pay(b.dataset.buy, b);
+        close();
+        pay(b.dataset.buy, $('#dzc-download'));
       };
     });
   }

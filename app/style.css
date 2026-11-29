@@ -9830,6 +9830,44 @@ html.hq .hq-sec-add {
 .dzc-clip[hidden] {
   display: none;
 }
+.dzc-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 220px;
+  margin: 2px 0 6px;
+  padding: 18px 14px;
+  border: 2px dashed var(--accent);
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.dzc-drop:hover,
+.dzc-drop.over {
+  background: var(--surface);
+  border-style: solid;
+}
+.dzc-drop-plus {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 1;
+}
+.dzc-drop small {
+  color: var(--muted);
+  font-size: 12px;
+}
 .dzc-plan {
   margin-top: 4px;
   padding: 12px 14px;
@@ -10126,6 +10164,185 @@ html.hq .hq-sec-add {
   font-size: 11px;
 }
 .dzc-size.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+/* The sizes: cards with a little picture of each. */
+.dzc-sizes {
+  flex-direction: column;
+  width: 100%;
+}
+.dzs-strip {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 4px 2px 6px;
+  scrollbar-width: thin;
+}
+.dzs-card {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 104px;
+  padding: 8px 6px 7px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.dzs-card:hover {
+  border-color: var(--muted);
+}
+.dzs-card.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.dzs-card b {
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: center;
+}
+.dzs-card small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.dzs-card.todo small {
+  color: var(--accent);
+  font-weight: 600;
+}
+.dzs-pic {
+  display: grid;
+  place-items: center;
+  height: 66px;
+  width: 100%;
+}
+.dzs-pic canvas {
+  display: block;
+  border-radius: 2px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+.dzs-pic i {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 60px;
+  border: 1.5px dashed var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 22px;
+  font-style: normal;
+}
+.dzs-card.add .dzs-pic i {
+  width: 46px;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.dzs-all {
+  margin-top: 2px;
+}
+/* The tools: one row, Download on the right. */
+.dzc-tools {
+  width: 100%;
+}
+.dzt-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  width: 100%;
+}
+.dzt {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 42px;
+  padding: 0 16px;
+  border: 1.5px solid var(--border);
+  border-radius: 21px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dzt svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dzt:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.dzt-go {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+/* Download: a panel with the options. */
+.dz-dl {
+  max-width: 440px !important;
+  text-align: left !important;
+}
+.dz-dl .price {
+  margin: 6px 0 4px;
+}
+.dz-dl .price .r {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+.dz-dl .price .r.tot {
+  border-bottom: 0;
+  font-weight: 700;
+}
+.dz-dl h3 {
+  margin-top: 0;
+}
+.dz-opt {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 12px;
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dz-opt b {
+  grid-column: 1;
+}
+.dz-opt small {
+  grid-column: 1;
+  color: var(--muted);
+  font-size: 12px;
+}
+.dz-opt span {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  font-weight: 700;
+}
+.dz-opt.best {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
