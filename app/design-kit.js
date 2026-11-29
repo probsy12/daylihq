@@ -13,7 +13,7 @@ window.DayliDesignKit = (function () {
  * and Dayli HQ (drawing the kit, cleaning what the AI wrote): pure, no Deno.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ROUTE_PROMPT = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
+exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
 exports.posterFrame = posterFrame;
 exports.posterSystem = posterSystem;
 exports.posterWords = posterWords;
@@ -33,6 +33,7 @@ exports.artAsk = artAsk;
 exports.titleReadsOk = titleReadsOk;
 exports.placingRule = placingRule;
 exports.letteringSystem = letteringSystem;
+exports.consultFrom = consultFrom;
 exports.intakeFrom = intakeFrom;
 exports.routeFrom = routeFrom;
 // --- the kit -----------------------------------------------------------------
@@ -582,6 +583,66 @@ Read it for anything that belongs on the poster, using only what they actually s
 - ack: one short, friendly sentence saying what you've taken from it (no questions, no promises about timing)
 Reply with JSON only: {"headline": "", "when": "", "where": "", "price": "", "extra": "", "sizes": [], "note": "", "make": false, "ack": ""}`;
 exports.INTAKE_PROMPT = INTAKE_PROMPT;
+/**
+ * Dayli AI as a marketing and design expert, talking a new design through
+ * with the organiser: it asks one thing at a time, suggests, and shows the
+ * plan to confirm before anything is made. Haiku replies with JSON.
+ */
+const CONSULT_SYSTEM = (sizes) => `You are Dayli AI, a friendly marketing and design expert inside Dayli HQ, helping an event organiser get a poster, flyer, banner or social image made. You talk them through it like a good designer would, then Dayli makes it.
+
+How to work:
+- Ask ONE thing at a time, in 1 to 3 short sentences. Warm and plain-spoken, UK English. Never ask for something you already know.
+- Make concrete suggestions as you go, as a marketing expert: a punchy title if theirs is long, a short extra line that sells it (for example "Free entry before 9", "Kids go free"), what people should do (book, turn up), the sizes that suit where it'll be seen, and two or three named style ideas that suit the event and who it's for.
+- Roughly in this order, skipping what you know: (1) what the event is: its name, when, where, price (if they picked one of their Dayli events, its details are already known); (2) who it's for and what they want people to do; (3) where it'll be seen, then suggest sizes; (4) the look: offer style ideas, and say they can add a poster whose style they like, or their own photo (house, venue, band) to turn into the artwork, or a logo; (5) then show the plan.
+- If they want to go fast ("just make it", "you choose"), choose sensible things yourself and go straight to the plan.
+- Suggestions stay suggestions: only use your suggested title, line or style once they've said yes to it (or asked you to choose); until then keep their own words in details.
+- Ask about pictures at most once; if they don't add one, carry on without.
+- Keep it to about five questions in all. Never mention prices or credits (Dayli shows those).
+
+Sizes Dayli can make (key: name): ${sizes.join('; ')}.
+
+Reply with JSON only, no other text:
+{"reply": "what you say now", "chips": ["up to 4 short quick replies they can tap, each under 40 characters, e.g. your suggestions or answers"], "widget": "none" | "event" | "sizes" | "pictures" | "plan", "details": {"headline": "", "when": "", "where": "", "price": "", "extra": ""}, "sizes": ["keys you suggest or they chose"], "look": "the style in 2 to 4 words", "notes": ["each thing the designer should know: who it's for, the feel, colours, what the picture should show, ideas they agreed"], "make": false}
+
+- details: the poster's words as agreed so far, complete each time (keep what's known; "" for unknown). headline is the main title.
+- widget "event": ask which of their Dayli events it's for (Dayli shows their events as buttons). "sizes": Dayli shows the size picker with your suggested sizes ticked; use it once you've suggested sizes. "pictures": Dayli shows a button to add a picture. "plan": you're showing the plan to confirm: say "Here's the plan" in a sentence or two and ask if they're happy for you to make it; only when there's a headline (or a Dayli event) and at least one size.
+- make: true ONLY when they've seen the plan and said yes (make it, go ahead, looks good).`;
+exports.CONSULT_SYSTEM = CONSULT_SYSTEM;
+/** Haiku's consult reply, made safe. */
+function consultFrom(reply, sizeKeys) {
+    var _a;
+    const start = reply.indexOf('{');
+    const end = reply.lastIndexOf('}');
+    const empty = { reply: '', chips: [], widget: 'none', details: {}, sizes: [], look: '', notes: [], make: false };
+    if (start < 0 || end < start)
+        return { ...empty, reply: reply.replace(/\s+/g, ' ').trim().slice(0, 600) };
+    try {
+        const v = JSON.parse(reply.slice(start, end + 1));
+        const text = (x, max) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+        const list = (x, n, max) => Array.isArray(x) ? x.map((i) => text(i, max)).filter(Boolean).slice(0, n) : [];
+        const d = ((_a = v.details) !== null && _a !== void 0 ? _a : {});
+        const details = {};
+        for (const [k, max] of [['headline', 60], ['when', 120], ['where', 120], ['price', 60], ['extra', 120]]) {
+            const t = text(d[k], max);
+            if (t)
+                details[k] = t;
+        }
+        const widgets = ['none', 'event', 'sizes', 'pictures', 'plan'];
+        return {
+            reply: text(v.reply, 700),
+            chips: list(v.chips, 4, 40),
+            widget: widgets.includes(v.widget) ? v.widget : 'none',
+            details,
+            sizes: Array.isArray(v.sizes) ? [...new Set(v.sizes.filter((k) => typeof k === 'string' && sizeKeys.includes(k)))].slice(0, 12) : [],
+            look: text(v.look, 30),
+            notes: list(v.notes, 8, 160),
+            make: v.make === true,
+        };
+    }
+    catch {
+        return empty;
+    }
+}
 /** Haiku's reply to INTAKE_PROMPT, made safe (unknown sizes and empty fields dropped). */
 function intakeFrom(reply, sizeKeys) {
     const empty = { details: {}, sizes: [], note: '', make: false, ack: '' };

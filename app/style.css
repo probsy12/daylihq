@@ -9830,6 +9830,38 @@ html.hq .hq-sec-add {
 .dzc-clip[hidden] {
   display: none;
 }
+.dzc-plan {
+  margin-top: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.dzc-plan-h {
+  margin-bottom: 6px;
+  font-weight: 700;
+}
+.dzc-plan .r {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+.dzc-plan .r span {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.dzc-plan .r b {
+  text-align: right;
+}
+.dzc-plan-notes {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .dzc-choices {
   display: flex;
   flex-direction: column;

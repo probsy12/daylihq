@@ -992,11 +992,7 @@ window.DayliDesigns = function (ctx) {
         events.forEach(function (e) {
           if (e.id === view.query.event) ev = e;
         });
-        if (!ev && events.length === 1) ev = events[0];
-        if (ev) {
-          view.form.event = ev;
-          stepSizes();
-        } else stepEvent();
+        consultStart(ev);
       },
       function (err) {
         ctx.render(ctx.notice('error', esc(friendly(err))));
@@ -1102,17 +1098,7 @@ window.DayliDesigns = function (ctx) {
         (e ? ' <button type="button" class="linkish" data-words>Change the words</button>' : ''),
       [],
       function (sizes, pack) {
-        view.form.sizes = sizes;
-        view.form.pack = pack;
-        // The design is made at the dearest print size (online sizes are
-        // made from it), the others from it.
-        var printed = sizes.filter(function (z) {
-          return z.tier !== 'online';
-        });
-        var c = window.DayliDesignCredits.downloadCost(printed.length ? printed : sizes, prices());
-        var mainKey = pack ? 'a4' : c.items[0].key;
-        view.form.main = sizes.filter(function (z) { return z.key === mainKey; })[0] || sizes[0];
-        emptyStage(view.form.main);
+        useSizes(sizes, pack);
         var b = quote(
           sizes,
           pack,
@@ -1139,6 +1125,242 @@ window.DayliDesigns = function (ctx) {
         w.disabled = true;
         stepWords(null);
       };
+  }
+
+  /** The sizes they chose; the design is made at the dearest print size (the others from it). */
+  function useSizes(sizes, pack) {
+    view.form.sizes = sizes;
+    view.form.pack = pack;
+    var printed = sizes.filter(function (z) {
+      return z.tier !== 'online';
+    });
+    var c = window.DayliDesignCredits.downloadCost(printed.length ? printed : sizes, prices());
+    var mainKey = pack ? 'a4' : c.items[0].key;
+    view.form.main =
+      sizes.filter(function (z) {
+        return z.key === mainKey;
+      })[0] || sizes[0];
+    emptyStage(view.form.main);
+  }
+
+  // --- Dayli AI, a marketing and design expert, talks the design through ------------------
+
+  function eventLabel(e) {
+    var when = e.starts_at ? new Date(e.starts_at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: e.timezone || 'Europe/London' }) : '';
+    return [e.title, when, e.venue_name].filter(Boolean).join(', ');
+  }
+  /** Their words, safe, with **bold** kept. */
+  function said(text) {
+    return esc(text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  }
+  function consultStart(ev) {
+    var f = view.form;
+    f.consult = true;
+    f.chat = [];
+    var hello;
+    if (ev) {
+      f.event = ev;
+      hello = 'Hi! I’m Dayli AI, your design and marketing partner. Let’s make something great for **' + ev.title + '**. Who’s it for, and what do you want people to do: book, buy tickets, or just turn up?';
+      f.chat.push({ role: 'assistant', text: hello });
+      var b = ai(said(hello) + chips([{ k: 'Book tickets', label: 'Book tickets' }, { k: 'Just turn up', label: 'Just turn up' }, { k: 'Spread the word', label: 'Spread the word' }], 'qr'));
+      bindQuick(b);
+      return;
+    }
+    hello = view.events.length
+      ? 'Hi! I’m Dayli AI, your design and marketing partner. I’ll ask a few questions, suggest ideas, then make it for you. Which event is it for? Pick one of yours, or tell me about a new one.'
+      : 'Hi! I’m Dayli AI, your design and marketing partner. I’ll ask a few questions, suggest ideas, then make it for you. What’s the event?';
+    f.chat.push({ role: 'assistant', text: hello });
+    ai(said(hello));
+    if (view.events.length) eventChoices();
+  }
+  /** Their Dayli events as buttons (or a new one). */
+  function eventChoices() {
+    var b = ai(
+      'Your events:' +
+        chips(
+          view.events
+            .slice(0, 8)
+            .map(function (e) {
+              return { k: e.id, label: e.title };
+            })
+            .concat([{ k: '', label: 'Something new' }]),
+          'evs',
+        ),
+    );
+    $$('.evs .chip', b).forEach(function (c) {
+      c.onclick = function () {
+        if (view.busy) return;
+        $$('.evs .chip', b).forEach(function (x) {
+          x.disabled = true;
+        });
+        c.classList.add('on');
+        var e = view.events.filter(function (x) {
+          return x.id === c.dataset.k;
+        })[0];
+        if (!e) {
+          view.form.event = null;
+          me('Something new');
+          view.form.chat.push({ role: 'user', text: 'It’s a new event, not one on Dayli yet.' });
+          var q = 'Lovely. Tell me about it: what is it, when and where, and is it free or ticketed?';
+          view.form.chat.push({ role: 'assistant', text: q });
+          ai(said(q));
+          $('#dzc-in').focus();
+          return;
+        }
+        view.form.event = e;
+        consultTurn('It’s for ' + eventLabel(e) + '.');
+      };
+    });
+  }
+  /** Quick replies: tapping one says it. */
+  function bindQuick(b) {
+    $$('.qr .chip', b).forEach(function (c) {
+      c.onclick = function () {
+        if (view.busy) return;
+        consultTurn(c.dataset.k);
+      };
+    });
+  }
+  function consultState() {
+    var f = view.form;
+    return {
+      events: view.events.slice(0, 12).map(eventLabel),
+      event: f.event ? eventLabel(f.event) : null,
+      details: f.details,
+      sizes: f.sizes.map(function (z) {
+        return z.label;
+      }),
+      look: f.look,
+      notes: f.notes,
+      pictures: (f.pics || [])
+        .filter(function (x) {
+          return x.use;
+        })
+        .map(function (x) {
+          return x.use === 'style' ? 'a poster whose style to copy' : x.use === 'subject' ? 'their own photo, to turn into the artwork' : 'a picture to put on as it is (' + placeWords(x.place || {}) + ')';
+        }),
+      plan_shown: Boolean(f.planShown),
+    };
+  }
+  /**
+   * One turn of the conversation: what they said (or tapped), and Dayli AI's
+   * answer, with quick replies and whatever it wants to show (their events,
+   * the size picker, add a picture, the plan). quiet: not shown as theirs.
+   */
+  function consultTurn(text, quiet) {
+    var f = view.form;
+    if (view.busy) {
+      // Told while Dayli AI is answering (a picture's answer): it hears it next.
+      if (quiet) (f.queued = f.queued || []).push(text);
+      return;
+    }
+    if (!quiet) me(esc(text));
+    f.chat.push({ role: 'user', text: text });
+    var t = typing('');
+    view.busy = true;
+    invoke({ action: 'poster_consult', messages: f.chat, state: consultState() }).then(
+      function (res) {
+        t.remove();
+        view.busy = false;
+        f.details = res.details || {};
+        var waiting = (f.queued || []).splice(0);
+        if (res.look) f.look = res.look;
+        if (res.notes && res.notes.length) f.notes = res.notes;
+        if (res.sizes && res.sizes.length) f.suggested = res.sizes;
+        var reply = res.reply || 'Got it.';
+        f.chat.push({ role: 'assistant', text: reply });
+        var b = ai(
+          said(reply) +
+            (res.chips && res.chips.length
+              ? chips(
+                  res.chips.map(function (c) {
+                    return { k: c, label: c };
+                  }),
+                  'qr',
+                )
+              : ''),
+        );
+        bindQuick(b);
+        if (waiting.length) return consultTurn(waiting.join(' '), true);
+        if (res.make && f.sizes.length && (f.event || f.details.headline)) return makeIt(f.makeBtn || b);
+        if (res.widget === 'event' && view.events.length) eventChoices();
+        else if (res.widget === 'sizes' || (res.make && !f.sizes.length)) consultSizes();
+        else if (res.widget === 'pictures') pictureButton();
+        else if (res.widget === 'plan') showPlan();
+      },
+      function (err) {
+        t.remove();
+        view.busy = false;
+        // Without Dayli AI's help, the questions one by one.
+        f.consult = false;
+        ai('I’m having trouble thinking just now (' + esc(friendly(err)) + '), so let’s do it step by step.');
+        if (!f.event && !f.details.headline) stepWords(stepSizes);
+        else if (!f.sizes.length) stepSizes();
+        else stepStyle();
+      },
+    );
+  }
+  /** The size picker, with Dayli AI's suggestions ticked. */
+  function consultSizes() {
+    var f = view.form;
+    askSizes('Tick the sizes you’d like' + (f.suggested && f.suggested.length ? ' (I’ve ticked my suggestions)' : '') + ':', f.suggested || [], function (sizes, pack) {
+      useSizes(sizes, pack);
+      consultTurn('I’ve picked: ' + (pack ? 'the event pack (every size)' : sizes.map(function (z) { return z.label; }).join(', ')) + '.', true);
+    });
+  }
+  function pictureButton() {
+    var b = ai('<button type="button" class="btn small" data-pic>+ Add a picture</button>' + chips([{ k: 'No pictures, thanks', label: 'No pictures, thanks' }], 'qr'));
+    b.querySelector('[data-pic]').onclick = function () {
+      $('#dzc-file').click();
+    };
+    bindQuick(b);
+  }
+  /** Here's the plan: everything it'll be made from, to confirm. */
+  function showPlan() {
+    var f = view.form;
+    if (!f.sizes.length) return consultSizes();
+    var d = f.details || {};
+    var e = f.event;
+    var row = function (label, value) {
+      return value ? '<div class="r"><span>' + esc(label) + '</span><b>' + esc(value) + '</b></div>' : '';
+    };
+    var pics = (f.pics || []).filter(function (x) {
+      return x.use;
+    });
+    var b = ai(
+      '<div class="dzc-plan"><div class="dzc-plan-h">Here’s the plan</div>' +
+        row('Title', d.headline || (e && e.title)) +
+        row('When', d.when || (e && eventLabel(e).split(', ').slice(1, 2)[0])) +
+        row('Where', d.where || (e && e.venue_name)) +
+        row('Price', d.price) +
+        row('Extra line', d.extra) +
+        row('Style', f.look) +
+        row(
+          'Pictures',
+          pics
+            .map(function (x) {
+              return x.use === 'style' ? 'copy a poster’s style' : x.use === 'subject' ? 'your photo as the artwork' : placeWords(x.place || {});
+            })
+            .join('; '),
+        ) +
+        row('Sizes', f.pack ? 'The event pack (every size)' : f.sizes.map(function (z) { return z.label; }).join(', ')) +
+        row('To download', f.pack ? cr(prices().pack) : cr(window.DayliDesignCredits.downloadCost(f.sizes, prices()).total) + ' (no SAMPLE mark)') +
+        (f.notes.length ? '<ul class="dzc-plan-notes">' + f.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' : '') +
+        '</div><div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px"><button type="button" class="btn primary" data-make>Make it' +
+        (view.freeLeft ? ' · free' : ' · ' + esc(cr(prices().design))) +
+        '</button><button type="button" class="btn" data-change>Change something</button></div>',
+    );
+    f.planShown = true;
+    f.makeBtn = b.querySelector('[data-make]');
+    f.makeBtn.onclick = function () {
+      makeIt(this);
+    };
+    b.querySelector('[data-change]').onclick = function () {
+      var q = 'Sure: what would you like to change?';
+      f.chat.push({ role: 'assistant', text: q });
+      ai(said(q));
+      $('#dzc-in').focus();
+    };
   }
 
   function stepStyle() {
@@ -1332,7 +1554,8 @@ window.DayliDesigns = function (ctx) {
     var b = ai(esc(intro) + chips(PICTURE_USES.concat(extra || []), 'dzc-choices uses'));
     $$('.uses .chip', b).forEach(function (c) {
       c.onclick = function () {
-        if (view.busy) return;
+        // While setting up, a picture's answer is fine any time (it waits for Dayli AI if it's busy).
+        if (view.busy && view.mode !== 'new') return;
         $$('.uses .chip', b).forEach(function (x) {
           x.classList.toggle('on', x === c);
         });
@@ -1404,14 +1627,19 @@ window.DayliDesigns = function (ctx) {
               }
               pic.use = k;
               syncPictures();
+              var tell = function (what) {
+                if (f.consult) consultTurn('I’ve added a picture: ' + what + '.', true);
+              };
               if (k === 'asis') {
                 if (pic.place) return ai('Got it: ' + esc(placeWords(pic.place)) + '. I’ll design the poster around it.');
                 ai('Great, I’ll put it on as it is and design around it. A few quick questions:');
                 return askPlacement(function (place) {
                   pic.place = place;
+                  if (f.consult) return tell('put it on as it is: ' + placeWords(place));
                   ai('Got it: ' + esc(placeWords(place)) + '. I’ll design the poster around it.');
                 });
               }
+              if (f.consult) return tell(k === 'style' ? 'a poster whose style to copy (the picture itself won’t be on it)' : 'my own photo, to turn into the artwork');
               ai(k === 'style' ? 'Got it: I’ll design yours in this poster’s style, with fresh artwork.' : 'Got it: I’ll turn this photo into the poster’s artwork, keeping it recognisable.');
             });
           });
@@ -2261,7 +2489,7 @@ window.DayliDesigns = function (ctx) {
       if (!text || view.busy) return;
       input.value = '';
       grow();
-      if (view.mode === 'new') return intake(text);
+      if (view.mode === 'new') return view.form.consult ? consultTurn(text) : intake(text);
       if (!chatLeft()) {
         drawLeft();
         return ai('That’s all the changes for this design. You can get more below the message box.');
