@@ -217,7 +217,7 @@ window.DayliDesigns = function (ctx) {
         rows.forEach(function (p) {
           var size = p.poster ? posterSize(p.poster) : sizeOf(p);
           html +=
-            '<a class="card dz-item" href="#/designs/' +
+            '<div class="dz-cell"><a class="card dz-item" href="#/designs/' +
             esc(p.id) +
             '"><div class="dz-thumb"><canvas data-id="' +
             esc(p.id) +
@@ -227,9 +227,23 @@ window.DayliDesigns = function (ctx) {
             esc(size.label + ' · ' + size.dims) +
             '</div>' +
             (paid[p.id] ? '<span class="tag ok">Paid</span>' : '') +
-            '</div></a>';
+            '</div></a><button type="button" class="dz-del" data-del="' +
+            esc(p.id) +
+            '" aria-label="Delete ' +
+            esc(p.title || 'design') +
+            '">Delete</button></div>';
         });
         ctx.render(html + '</div>');
+        $$('[data-del]').forEach(function (b) {
+          var row = rows.filter(function (x) {
+            return x.id === b.dataset.del;
+          })[0];
+          b.onclick = function () {
+            deleteDesign(row.id, row.title, !!paid[row.id]).then(function (gone) {
+              if (gone) screenList();
+            });
+          };
+        });
         rows.forEach(function (p) {
           var canvas = $('canvas[data-id="' + p.id + '"]');
           if (!canvas) return;
@@ -242,6 +256,48 @@ window.DayliDesigns = function (ctx) {
         ctx.render(ctx.notice('error', esc(friendly(err))));
       },
     );
+  }
+
+  /**
+   * Deletes a design (and its chat and pictures' records) after asking. A
+   * paid design's downloads go with it: the asking says so.
+   */
+  function deleteDesign(id, title, paid) {
+    return new Promise(function (resolve) {
+      var el = document.createElement('div');
+      el.className = 'dz-busy';
+      el.innerHTML =
+        '<div class="card" role="dialog" aria-modal="true" style="text-align:left"><h3>Delete “' +
+        esc(title || 'this design') +
+        '”?</h3><p>' +
+        (paid
+          ? 'You’ve paid to download this design. Deleting it removes it and its downloads from Dayli HQ, so save your files first. This can’t be undone.'
+          : 'It goes for good, with its chat. This can’t be undone.') +
+        '</p><div class="row" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn" data-no>Keep it</button><button type="button" class="btn danger" data-yes>Delete</button></div></div>';
+      document.body.appendChild(el);
+      el.querySelector('[data-no]').onclick = function () {
+        el.remove();
+        resolve(false);
+      };
+      el.querySelector('[data-yes]').onclick = function () {
+        var b = this;
+        b.disabled = true;
+        b.textContent = 'Deleting…';
+        ctx.rpc('design_project_delete', { p_id: id }).then(
+          function (ok) {
+            el.remove();
+            if (!ok) ctx.toast('That design couldn’t be deleted.');
+            else ctx.toast('Design deleted.');
+            resolve(!!ok);
+          },
+          function (err) {
+            el.remove();
+            ctx.toast('That design couldn’t be deleted: ' + friendly(err));
+            resolve(false);
+          },
+        );
+      };
+    });
   }
 
   // --- size and style -------------------------------------------------------------
@@ -569,10 +625,10 @@ window.DayliDesigns = function (ctx) {
     return (
       '<div class="dzc"><div class="dzc-head"><a href="#/designs" class="dzc-back" aria-label="Your designs">‹</a><b id="dzc-title">' +
       esc(title) +
-      '</b><a class="cr-chip" href="#/credits" id="dzc-bal">Dayli credits</a></div>' +
+      '</b><button type="button" class="dzc-del" id="dzc-del" hidden>Delete</button><a class="cr-chip" href="#/credits" id="dzc-bal">Dayli credits</a></div>' +
       '<div class="dzc-main"><section class="dzc-stage" id="dzc-stage"><div class="dzc-pill" id="dzc-pill" hidden></div><div class="dzc-paperbox" id="dzc-paperbox"></div><div class="dzc-cap" id="dzc-cap"></div><div class="dzc-sizes" id="dzc-sizes"></div><div class="dzc-tools" id="dzc-tools"></div><div id="dz-downloads"></div></section>' +
       '<section class="dzc-chat"><div class="dzc-msgs" id="dzc-msgs" aria-live="polite"></div><div class="dzc-left" id="dzc-left"></div>' +
-      '<form class="dzc-say" id="dzc-say"><label class="dzc-clip" id="dzc-clip" title="Add a poster you like" aria-label="Add a poster you like">+<input type="file" id="dzc-file" accept="image/*" multiple hidden /></label><input type="text" id="dzc-in" maxlength="600" autocomplete="off" placeholder="Message Dayli AI…" aria-label="Message Dayli AI" /><button class="dzc-send" type="submit" aria-label="Send">↑</button></form></section></div></div>'
+      '<form class="dzc-say" id="dzc-say"><label class="dzc-clip" id="dzc-clip" title="Add a picture" aria-label="Add a picture">+<input type="file" id="dzc-file" accept="image/*" multiple hidden /></label><textarea id="dzc-in" rows="1" maxlength="600" autocomplete="off" placeholder="Message Dayli AI…" aria-label="Message Dayli AI"></textarea><button class="dzc-send" type="submit" aria-label="Send">↑</button></form></section></div></div>'
     );
   }
   function showBalance() {
@@ -701,9 +757,14 @@ window.DayliDesigns = function (ctx) {
     var d = stageSize(entry.frame);
     var btn = box.querySelector('.dzc-paper');
     if (!btn) {
-      box.innerHTML = '<button type="button" class="dz-poster dzc-paper" aria-label="See it bigger"><canvas></canvas><div class="dzc-rings"></div></button>';
+      box.innerHTML =
+        '<div class="dzc-paperwrap"><button type="button" class="dz-poster dzc-paper" aria-label="See it bigger"><canvas></canvas><div class="dzc-rings"></div></button>' +
+        '<span class="dzc-hint" id="dzc-hint" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg><span></span></span>' +
+        '<button type="button" class="dzc-zoom" id="dzc-zoom" hidden aria-label="See it bigger" title="See it bigger"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M10.5 7.5v6M7.5 10.5h6"/></svg></button></div>';
       btn = box.querySelector('.dzc-paper');
-      btn.onclick = openBig;
+      btn.onclick = posterTap;
+      $('#dzc-zoom').onclick = openBig;
+      syncEdit();
     }
     if (opts.reveal) btn.classList.add('reveal');
     $('.dzc-rings', btn).innerHTML = '';
@@ -816,6 +877,7 @@ window.DayliDesigns = function (ctx) {
       ]) +
       '<div class="row" style="margin-top:10px"><button type="button" class="btn primary small" data-done disabled>Done</button><span class="muted small" data-count></span></div>';
     var b = ai(html);
+    if (view.mode === 'new') view.form.sizesBox = b;
     var custom = null;
     function count() {
       var n = Object.keys(on).filter(function (k) {
@@ -843,6 +905,7 @@ window.DayliDesigns = function (ctx) {
       $$('button', b).forEach(function (x) {
         x.disabled = true;
       });
+      if (view.form && view.form.sizesBox === b) view.form.sizesBox = null;
       var pack = Boolean(on.pack);
       var sizes = (pack ? L().PACK : Object.keys(on).filter(function (k) { return on[k] && k !== 'custom' && k !== 'pack'; }))
         .map(function (k) {
@@ -987,7 +1050,7 @@ window.DayliDesigns = function (ctx) {
     var e = view.form.event;
     var d = view.form.details;
     var field = function (k, label, ph, max) {
-      return '<label class="field"><span>' + esc(label) + '</span><input type="text" data-w="' + k + '" maxlength="' + max + '" value="' + esc(d[k] || '') + '" placeholder="' + esc(ph || '') + '" /></label>';
+      return '<label class="field"><span>' + esc(label) + '</span><input type="text" data-w="' + k + '" maxlength="' + max + '" value="' + esc(d[k] || '') + '" placeholder="' + esc(ph ? (e ? ph : 'e.g. ' + ph) : '') + '" /></label>';
     };
     var b = ai(
       (e ? 'Here are the words. Leave a box empty to use the event’s own.' : 'Tell me the details for the poster.') +
@@ -1000,13 +1063,22 @@ window.DayliDesigns = function (ctx) {
         (e ? '' : '<label class="field"><span>QR code goes to (optional)</span><input type="url" data-w="qr_url" placeholder="https://" /></label>') +
         '<button type="button" class="btn primary small" data-done>Done</button></div>',
     );
+    view.form.wordsBox = b;
     b.querySelector('[data-done]').onclick = function () {
       var out = {};
       $$('input[data-w]', b).forEach(function (i) {
         if (i.value.trim()) out[i.dataset.w] = i.value.trim();
+      });
+      if (!e && !out.headline) {
+        var title = b.querySelector('input[data-w="headline"]');
+        title.focus();
+        title.classList.add('dzc-need');
+        return ai('What’s it called? Type it in <b>Main title</b> above (the grey words are only examples), or just tell me about the event below.');
+      }
+      $$('input[data-w]', b).forEach(function (i) {
         i.disabled = true;
       });
-      if (!e && !out.headline) return ctx.toast('Add the name of the event.');
+      view.form.wordsBox = null;
       this.disabled = true;
       view.form.qr_url = out.qr_url || null;
       delete out.qr_url;
@@ -1072,22 +1144,13 @@ window.DayliDesigns = function (ctx) {
   function stepStyle() {
     view.form.styleAsked = true;
     var b = ai(
-      'Show me a poster you like and I’ll design yours in that style. Tap <b>+</b> below to add one (up to 3), or pick a look:' +
+      'Tap <b>+</b> below to add a picture: a poster whose style you like, or your own photo (your house, venue or band) to turn into the artwork. I’ll ask how to use each one. Or pick a look:' +
         chips(
           LOOKS.map(function (l) {
             return { k: l, label: l };
           }),
           'looks',
         ) +
-        '<p style="margin-top:12px">And the title?</p>' +
-        chips(
-          [
-            { k: 'painted', label: 'Styled into the artwork' },
-            { k: 'editable', label: 'Plain words I can edit' },
-          ],
-          'titles',
-        ) +
-        '<p class="muted small">Styled titles look like a professional flyer (glitter, neon, chalk…) and are changed by asking me. Plain words can be retyped by hand.</p>' +
         '<p class="muted small">Anything else? Just type it below: colours, the feel, an extra line.</p>' +
         '<button type="button" class="btn primary" data-make>Make my poster' +
         (view.freeLeft ? '' : ' · ' + esc(cr(prices().design))) +
@@ -1102,60 +1165,270 @@ window.DayliDesigns = function (ctx) {
         });
       };
     });
-    if (!view.form.titleStyle) view.form.titleStyle = 'painted';
-    $$('.titles .chip', b).forEach(function (c) {
-      c.classList.toggle('on', c.dataset.k === view.form.titleStyle);
-      c.onclick = function () {
-        view.form.titleStyle = c.dataset.k;
-        $$('.titles .chip', b).forEach(function (x) {
-          x.classList.toggle('on', x.dataset.k === view.form.titleStyle);
-        });
-      };
-    });
+    view.form.makeBtn = b.querySelector('[data-make]');
     b.querySelector('[data-make]').onclick = function () {
       makeIt(this);
     };
   }
 
+  /**
+   * Setting up: Dayli AI reads what they typed (the title, when, where,
+   * price, sizes, anything else, or "make it"), fills in what it can, and the
+   * chat carries on from the next thing it still needs.
+   */
+  function intake(text) {
+    var f = view.form;
+    var row = me(esc(text), {
+      label: 'Remove',
+      run: function (el) {
+        el.remove();
+        f.notes = f.notes.filter(function (t) {
+          return t !== row.dataset.note;
+        });
+      },
+    });
+    var t = typing('');
+    view.busy = true;
+    invoke({
+      action: 'poster_intake',
+      message: text,
+      state: {
+        event: f.event ? f.event.title : '',
+        details: f.details,
+        sizes: f.sizes.map(function (z) {
+          return z.key;
+        }),
+        has_sample: f.refs.length > 0,
+      },
+    }).then(
+      function (res) {
+        t.remove();
+        view.busy = false;
+        var d = res.details || {};
+        // A pending words form gets what they said; otherwise it's kept for the poster.
+        var box = f.wordsBox;
+        Object.keys(d).forEach(function (k) {
+          if (box) {
+            var input = box.querySelector('input[data-w="' + k + '"]');
+            if (input) input.value = d[k];
+          } else f.details[k] = d[k];
+        });
+        if (res.note) {
+          f.notes.push(res.note);
+          row.dataset.note = res.note;
+        }
+        ai(esc(res.ack || 'Got it.'));
+        if (box && (d.headline || f.event)) box.querySelector('[data-done]').click();
+        // Sizes they named: ticked, and that question answered.
+        var sizesBox = f.sizesBox;
+        if (sizesBox && res.sizes && res.sizes.length && !f.sizes.length) {
+          res.sizes.forEach(function (k) {
+            var chip = sizesBox.querySelector('.chip[data-k="' + k + '"]');
+            if (chip && !chip.classList.contains('on')) chip.click();
+          });
+          var done = sizesBox.querySelector('[data-done]');
+          if (done && !done.disabled) done.click();
+        }
+        carryOn(res.make);
+      },
+      function (err) {
+        t.remove();
+        view.busy = false;
+        // Kept as a note all the same.
+        f.notes.push(text);
+        row.dataset.note = text;
+        ai('Got it. I’ll include that. (' + esc(friendly(err)) + ')');
+        carryOn(false);
+      },
+    );
+  }
+  /** After they've typed while setting up: the next thing still needed, or make it. */
+  function carryOn(make) {
+    var f = view.form;
+    if (!f.event && !f.details.headline) {
+      if (!f.wordsBox) stepWords(f.sizes.length ? null : stepSizes);
+      if (make) ai('I just need the event’s name first: type it in <b>Main title</b> above, or tell me.');
+      return;
+    }
+    if (!f.sizes.length) {
+      if (!f.sizesBox) stepSizes();
+      if (make) ai('Tick the sizes you need above, then I’ll make it.');
+      return;
+    }
+    if (!f.styleAsked) stepStyle();
+    if (make && f.makeBtn && !f.makeBtn.disabled) makeIt(f.makeBtn);
+    else if (make) ai('Tap <b>Make my poster</b> when you’re ready.');
+  }
+
+  var PICTURE_USES = [
+    { k: 'style', label: 'Copy its style', sub: 'I’ll design a new poster that looks like this one. This picture won’t be on it.' },
+    { k: 'subject', label: 'Turn it into the artwork', sub: 'I’ll make your photo into artwork for the poster, still recognisable: your house, venue or band.' },
+    { k: 'asis', label: 'Put it on as it is', sub: 'A logo or photo, kept exactly as it is. I’ll ask where it goes and how big, and design around it.' },
+  ];
+  var PLACE_ASKS = [
+    {
+      key: 'role',
+      ask: 'What is it?',
+      opts: [
+        { k: 'logo', label: 'Our logo' },
+        { k: 'sponsor', label: 'A sponsor’s logo' },
+        { k: 'photo', label: 'A photo' },
+        { k: 'other', label: 'Something else' },
+      ],
+    },
+    {
+      key: 'where',
+      ask: 'Where should it go?',
+      opts: [
+        { k: 'top', label: 'At the top' },
+        { k: 'title', label: 'Next to the title' },
+        { k: 'bottom', label: 'At the bottom' },
+        { k: 'auto', label: 'You decide' },
+      ],
+    },
+    {
+      key: 'size',
+      ask: 'How big?',
+      opts: [
+        { k: 'small', label: 'Small' },
+        { k: 'medium', label: 'Medium' },
+        { k: 'large', label: 'Large' },
+      ],
+    },
+  ];
+  /**
+   * Talks a picture through, one question at a time (what it is, where it
+   * goes, how big), then done({ role, where, size }) so the design is made
+   * around it, not just dropped in a corner.
+   */
+  function askPlacement(done) {
+    var place = {};
+    (function next(i) {
+      if (i >= PLACE_ASKS.length) return done(place);
+      var q = PLACE_ASKS[i];
+      var b = ai(esc(q.ask) + chips(q.opts, 'places'));
+      $$('.places .chip', b).forEach(function (c) {
+        c.onclick = function () {
+          if (place[q.key]) return;
+          place[q.key] = c.dataset.k;
+          $$('.places .chip', b).forEach(function (x) {
+            x.disabled = true;
+          });
+          c.classList.add('on');
+          next(i + 1);
+        };
+      });
+    })(0);
+  }
+  /** Their answers in a sentence: "your logo, small, at the top". */
+  function placeWords(place) {
+    var role = { logo: 'your logo', sponsor: 'the sponsor’s logo', photo: 'your photo', other: 'your picture' }[place.role] || 'your picture';
+    var where = { top: 'at the top', title: 'next to the title', bottom: 'at the bottom', auto: 'where it looks best' }[place.where] || 'where it looks best';
+    return role + ', ' + (place.size || 'medium') + ', ' + where;
+  }
+
+  /** Asks how to use a picture (one clear question, three answers); then(k) with their answer. */
+  function askPictureUse(intro, then, extra) {
+    var b = ai(esc(intro) + chips(PICTURE_USES.concat(extra || []), 'dzc-choices uses'));
+    $$('.uses .chip', b).forEach(function (c) {
+      c.onclick = function () {
+        if (view.busy) return;
+        $$('.uses .chip', b).forEach(function (x) {
+          x.classList.toggle('on', x === c);
+        });
+        then(c.dataset.k, b);
+      };
+    });
+    return b;
+  }
+
+  /**
+   * Pictures added while setting up a design: each is asked about (copy its
+   * style, turn it into the artwork, or put it on as it is) and kept for
+   * when the poster is made. One photo can be the artwork at a time.
+   */
   function addSamples(files) {
     var f = view.form;
-    files = Array.prototype.slice.call(files || [], 0, 3 - f.refs.length);
-    if (!files.length) return ctx.toast('That’s 3 posters already.');
+    f.pics = f.pics || [];
+    files = Array.prototype.slice.call(files || [], 0, 5 - f.pics.length);
+    if (!files.length) return ctx.toast('That’s 5 pictures already.');
     var uid = ctx.uid();
     files.forEach(function (file, i) {
-      ctx.shrinkPicture(file, { edge: 1200 }, 0.85).then(function (blob) {
+      var png = file.type === 'image/png' || file.type === 'image/webp';
+      ctx.shrinkPicture(file, { edge: 2000 }, 0.88).then(function (blob) {
         blob = blob || file;
-        var path = uid + '/' + f.id + '/ref-' + Date.now() + '-' + i + '.jpg';
+        var ext = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+        var path = uid + '/' + f.id + '/pic-' + Date.now() + '-' + i + '.' + ext;
         var url = URL.createObjectURL(blob);
-        f.thumbs.push(url);
-        me('<img class="dzc-thumb" src="' + esc(url) + '" alt="A poster you like" />', {
+        var pic = { path: path, url: url, use: null, w: 0, h: 0, ready: false };
+        f.pics.push(pic);
+        var row = me('<img class="dzc-thumb" src="' + esc(url) + '" alt="Your picture" />', {
           label: 'Remove',
           run: function (el) {
             el.remove();
-            f.thumbs = f.thumbs.filter(function (t) {
-              return t !== url;
+            if (pic.box) pic.box.remove();
+            f.pics = f.pics.filter(function (x) {
+              return x !== pic;
             });
-            f.refs = f.refs.filter(function (r) {
-              return r !== path;
-            });
+            syncPictures();
           },
         });
         loadImage(url).then(function (img) {
           if (!img) return;
+          pic.w = img.naturalWidth;
+          pic.h = img.naturalHeight;
           paletteOf(img).forEach(function (c) {
             if (f.palette.length < 4 && f.palette.indexOf(c) < 0) f.palette.push(c);
           });
         });
         sb.storage
           .from('design-uploads')
-          .upload(path, blob, { contentType: 'image/jpeg' })
+          .upload(path, blob, { contentType: blob.type || (png ? 'image/png' : 'image/jpeg') })
           .then(function (r) {
-            if (r.error) return ai('I couldn’t add that picture: ' + esc(r.error.message));
-            f.refs.push(path);
-            if (f.refs.length === 1) ai('Lovely. I’ll design yours in that style. Tap <b>Make my poster</b> when you’re ready.');
+            if (r.error) {
+              row.remove();
+              f.pics = f.pics.filter(function (x) {
+                return x !== pic;
+              });
+              return ai('I couldn’t add that picture: ' + esc(r.error.message));
+            }
+            pic.ready = true;
+            pic.box = askPictureUse('How should I use this picture?', function (k) {
+              if (k === 'subject') {
+                f.pics.forEach(function (x) {
+                  if (x !== pic && x.use === 'subject') {
+                    x.use = 'style';
+                    if (x.box) $$('.uses .chip', x.box).forEach(function (c) { c.classList.toggle('on', c.dataset.k === 'style'); });
+                  }
+                });
+              }
+              pic.use = k;
+              syncPictures();
+              if (k === 'asis') {
+                if (pic.place) return ai('Got it: ' + esc(placeWords(pic.place)) + '. I’ll design the poster around it.');
+                ai('Great, I’ll put it on as it is and design around it. A few quick questions:');
+                return askPlacement(function (place) {
+                  pic.place = place;
+                  ai('Got it: ' + esc(placeWords(place)) + '. I’ll design the poster around it.');
+                });
+              }
+              ai(k === 'style' ? 'Got it: I’ll design yours in this poster’s style, with fresh artwork.' : 'Got it: I’ll turn this photo into the poster’s artwork, keeping it recognisable.');
+            });
           });
       });
     });
+  }
+  /** The pictures' answers, as what the poster is made from. */
+  function syncPictures() {
+    var f = view.form;
+    var pics = (f.pics || []).filter(function (x) {
+      return x.ready;
+    });
+    f.refs = pics.filter(function (x) { return x.use === 'style'; }).map(function (x) { return x.path; }).slice(0, 3);
+    f.thumbs = pics.filter(function (x) { return x.use === 'style' || x.use === 'subject'; }).map(function (x) { return x.url; });
+    var subject = pics.filter(function (x) { return x.use === 'subject'; })[0];
+    f.subject = subject ? subject.path : null;
+    f.asIs = pics.filter(function (x) { return x.use === 'asis'; });
   }
 
   function makeIt(btn) {
@@ -1169,9 +1442,9 @@ window.DayliDesigns = function (ctx) {
       lockAnswers();
       me('Make my poster');
       var main = f.main;
-      var st = steps('Here goes:', [f.refs.length ? 'Reading your sample' : 'Choosing a style', 'Painting the artwork', 'Setting the words', 'Checking every word']);
+      var st = steps('Here goes:', [f.subject ? 'Reading your photo' : f.refs.length ? 'Reading your sample' : 'Choosing a style', 'Painting the artwork', 'Setting the words', 'Checking every word']);
       st.set(0);
-      pill(f.refs.length ? 'Reading your sample…' : 'Choosing a style…');
+      pill(f.subject ? 'Reading your photo…' : f.refs.length ? 'Reading your sample…' : 'Choosing a style…');
       paintingStage(main, f.thumbs[0]);
       var timer = setTimeout(function () {
         st.set(1);
@@ -1190,10 +1463,15 @@ window.DayliDesigns = function (ctx) {
         notes: f.notes.join('. '),
         palette: f.palette,
         references: f.refs,
+        subject: f.subject || null,
+        pictures: (f.asIs || []).map(function (x) {
+          var pl = x.place || {};
+          return { path: x.path, role: pl.role || 'other', where: pl.where || 'auto', size: pl.size || 'medium', ratio: x.w && x.h ? x.w / x.h : 1 };
+        }),
         details: f.details,
         qr: f.qr,
         qr_url: f.qr_url || null,
-        title_style: f.titleStyle || 'painted',
+        title_style: 'editable',
         use_photo: false,
         use_ai_art: false,
         use_credits: paid,
@@ -1214,9 +1492,6 @@ window.DayliDesigns = function (ctx) {
             })
             .then(function (r) {
               view.project = r.project;
-              if (f.titleStyle !== 'editable' && !r.project.poster.painted_title) {
-                ai('The styled title didn’t come out spelled right, so I’ve set it as words you can edit instead.');
-              }
               return buildWords(r.project.poster);
             });
         })
@@ -1242,16 +1517,35 @@ window.DayliDesigns = function (ctx) {
     });
   }
 
+  /** Two ways to change it: tell Dayli AI, or edit it by hand (tap the poster). */
+  function waysToChange(b) {
+    $$('.ways .chip', b).forEach(function (c) {
+      c.onclick = function () {
+        if (c.dataset.k === 'edit') return editByHand();
+        var input = $('#dzc-in');
+        if (input && !input.disabled) input.focus();
+      };
+    });
+    return b;
+  }
+  var WAYS = [
+    { k: 'tell', label: 'Change something by telling me' },
+    { k: 'edit', label: 'Edit it yourself', sub: 'free' },
+  ];
+
   /** The poster is ready: what next. */
   function finished(first) {
     var size = posterSize(mainEntry());
     if (first) {
       var others = wanted().length - 1;
-      ai(
-        'Here’s your <b>' +
-          esc(size.label) +
-          '</b>. I checked every word: all clear and readable. What would you like to change? Just tell me, like “bigger title” or “make it night-time”.' +
-          (others > 0 ? ' When you’re happy, I’ll make your other ' + (others === 1 ? 'size' : others + ' sizes') + ' from it.' : ''),
+      waysToChange(
+        ai(
+          'Here’s your <b>' +
+            esc(size.label) +
+            '</b>. I checked every word: all clear and readable. Change anything by telling me, like “bigger title” or “make it night-time”, or tap the poster to edit it yourself.' +
+            (others > 0 ? ' When you’re happy, I’ll make your other ' + (others === 1 ? 'size' : others + ' sizes') + ' from it.' : '') +
+            chips(WAYS, 'ways'),
+        ),
       );
     }
     drawSizes();
@@ -1290,7 +1584,9 @@ window.DayliDesigns = function (ctx) {
         ctx.render(shell(view.project.title || 'Your design'));
         showBalance();
         var size = posterSize(view.project.poster);
-        ai('Here’s your <b>' + esc(size.label) + '</b>. Change anything by telling me, and download it when you’re happy.');
+        waysToChange(
+          ai('Here’s your <b>' + esc(size.label) + '</b>. Change anything by telling me, or tap the poster to edit it yourself. Download it when you’re happy.' + chips(WAYS, 'ways')),
+        );
         (r[1].data || []).forEach(function (m) {
           if (m.role === 'user') me(esc(m.body));
           else ai(esc(m.body));
@@ -1393,9 +1689,58 @@ window.DayliDesigns = function (ctx) {
     }
   }
 
+  /** Can the poster on the stage be edited now (tapping it opens the editor)? */
+  function editable() {
+    var e = view.mode === 'project' && current();
+    return Boolean(e && e.svg && !view.busy && !view.editing);
+  }
+  /** The poster's hint ("Click to edit") and magnifier follow whether it can be edited. */
+  function syncEdit() {
+    var paper = $('.dzc-paper');
+    var hint = $('#dzc-hint');
+    var zoom = $('#dzc-zoom');
+    var on = editable();
+    if (paper) {
+      paper.classList.toggle('dzc-editable', on);
+      paper.setAttribute('aria-label', on ? 'Edit this poster' : 'See it bigger');
+    }
+    if (hint) {
+      hint.hidden = !on;
+      var touch = window.matchMedia && window.matchMedia('(hover: none)').matches;
+      hint.querySelector('span').textContent = touch ? 'Tap to edit' : 'Click to edit';
+    }
+    if (zoom) zoom.hidden = !on;
+  }
+  /**
+   * Tapping the poster: the editor, with the words they tapped already picked
+   * (ready to type). Before there's a poster to edit, it's shown bigger.
+   */
+  function posterTap(e) {
+    if (!editable()) return openBig();
+    var entry = current();
+    var canvas = $('.dzc-paper canvas');
+    var r = canvas && canvas.getBoundingClientRect();
+    var pick =
+      r && r.width && e && e.clientX != null
+        ? { x: ((e.clientX - r.left) / r.width) * entry.frame.w, y: ((e.clientY - r.top) / r.height) * entry.frame.h }
+        : null;
+    editByHand(pick);
+  }
+
   function lock() {
+    syncEdit();
     var input = $('#dzc-in');
     if (input) input.disabled = Boolean(view.busy) || (view.mode === 'project' && !chatLeft());
+    var del = $('#dzc-del');
+    if (del) {
+      del.hidden = view.mode !== 'project' || !view.project;
+      del.disabled = Boolean(view.busy);
+      del.onclick = function () {
+        deleteDesign(view.project.id, view.project.title, paidOnes().length > 0).then(function (gone) {
+          if (gone) location.hash = '#/designs';
+        });
+      };
+    }
     $$('#dzc-tools button, #dzc-sizes button').forEach(function (b) {
       b.disabled = Boolean(view.busy);
     });
@@ -1608,7 +1953,7 @@ window.DayliDesigns = function (ctx) {
    * new words, fonts and colours copied onto the other sizes if they like.
    * Asking Dayli AI from the editor saves first, then sends the request.
    */
-  function editByHand() {
+  function editByHand(pick) {
     var entry = current();
     if (!entry || !entry.svg || view.busy) return;
     var key = selKey();
@@ -1638,6 +1983,7 @@ window.DayliDesigns = function (ctx) {
           picture: uploadData,
           upload: uploadPicture,
           paintedTitle: entry.painted_title || '',
+          pick: pick && typeof pick.x === 'number' ? pick : null,
           changesLeft: chatLeft(),
           sizes: others.map(function (x) {
             return posterSize(x.entry).label;
@@ -1785,7 +2131,7 @@ window.DayliDesigns = function (ctx) {
     var packBetter = c.packIsBetter;
     var label = sizes.length === 1 ? sizes[0].label : 'all ' + sizes.length + ' sizes';
     box.innerHTML =
-      '<button type="button" class="btn" id="dzc-hand">Edit by hand</button>' +
+      '<button type="button" class="btn" id="dzc-hand">Edit poster</button>' +
       '<button type="button" class="btn" id="dzc-big">See it bigger</button>' +
       (packBetter
         ? '<button type="button" class="btn primary" data-buy="pack">Download the event pack · ' + esc(cr(p.pack)) + '</button>'
@@ -1793,7 +2139,9 @@ window.DayliDesigns = function (ctx) {
           '<button type="button" class="linkish" data-buy="pack">Event pack · ' + esc(cr(p.pack)) + '</button>') +
       '<div class="notice error" id="dz-pay-error" hidden></div>';
     $('#dzc-big').onclick = openBig;
-    $('#dzc-hand').onclick = editByHand;
+    $('#dzc-hand').onclick = function () {
+      editByHand();
+    };
     $$('[data-buy]', box).forEach(function (b) {
       b.onclick = function () {
         pay(b.dataset.buy, b);
@@ -1877,33 +2225,43 @@ window.DayliDesigns = function (ctx) {
   function bindComposer() {
     var form = $('#dzc-say');
     if (!form) return;
-    $('#dzc-clip').hidden = view.mode !== 'new';
-    $('#dzc-in').placeholder = view.mode === 'new' ? 'Anything else? Colours, the feel, an extra line…' : 'Make the title bigger, add balloons…';
+    $('#dzc-clip').hidden = false;
+    $('#dzc-in').placeholder = view.mode === 'new' ? 'Tell me about your event…' : 'Make the title bigger, add balloons…';
     $('#dzc-file').onchange = function () {
       var files = this.files;
-      addSamples(files);
+      if (view.mode === 'new') addSamples(files);
+      else if (files && files[0]) chatPicture(files[0]);
       this.value = '';
     };
+    var input = $('#dzc-in');
+    // Grows a few lines as they type, then scrolls (like a chat app).
+    var grow = function () {
+      if (!input.value) {
+        input.style.height = '';
+        input.style.overflowY = 'hidden';
+        return;
+      }
+      input.style.height = 'auto';
+      input.style.height = Math.min(input.scrollHeight + 2, 132) + 'px';
+      input.style.overflowY = input.scrollHeight > 130 ? 'auto' : 'hidden';
+    };
+    input.oninput = grow;
+    input.onkeydown = function (e) {
+      // Enter sends on a computer; on a phone it's a new line (send with the arrow).
+      var touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !touch) {
+        e.preventDefault();
+        if (form.requestSubmit) form.requestSubmit();
+        else form.onsubmit(new Event('submit'));
+      }
+    };
     form.onsubmit = function (e) {
-      e.preventDefault();
-      var input = $('#dzc-in');
+      if (e && e.preventDefault) e.preventDefault();
       var text = input.value.trim();
       if (!text || view.busy) return;
       input.value = '';
-      if (view.mode === 'new') {
-        view.form.notes.push(text);
-        me(esc(text), {
-          label: 'Remove',
-          run: function (el) {
-            el.remove();
-            view.form.notes = view.form.notes.filter(function (t) {
-              return t !== text;
-            });
-          },
-        });
-        ai('Got it. I’ll include that.');
-        return;
-      }
+      grow();
+      if (view.mode === 'new') return intake(text);
       if (!chatLeft()) {
         drawLeft();
         return ai('That’s all the changes for this design. You can get more below the message box.');
@@ -1913,16 +2271,154 @@ window.DayliDesigns = function (ctx) {
     lock();
   }
 
+  /**
+   * A picture added in the chat once the poster is made: put it on the poster
+   * (a logo, a sponsor, a photo), or use it as the idea for the artwork.
+   */
+  function chatPicture(file) {
+    if (view.busy || !view.project) return;
+    var entry = current();
+    if (!entry || !entry.svg) return;
+    var row = me('<span class="muted small">Adding your picture…</span>');
+    uploadPicture(file).then(
+      function (pic) {
+        row.innerHTML = '<img class="dzc-thumb" src="' + esc(pic.url) + '" alt="Your picture" />';
+        askPictureUse(
+          'How should I use this picture?',
+          function (k, b) {
+            $$('.uses .chip', b).forEach(function (x) {
+              x.disabled = true;
+            });
+            if (k === 'asis') {
+              ai('Great, I’ll put it on as it is and fit the design around it. A few quick questions:');
+              return askPlacement(function (place) {
+                placeIt(pic, place);
+              });
+            }
+            if (k === 'no') return ai('No problem.');
+            view.pendingRef = pic.path;
+            view.pendingUse = k;
+            if (k === 'style') {
+              $('#dzc-in').placeholder = 'What should I take from it? “Use these colours”, “this lettering”…';
+              $('#dzc-in').focus();
+              return ai('What should I take from it? For example “use these colours” or “this kind of lettering”. Send that and I’ll repaint the artwork in its style (one of your changes).');
+            }
+            $('#dzc-in').placeholder = 'Anything about how it should look? Or tap Go ahead.';
+            var go = ai('I’ll repaint the artwork around your photo, keeping it recognisable (one of your changes). Anything about how it should look? Type it, or tap Go ahead.' + chips([{ k: 'go', label: 'Go ahead' }], 'gos'));
+            $$('.gos .chip', go).forEach(function (c) {
+              c.onclick = function () {
+                c.disabled = true;
+                if (!chatLeft()) return ai('That’s all the changes for this design. You can get more below the message box.');
+                say('Turn my photo into the artwork');
+              };
+            });
+          },
+          [{ k: 'no', label: 'Never mind' }],
+        );
+      },
+      function (err) {
+        row.remove();
+        ai('I couldn’t add that picture: ' + esc(friendly(err)));
+      },
+    );
+  }
+  /**
+   * Their picture worked into the poster as they described it: Dayli AI sets
+   * the words again around it (free), then checks it over.
+   */
+  function placeIt(pic, place) {
+    var entry = current();
+    if (!entry || !entry.art) return putOnPoster(pic);
+    var key = selKey();
+    var before = entry;
+    me(esc(placeWords(place).replace(/^./, function (c) { return c.toUpperCase(); })));
+    var t = typing('Fitting it into the design…');
+    view.busy = true;
+    lock();
+    pill('Fitting it in…');
+    invoke(
+      Object.assign(
+        { action: 'poster_place', project_id: view.project.id, picture: { path: pic.path, role: place.role, where: place.where, size: place.size, ratio: pic.w && pic.h ? pic.w / pic.h : 1 } },
+        key ? { size_key: key } : {},
+      ),
+    ).then(
+      function (res) {
+        t.remove();
+        var saved = key ? (res.project.previews || {})[key] : res.project.poster;
+        store(key, saved);
+        view.busy = false;
+        pill('');
+        lock();
+        ai('Done: ' + esc(placeWords(place)) + '. Tap the poster if you’d like to move it or change its size.');
+        drawStage(saved).then(function () {
+          return ringChanges(before, saved);
+        });
+        runCheck(false);
+      },
+      function (err) {
+        t.remove();
+        view.busy = false;
+        pill('');
+        lock();
+        ai('I couldn’t fit it in: ' + esc(friendly(err)));
+      },
+    );
+  }
+
+  /** Their picture on the poster, bottom left, saved as a hand edit (free). */
+  function putOnPoster(pic, quiet) {
+    var entry = current();
+    var key = selKey();
+    var f = entry.frame;
+    var doc = new DOMParser().parseFromString(P.clean(entry.svg), 'image/svg+xml');
+    var root = doc.documentElement;
+    var w = Math.round(f.w * 0.28);
+    var h = pic.w && pic.h ? Math.round((w * pic.h) / pic.w) : w;
+    var im = doc.createElementNS('http://www.w3.org/2000/svg', 'image');
+    im.setAttribute('data-upload', pic.path);
+    im.setAttribute('x', String(f.margin));
+    im.setAttribute('y', String(Math.max(f.margin, f.h - f.margin - (f.bottomClear || 0) - h)));
+    im.setAttribute('width', String(w));
+    im.setAttribute('height', String(h));
+    im.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    root.appendChild(im);
+    view.busy = true;
+    lock();
+    pill('Adding it…');
+    return invoke(Object.assign({ action: 'poster_edit', project_id: view.project.id, svg: new XMLSerializer().serializeToString(root) }, key ? { size_key: key } : {})).then(
+      function (res) {
+        var saved = key ? (res.project.previews || {})[key] : res.project.poster;
+        store(key, saved);
+        view.busy = false;
+        pill('');
+        lock();
+        drawStage(saved);
+        ai(quiet ? 'I’ve put your picture on at the bottom left: tap the poster to move it or change its size.' : 'Added it at the bottom left. Tap the poster to move it or change its size.');
+      },
+      function (err) {
+        view.busy = false;
+        pill('');
+        lock();
+        ai('I couldn’t add it: ' + esc(friendly(err)));
+      },
+    );
+  }
+
   function say(text) {
     var id = view.project.id;
     var key = selKey();
     var before = current();
+    var ref = view.pendingRef || null;
+    var use = view.pendingUse || 'style';
+    view.pendingRef = null;
+    view.pendingUse = null;
+    $('#dzc-in').placeholder = 'Make the title bigger, add balloons…';
     me(esc(text));
-    var t = typing('Working on it… (if the artwork needs repainting, this takes about a minute)');
+    var t = typing(ref ? (use === 'subject' ? 'Turning your photo into the artwork… (about a minute)' : 'Repainting the artwork in its style… (about a minute)') : 'Working on it… (if the artwork needs repainting, this takes about a minute)');
     view.busy = true;
     lock();
     pill('Changing your poster…');
-    invoke({ action: 'poster_chat', project_id: id, message: text, size_key: key }).then(
+    invoke(Object.assign({ action: 'poster_chat', project_id: id, message: text, size_key: key }, ref ? { reference: ref, use: use } : {})).then(
       function (res) {
         if (!view.project || view.project.id !== id) return;
         t.remove();

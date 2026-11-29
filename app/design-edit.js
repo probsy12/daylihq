@@ -20,17 +20,37 @@
 window.DayliPosterEditor = (function () {
   'use strict';
   var NS = 'http://www.w3.org/2000/svg';
+  // [family, what it's like, group]
   var FONTS = [
-    ['Bebas', 'Tall'],
-    ['Archivo', 'Heavy'],
-    ['SansB', 'Rounded'],
-    ['Script', 'Script'],
-    ['Slab', 'Slab'],
-    ['Ultra', 'Fat slab'],
-    ['Abril', 'Display'],
-    ['Playfair', 'Serif'],
-    ['DMSerif', 'Soft serif'],
-    ['Western', 'Western'],
+    ['Bebas', 'Tall', 'Bold and tall'],
+    ['Anton', 'Tall heavy', 'Bold and tall'],
+    ['Oswald', 'Condensed', 'Bold and tall'],
+    ['Archivo', 'Heavy', 'Bold and tall'],
+    ['Montserrat', 'Black', 'Bold and tall'],
+    ['Poppins', 'Modern', 'Bold and tall'],
+    ['SansB', 'Rounded', 'Bold and tall'],
+    ['Script', 'Brush', 'Script and handwritten'],
+    ['Lobster', 'Retro script', 'Script and handwritten'],
+    ['Dancing', 'Flowing', 'Script and handwritten'],
+    ['Vibes', 'Elegant', 'Script and handwritten'],
+    ['Shrikhand', 'Fat retro', 'Script and handwritten'],
+    ['Marker', 'Felt pen', 'Script and handwritten'],
+    ['Caveat', 'Handwriting', 'Script and handwritten'],
+    ['Slab', 'Slab', 'Serif and classic'],
+    ['Ultra', 'Fat slab', 'Serif and classic'],
+    ['Abril', 'Display', 'Serif and classic'],
+    ['Playfair', 'Serif', 'Serif and classic'],
+    ['DMSerif', 'Soft serif', 'Serif and classic'],
+    ['Cinzel', 'Classical', 'Serif and classic'],
+    ['Bangers', 'Comic', 'Fun and display'],
+    ['Monoton', 'Neon lines', 'Fun and display'],
+    ['Righteous', 'Retro', 'Fun and display'],
+    ['Bungee', 'Signage', 'Fun and display'],
+    ['Fredoka', 'Playful', 'Fun and display'],
+    ['Stencil', 'Stencil', 'Fun and display'],
+    ['Festive', 'Christmas', 'Seasonal'],
+    ['Creepster', 'Halloween', 'Seasonal'],
+    ['Western', 'Western', 'Seasonal'],
   ];
   var PAIRS = [
     { name: 'Party night', a: ['Bebas', 'HOUSE PARTY', '#ffffff'], b: ['Script', 'all night long', '#ff4fa8'] },
@@ -39,7 +59,33 @@ window.DayliPosterEditor = (function () {
     { name: 'Elegant', a: ['Playfair', 'Charity Ball', '#ffffff'], b: ['DMSerif', 'black tie · dinner · dancing', '#e8d29a'] },
     { name: 'Quiz', a: ['Slab', 'QUIZ NIGHT', '#ffffff'], b: ['SansB', 'teams of up to six', '#ffd21a'] },
   ];
-  var BASICS = ['#ffffff', '#000000', '#1c1a17', '#ffd21a', '#ff8a1f', '#ff3fa4', '#e0245e', '#7c3aed', '#3a61c9', '#22a3c9', '#2f6b4f', '#7fbf9a'];
+  // Rows of colours: neutrals, then each hue from light to deep, then metallic-looking tones.
+  var BASICS = [
+    '#ffffff', '#f4efe4', '#d9d6cf', '#9a978f', '#55524c', '#1c1a17', '#000000',
+    '#ffd6d6', '#ff8a8a', '#ff4d4d', '#e02424', '#b4161b', '#7a0d12', '#4a070a',
+    '#ffe2c4', '#ffb46b', '#ff8a1f', '#f26b0f', '#c7520a', '#8a3a06', '#5a2604',
+    '#fff6c2', '#ffe766', '#ffd21a', '#f5b800', '#c99400', '#8a6600', '#5a4300',
+    '#dcf5d2', '#9be08a', '#4cc24a', '#2f9e44', '#2f6b4f', '#1e5a36', '#0f3a22',
+    '#d3f4f2', '#7fe0d8', '#22c3b7', '#15998f', '#22a3c9', '#0f6f8a', '#0a4a5c',
+    '#dbe6ff', '#9db8ff', '#5b85f5', '#3a61c9', '#2340a0', '#172a6e', '#0d1a45',
+    '#ece0ff', '#c8a8ff', '#9b6bff', '#7c3aed', '#5b21b6', '#3f1580', '#260b4f',
+    '#ffe0f0', '#ff9fd0', '#ff3fa4', '#e0245e', '#b3125f', '#7f0d44', '#4f082b',
+    '#e8d29a', '#d4af37', '#b8860b', '#c0c0c0', '#a8a9ad', '#cd7f32', '#8c5a2b',
+  ];
+  var recent = [];
+  try {
+    recent = JSON.parse(localStorage.getItem('dayli-pe-recent') || '[]').slice(0, 8);
+  } catch (e) {
+    recent = [];
+  }
+  function useColour(c) {
+    recent = [c].concat(recent.filter(function (x) { return x !== c; })).slice(0, 8);
+    try {
+      localStorage.setItem('dayli-pe-recent', JSON.stringify(recent));
+    } catch (e) {
+      /* a private window: they're kept for this visit only */
+    }
+  }
   var EFFECTS = [
     ['none', 'None'],
     ['shadow', 'Shadow'],
@@ -1062,6 +1108,7 @@ window.DayliPosterEditor = (function () {
         sel.setAttribute('data-grad', c);
         effect(sel, 'gradient', true);
       }
+      useColour(c);
     }
     function setFont(f) {
       var t = textOf(sel);
@@ -1244,10 +1291,12 @@ window.DayliPosterEditor = (function () {
             '</div>'
           : '') +
         (palette.length ? '<div class="pe-lbl">From your artwork</div><div class="pe-sws">' + palette.map(function (c) { return swatch(c, c === current); }).join('') + '</div>' : '') +
+        (recent.length ? '<div class="pe-lbl">Recent</div><div class="pe-sws">' + recent.map(function (c) { return swatch(c, c === current); }).join('') + '</div>' : '') +
         '<div class="pe-lbl">In this design</div><div class="pe-sws">' + designColours().map(function (c) { return swatch(c, c === current); }).join('') + '</div>' +
-        '<div class="pe-lbl">More</div><div class="pe-sws">' +
+        '<div class="pe-lbl">All colours</div><div class="pe-sws pe-grid7">' +
         BASICS.map(function (c) { return swatch(c, c === current); }).join('') +
-        '<label class="pe-sw pe-any" title="Any colour"><input type="color" data-any value="' + esc(current) + '" /></label></div>'
+        '</div><div class="pe-hexrow"><label class="pe-sw pe-any" title="Any colour"><input type="color" data-any value="' + esc(current) + '" /></label>' +
+        '<input type="text" class="pe-hex" data-hex maxlength="7" value="' + esc(current) + '" aria-label="Colour code" spellcheck="false" /></div>'
       );
     }
     function effectsBlock() {
@@ -1308,17 +1357,26 @@ window.DayliPosterEditor = (function () {
       var used = [];
       each(layer.querySelectorAll('text'), function (x) {
         var f = fontOf(x);
-        if (used.indexOf(f) < 0) used.push(f);
+        if (used.indexOf(f) < 0 && FONTS.some(function (y) { return y[0] === f; })) used.push(f);
       });
       var row = function (f) {
         var info = FONTS.filter(function (x) { return x[0] === f; })[0];
-        return '<button type="button" class="pe-font' + (f === cur ? ' on' : '') + '" data-font="' + esc(f) + '"><span style="font-family:' + esc(f) + '">' + esc(words) + '</span><small>' + esc(info ? info[1] : f) + '</small></button>';
+        return (
+          '<button type="button" class="pe-font' + (f === cur ? ' on' : '') + '" data-font="' + esc(f) + '" data-find="' + esc((f + ' ' + (info ? info[1] + ' ' + info[2] : '')).toLowerCase()) + '"><span style="font-family:' + esc(f) + '">' + esc(words) + '</span><small>' + esc(info ? info[1] : f) + '</small></button>'
+        );
       };
+      var groups = [];
+      FONTS.forEach(function (x) {
+        if (groups.indexOf(x[2]) < 0) groups.push(x[2]);
+      });
       return (
-        '<h4>Font</h4>' +
-        (used.length ? '<div class="pe-lbl">In this design</div>' + used.filter(function (f) { return FONTS.some(function (x) { return x[0] === f; }); }).map(row).join('') : '') +
-        '<div class="pe-lbl">All fonts</div>' +
-        FONTS.map(function (x) { return row(x[0]); }).join('')
+        '<h4>Font</h4><input type="search" class="pe-find" data-find-font placeholder="Search ' + FONTS.length + ' fonts" aria-label="Search fonts" />' +
+        (used.length ? '<div class="pe-fgroup"><div class="pe-lbl">In this design</div>' + used.map(row).join('') + '</div>' : '') +
+        groups
+          .map(function (g) {
+            return '<div class="pe-fgroup"><div class="pe-lbl">' + esc(g) + '</div>' + FONTS.filter(function (x) { return x[2] === g; }).map(function (x) { return row(x[0]); }).join('') + '</div>';
+          })
+          .join('')
       );
     }
     function spacingBlock() {
@@ -1491,6 +1549,28 @@ window.DayliPosterEditor = (function () {
       each(el.querySelectorAll('[data-font]'), function (b) {
         b.onclick = function () {
           setFont(b.getAttribute('data-font'));
+        };
+      });
+      each(el.querySelectorAll('[data-find-font]'), function (inp) {
+        inp.oninput = function () {
+          var q = inp.value.trim().toLowerCase();
+          each(el.querySelectorAll('.pe-font'), function (b) {
+            b.hidden = q && b.getAttribute('data-find').indexOf(q) < 0;
+          });
+          each(el.querySelectorAll('.pe-fgroup'), function (g) {
+            g.hidden = !g.querySelector('.pe-font:not([hidden])');
+          });
+        };
+      });
+      each(el.querySelectorAll('[data-hex]'), function (inp) {
+        inp.onkeydown = function (e) {
+          e.stopPropagation();
+          if (e.key !== 'Enter') return;
+          var v = inp.value.trim();
+          if (!/^#?[0-9a-f]{6}$/i.test(v) && !/^#?[0-9a-f]{3}$/i.test(v)) return inp.classList.add('pe-bad');
+          remember();
+          setColour(v.charAt(0) === '#' ? v : '#' + v);
+          draw();
         };
       });
       each(el.querySelectorAll('[data-target]'), function (b) {
@@ -1805,11 +1885,31 @@ window.DayliPosterEditor = (function () {
       draw();
     });
 
+    /** The piece at a point on the page (the one in front), if any. */
+    function pieceAtPoint(x, y) {
+      var pad = 8;
+      var hit = null;
+      pieces().forEach(function (g) {
+        if (g.hasAttribute('data-fixed')) return;
+        var b = pageBox(g);
+        if (b && x >= b.x - pad && x <= b.x2 + pad && y >= b.y - pad && y <= b.y2 + pad) hit = g;
+      });
+      return hit;
+    }
+
     return load(o.svg).then(function () {
       pieces().forEach(place);
       fit();
       tab = isPhone() ? null : 'text';
       draw();
+      // Opened by tapping the poster: what they tapped is picked (words ready to type).
+      var picked = o.pick ? pieceAtPoint(o.pick.x, o.pick.y) : null;
+      if (picked) {
+        select(picked);
+        if (textOf(picked) && !picked.hasAttribute('data-locked')) startEditing(picked);
+      } else if (o.pick && o.paintedTitle) {
+        status.textContent = 'Tap any words to change them. Your title is painted into the artwork: to change it, ask Dayli AI.';
+      }
       artColours(o.art).then(function (c) {
         palette = c;
         if (sel) draw();

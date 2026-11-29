@@ -13,7 +13,7 @@ window.DayliDesignKit = (function () {
  * and Dayli HQ (drawing the kit, cleaning what the AI wrote): pure, no Deno.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ROUTE_PROMPT = exports.RETITLE_ART = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
+exports.ROUTE_PROMPT = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
 exports.posterFrame = posterFrame;
 exports.posterSystem = posterSystem;
 exports.posterWords = posterWords;
@@ -31,7 +31,9 @@ exports.paintableTitle = paintableTitle;
 exports.artRules = artRules;
 exports.artAsk = artAsk;
 exports.titleReadsOk = titleReadsOk;
+exports.placingRule = placingRule;
 exports.letteringSystem = letteringSystem;
+exports.intakeFrom = intakeFrom;
 exports.routeFrom = routeFrom;
 // --- the kit -----------------------------------------------------------------
 const GRADIENTS_AND_FILTERS = `<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fc3ea"/><stop offset=".55" stop-color="#bfe6f5"/><stop offset="1" stop-color="#e9f6fb"/></linearGradient>
@@ -237,6 +239,25 @@ exports.POSTER_FONTS = {
     Playfair: 'playfair-black.ttf',
     DMSerif: 'dmserif.ttf',
     Script: 'pacifico.ttf',
+    Anton: 'anton.woff2',
+    Oswald: 'oswald-bold.woff2',
+    Montserrat: 'montserrat-black.woff2',
+    Poppins: 'poppins-extrabold.woff2',
+    Lobster: 'lobster.woff2',
+    Dancing: 'dancing-script-bold.woff2',
+    Vibes: 'great-vibes.woff2',
+    Marker: 'permanent-marker.woff2',
+    Caveat: 'caveat-bold.woff2',
+    Bangers: 'bangers.woff2',
+    Monoton: 'monoton.woff2',
+    Righteous: 'righteous.woff2',
+    Bungee: 'bungee.woff2',
+    Fredoka: 'fredoka-bold.woff2',
+    Cinzel: 'cinzel-bold.woff2',
+    Shrikhand: 'shrikhand.woff2',
+    Stencil: 'black-ops-one.woff2',
+    Creepster: 'creepster.woff2',
+    Festive: 'mountains-of-christmas-bold.woff2',
 };
 /** The frame for a size in millimetres, with bleed and any stand or hem. */
 function posterFrame(size, withQr = true) {
@@ -458,9 +479,11 @@ function artAsk(opts) {
     var _a;
     const title = opts.title ? paintableTitle(opts.title) : '';
     return [
-        opts.hasSample
-            ? `This is a sample event poster. Write a prompt for an image AI that will paint a NEW poster in exactly this style, for this event: ${opts.event}. The image AI won't see the sample, so describe its style fully: the textures, colours, lighting, technique (illustration, 3D, photo, collage...), the kind of hero picture and props, and the kind of lettering.`
-            : `Write a prompt for an image AI that will paint a striking, professional poster for this event: ${opts.event}.`,
+        opts.hasSubject
+            ? `The FIRST attached image is the organiser's own photo. Write a prompt for an image AI that will be given this photo and must turn it into the ARTWORK for a striking poster for this event: ${opts.event}. What's in the photo (the building, the people, the place or the thing) must stay clearly recognisable: describe it precisely (its shape, colours, features and details) and say to redraw it as the poster's big hero picture${opts.hasSample ? ", in the style of the SECOND attached image, a sample poster: describe that style fully (textures, colours, lighting, technique). Don't copy the sample's own picture, words or layout" : ' in an artistic style that suits the event (for example illustrated, painted, neon or papercut)'}.`
+            : opts.hasSample
+                ? `This is a sample event poster. Write a prompt for an image AI that will paint a NEW poster in exactly this style, for this event: ${opts.event}. The image AI won't see the sample, so describe its style fully: the textures, colours, lighting, technique (illustration, 3D, photo, collage...), the kind of hero picture and props, and the kind of lettering.`
+                : `Write a prompt for an image AI that will paint a striking, professional poster for this event: ${opts.event}.`,
         opts.look ? `The organiser's chosen look: ${opts.look}.` : '',
         ((_a = opts.colours) === null || _a === void 0 ? void 0 : _a.length) ? `Colours they like: ${opts.colours.join(', ')}.` : '',
         opts.notes ? `The organiser says: ${opts.notes}` : '',
@@ -496,11 +519,38 @@ const REPAINT_ART = (instruction, title) => `Repaint this poster artwork with th
 exports.REPAINT_ART = REPAINT_ART;
 const RESHAPE_ART = (frame, title) => `Recompose this same poster artwork as ${shapeWord(frame)}: the same style, colours, hero picture and decorations${title ? `, and the same title lettering "${paintableTitle(title)}" (spelled exactly the same)` : ''}, rearranged to suit the new shape, with a calm, darker band at the bottom for the details and a calm bottom-right corner.`;
 exports.RESHAPE_ART = RESHAPE_ART;
+/** A change to the artwork that follows a picture the organiser added in the chat (the second image). */
+const REPAINT_FROM_PICTURE = (instruction, title) => `Repaint this poster artwork (the first image) with this change: ${instruction}. Use the second image as the idea to follow, as the change asks (its style, its colours, or the thing in it), but don't copy its words, logos or layout. Keep everything else the same: the style, the composition${title ? `, the title lettering "${paintableTitle(title)}" exactly as it is` : ''} and the calm areas for words.`;
+exports.REPAINT_FROM_PICTURE = REPAINT_FROM_PICTURE;
+/** Their own photo (the second image) made into the artwork, keeping the poster's style. */
+const REPAINT_WITH_PHOTO = (instruction, title) => `Redraw this poster artwork (the first image) so its big hero picture is the subject of the second image, the organiser's own photo: keep that subject clearly recognisable (its shape, colours and details), redrawn in the first image's style.${instruction ? ` They said: ${instruction}.` : ''} Keep the colours, lighting${title ? `, the title lettering "${paintableTitle(title)}" exactly as it is` : ''} and the calm areas for words. Don't copy any words from the photo.`;
+exports.REPAINT_WITH_PHOTO = REPAINT_WITH_PHOTO;
 /** A new title painted in the same lettering style. */
 const RETITLE_ART = (title) => `Change the title lettering on this poster artwork so it reads exactly "${paintableTitle(title)}", in the same lettering style, size and place. Keep everything else exactly the same.`;
 exports.RETITLE_ART = RETITLE_ART;
+const ROLE_WORDS = { logo: 'their logo', sponsor: "a sponsor's logo", photo: 'a photo', other: 'a picture' };
+const WHERE_WORDS = {
+    top: 'at the top',
+    title: 'next to the title, as part of the title block',
+    bottom: 'at the bottom, with the details',
+    auto: 'wherever it looks best and reads clearly',
+};
+const SIZE_SHARE = { small: 0.14, medium: 0.24, large: 0.38 };
+/** The lettering rule for their pictures: where each goes, how big, its exact shape. */
+function placingRule(frame, pictures) {
+    if (!pictures.length)
+        return '';
+    return `- Work these pictures of theirs into the design, each exactly once, as <image data-upload="PATH" x=".." y=".." width=".." height=".." preserveAspectRatio="xMidYMid meet"/> with exactly that data-upload and no href, keeping each one's shape (height = width ÷ its ratio). Arrange the words around them like a professional designer: never cover words, keep inside the margins and out of the QR square.
+${pictures
+        .map((p) => {
+        const w = Math.round(frame.w * SIZE_SHARE[p.size]);
+        return `  - data-upload="${p.path}": ${ROLE_WORDS[p.role]}, ${WHERE_WORDS[p.where]}, about ${w} units wide (ratio ${p.ratio.toFixed(2)}, so about ${Math.round(w / p.ratio)} tall).`;
+    })
+        .join('\n')}
+`;
+}
 /** Haiku sets the words on the artwork (an SVG of lettering only). */
-function letteringSystem(frame, hasSample, paintedTitle) {
+function letteringSystem(frame, hasSample, paintedTitle, pictures = []) {
     const qr = frame.qr;
     return `You are a typographer setting the words on a finished poster. The FIRST attached image is the artwork${paintedTitle ? `, with the title "${paintableTitle(paintedTitle)}" already painted into it (never set the title again)` : ' (no words yet)'}: Dayli stretches it to fill the whole page, viewBox 0 0 ${frame.w} ${frame.h}.${hasSample ? ' The SECOND attached image is the sample poster whose lettering style to follow.' : ''}
 
@@ -509,10 +559,51 @@ Write ONE SVG document and nothing else (no markdown, no explanation): <svg xmln
 Rules:
 - Use EXACTLY the words given, spelled exactly, each once, and nothing else: no other words, numbers, prices, slogans or dates.
 - Hierarchy, like a professional flyer: ${paintedTitle ? 'the painted title is the star; set the other words as its supporting cast, grouped together (usually in the calm band at the bottom), clearly smaller than the title and never covering it' : 'ONE star line, the first word given (the title): huge and bold, at least twice the height of any other line, stacked over two or three lines if that suits the style, and it may overlap the hero picture on purpose (with an outline or shadow so it reads); everything else clearly smaller and grouped: the date and place together, the price as a bold accent or in a badge'}. Short words can go inside empty stamp rings, badges or banners if the artwork has them (measure where they are). Never leave an empty badge or stamp ring that would look unfinished if a short line fits in it.
-- Fonts (already loaded; family names exactly): "Bebas" (tall condensed capitals), "Archivo" (heavy wide sans), "SansB" (bold rounded sans), "Script" (brush script), "Slab" (heavy slab serif), "Ultra" (fat vintage slab), "Abril", "Playfair", "DMSerif" (display serifs), "Western" (ornate western). ${hasSample ? "Match the sample's lettering: tall narrow capitals → Bebas; wide heavy sans → Archivo; handwritten or script accents → Script; slab or vintage → Slab or Ultra; elegant serif → Abril, Playfair or DMSerif." : 'Pick what suits the event: parties, gigs and nights out → Bebas or Archivo with a Script accent; fairs, markets and pubs → Slab or Ultra; formal events → Playfair, Abril or DMSerif.'} Use "Western" ONLY for western, country, rodeo or saloon events. Two fonts is best; never more than three. A short Script accent line (a few words) is a good way to add energy when it suits.
+- Fonts (already loaded; family names exactly): tall and condensed "Bebas", "Anton", "Oswald"; heavy sans "Archivo", "Montserrat", "Poppins", "SansB" (rounded); scripts and handwriting "Script" (brush), "Lobster" (retro), "Dancing" (flowing), "Vibes" (elegant, weddings and galas), "Shrikhand" (fat retro), "Marker" (felt pen), "Caveat" (handwriting); serifs "Slab", "Ultra" (fat vintage slab), "Abril", "Playfair", "DMSerif", "Cinzel" (classical capitals); display "Bangers" (comic), "Monoton" (neon outline, big words only), "Righteous" (retro), "Bungee" (signage), "Fredoka" (rounded, children's events), "Stencil" (military, sport); seasonal "Festive" (Christmas only), "Creepster" (Halloween only), "Western" (western only). ${hasSample ? "Match the sample's lettering: tall narrow capitals → Bebas, Anton or Oswald; wide heavy sans → Archivo, Montserrat or Poppins; handwritten or script accents → Script, Lobster, Dancing, Vibes or Marker; slab or vintage → Slab or Ultra; elegant serif → Abril, Playfair, DMSerif or Cinzel; neon → Monoton or Righteous." : 'Pick what suits the event: parties, gigs and nights out → Bebas, Anton or Archivo with a Script, Lobster or Shrikhand accent; fairs, markets and pubs → Slab or Ultra; children\'s events → Fredoka or Bangers; formal events → Playfair, Abril, Cinzel or Vibes.'} Use "Western" ONLY for western, country, rodeo or saloon events, "Festive" only for Christmas and "Creepster" only for Halloween. Two fonts is best; never more than three. A short Script accent line (a few words) is a good way to add energy when it suits.
 - Strong contrast with what is behind every word (an outline with paint-order="stroke" or a shadow when the artwork is busy). Keep every word at least ${frame.margin} units from the edges${frame.bottomClear ? `, and out of the bottom ${frame.bottomClear + frame.margin} units (hidden by the banner's stand)` : ''}. Long lines get textLength with lengthAdjust="spacingAndGlyphs". Words never overlap each other.
 ${qr ? `- Dayli puts a white QR code at x=${qr.x} y=${qr.y}, ${qr.size} square: keep words out of it, and put "SCAN TO BOOK" centred just below it.\n` : ''}- The organiser may have placed things by hand (<g data-dz ...> with a transform) and added their own pictures (<image data-upload="...">): keep their pictures exactly as they are, and keep things where they put them unless asked to move them.
-- No <script>, <foreignObject>, links or external files, and no new <image> elements.`;
+${placingRule(frame, pictures)}- No <script>, <foreignObject>, links or external files, and no other new <image> elements.`;
+}
+/**
+ * Setting up a new design in the chat: what the organiser typed, read for the
+ * poster's details, the sizes they want, anything else to include, and
+ * whether they're asking to make it now.
+ */
+const INTAKE_PROMPT = (message, state) => `You help an organiser set up a new event poster in a chat. What we have so far: ${JSON.stringify({ event: state.event || null, details: state.details, sizes: state.sizes, sample_poster_added: state.hasSample })}.
+The organiser just wrote: "${message.replace(/"/g, "'")}"
+
+Read it for anything that belongs on the poster, using only what they actually said (never make anything up):
+- headline: the event's name or title, as it should appear (for example "House Warming Party"); if they only describe it, write a short natural title from their words
+- when, where, price: only if they gave them (keep their wording, tidied)
+- extra: one short extra line for the poster if they asked for one
+- sizes: any sizes they asked for, from these keys only: ${state.sizeKeys.join(', ')}
+- note: everything else they want (the look, the picture, colours, what to show), as one short instruction for the designer, or ""
+- make: true only if they're asking to make, start or go ahead with the poster now
+- ack: one short, friendly sentence saying what you've taken from it (no questions, no promises about timing)
+Reply with JSON only: {"headline": "", "when": "", "where": "", "price": "", "extra": "", "sizes": [], "note": "", "make": false, "ack": ""}`;
+exports.INTAKE_PROMPT = INTAKE_PROMPT;
+/** Haiku's reply to INTAKE_PROMPT, made safe (unknown sizes and empty fields dropped). */
+function intakeFrom(reply, sizeKeys) {
+    const empty = { details: {}, sizes: [], note: '', make: false, ack: '' };
+    const start = reply.indexOf('{');
+    const end = reply.lastIndexOf('}');
+    if (start < 0 || end < start)
+        return empty;
+    try {
+        const v = JSON.parse(reply.slice(start, end + 1));
+        const text = (x, max) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+        const details = {};
+        for (const [k, max] of [['headline', 60], ['when', 120], ['where', 120], ['price', 60], ['extra', 120]]) {
+            const t = text(v[k], max);
+            if (t)
+                details[k] = t;
+        }
+        const sizes = Array.isArray(v.sizes) ? [...new Set(v.sizes.filter((k) => typeof k === 'string' && sizeKeys.includes(k)))].slice(0, 12) : [];
+        return { details, sizes, note: text(v.note, 400), make: v.make === true, ack: text(v.ack, 200) };
+    }
+    catch {
+        return empty;
+    }
 }
 /** Is a change in words about the words, or does the artwork need repainting? */
 const ROUTE_PROMPT = (message) => `An organiser wants this change to their poster: "${message}"
