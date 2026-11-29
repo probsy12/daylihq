@@ -345,7 +345,7 @@ window.DayliDesigns = function (ctx) {
       '<label class="field"><span>Extra line (optional)</span><input type="text" id="dz-extra" maxlength="120" placeholder="Win a £50 bar tab" /></label>' +
       '</details></div>' +
       '<div class="card"><h3>Size</h3>' +
-      sizeSelect('dz-size', form.size, s, true) +
+      sizeSelect('dz-size', form.size, null, true) +
       '<div class="two" id="dz-custom" hidden><label class="field"><span>Width (mm)</span><input type="number" id="dz-w" min="50" max="5000" value="600" /></label><label class="field"><span>Height (mm)</span><input type="number" id="dz-h" min="50" max="5000" value="400" /></label></div>' +
       '<p class="muted small" id="dz-size-note"></p></div>' +
       '</div><div>' +
@@ -365,7 +365,7 @@ window.DayliDesigns = function (ctx) {
       '<div class="notice error" id="dz-error" hidden></div>' +
       '<div class="row"><button type="button" class="btn primary" id="dz-go">Make 3 designs</button><span class="muted small">Free to try: ' +
       esc(s.free_goes) +
-      ' goes per design. You only pay to download.</span></div>' +
+      ' goes per design. Designing is free: you only pay if you download the files.</span></div>' +
       '</div></div>';
     ctx.render(html);
 
@@ -601,7 +601,7 @@ window.DayliDesigns = function (ctx) {
       (paid.length ? '<div id="dz-downloads"></div>' : '') +
       '<div class="dz-cols wide"><div>' +
       '<div class="row dz-sizebar"><label class="field" style="margin:0;flex:1;min-width:220px"><span>Size</span>' +
-      sizeSelect('dz-size', p.size_key, s, false) +
+      sizeSelect('dz-size', p.size_key, null, false) +
       '</label>' +
       (p.size_key === 'custom' ? '<span class="muted small">' + esc(size.dims) + '</span>' : '') +
       '</div>' +
