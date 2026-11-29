@@ -702,6 +702,9 @@
     uid: uid,
     coverUrl: coverUrl,
     shrinkPicture: shrinkPicture,
+    isAdmin: function () {
+      return Boolean(state.admin);
+    },
   });
   var admin = window.DayliAdmin(
     {

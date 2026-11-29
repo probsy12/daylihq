@@ -31,6 +31,8 @@ window.DayliDesigns = function (ctx) {
     daily_limit: 'You’ve made a lot of designs today. Try again tomorrow.',
     chat_limit: 'That’s all the chat for this design. Use the quick edits, or start a new design.',
     no_ai: 'Dayli AI isn’t available just now. Try the quick edits, or again in a minute.',
+    no_reference: 'Add a poster under “Styles you like” first (start a new design with one).',
+    no_pictures: 'AI pictures aren’t switched on (no FAL_KEY).',
     ai_failed: 'Dayli AI didn’t answer that time. Please try again.',
     stripe_not_configured: 'Payments aren’t set up yet. Please try again later.',
     bad_size: 'That size doesn’t work. Custom sizes are 50 to 5000 mm each way.',
@@ -630,6 +632,7 @@ window.DayliDesigns = function (ctx) {
       goesLeft() +
       (goesLeft() === 1 ? ' free go' : ' free goes') +
       ' left · click a design to pick it, again to see it bigger</span></div>' +
+      (ctx.isAdmin && ctx.isAdmin() ? freeCard() : '') +
       '</div><div>' +
       '<div class="card"><h3 id="dz-edit-title">Change design ' +
       (chosen + 1) +
@@ -670,8 +673,102 @@ window.DayliDesigns = function (ctx) {
     drawCanvases();
     fillEdits();
     drawMessages();
+    if (ctx.isAdmin && ctx.isAdmin()) bindFree();
     if (paid.length) drawDownloads(paid);
     bindProject();
+  }
+
+  // --- Freestyle (testing, admins only) ---------------------------------------------
+
+  var FREE_MODELS = [
+    ['fal-ai/nano-banana/edit', 'Nano Banana (Google)'],
+    ['fal-ai/bytedance/seedream/v4/edit', 'Seedream 4 (ByteDance)'],
+    ['fal-ai/qwen-image-edit', 'Qwen Image Edit'],
+    ['fal-ai/flux-pro/kontext', 'FLUX Kontext Pro'],
+  ];
+
+  function freeCard() {
+    var f = view.project.freestyle || {};
+    return (
+      '<div class="card dz-free" style="margin-top:16px"><h3>Freestyle <span class="tag warn">test · admins only</span></h3>' +
+      '<p class="muted small">One poster drawn whole by an image AI in the style of the poster you added, with this design’s words. About 3–4p each. Only admins see this.</p>' +
+      '<div class="row"><select id="dz-free-model">' +
+      FREE_MODELS.map(function (m) {
+        return '<option value="' + m[0] + '"' + (f.model === m[0] ? ' selected' : '') + '>' + esc(m[1]) + '</option>';
+      }).join('') +
+      '</select><input type="text" id="dz-free-notes" maxlength="300" placeholder="Anything to change? (optional)" style="flex:1;min-width:180px" />' +
+      '<button type="button" class="btn primary" id="dz-free-go">Make 1 poster</button></div>' +
+      '<div class="notice error" id="dz-free-error" hidden></div>' +
+      '<div id="dz-free-out" style="margin-top:12px"></div></div>'
+    );
+  }
+
+  function drawFree() {
+    var out = $('#dz-free-out');
+    var f = view.project.freestyle;
+    if (!out) return;
+    if (!f || !f.path) {
+      out.innerHTML = '<p class="muted small">No freestyle poster yet.</p>';
+      return;
+    }
+    var label = (FREE_MODELS.filter(function (m) { return m[0] === f.model; })[0] || [0, f.model])[1];
+    out.innerHTML = '<div class="muted small" style="margin-bottom:6px">' + esc(label) + '</div><canvas></canvas>';
+    pictureUrl(f.path)
+      .then(loadImage)
+      .then(function (img) {
+        if (!img) return (out.innerHTML = '<p class="muted small">Couldn’t load the poster.</p>');
+        return C.loadFonts(FONT_BASE).then(function () {
+          var w = 100;
+          var h = (100 * img.naturalHeight) / img.naturalWidth;
+          var q = w * 0.2;
+          var drawing = {
+            w: w,
+            h: h,
+            bleed: 0,
+            items: [
+              { t: 'image', key: 'art', x: 0, y: 0, w: w, h: h, clip: 'rect', fit: 'cover' },
+              { t: 'qr', x: w - q - w * 0.03, y: h - q - w * 0.03, size: q, fg: '#111111', bg: '#ffffff' },
+            ],
+          };
+          C.draw(out.querySelector('canvas'), drawing, {
+            width: Math.min(360, out.clientWidth || 360),
+            images: { art: img },
+            qrText: view.project.qr_url || 'https://daylicalendar.co.uk',
+            watermark: true,
+          });
+        });
+      });
+  }
+
+  function bindFree() {
+    drawFree();
+    var btn = $('#dz-free-go');
+    if (!btn) return;
+    btn.onclick = function () {
+      var box = $('#dz-free-error');
+      box.hidden = true;
+      ctx.setBusy(btn, true, 'Drawing…');
+      designing(true);
+      invoke({
+        action: 'freestyle',
+        project_id: view.project.id,
+        model: $('#dz-free-model').value,
+        notes: $('#dz-free-notes').value,
+      }).then(
+        function (res) {
+          designing(false);
+          ctx.setBusy(btn, false);
+          view.project = res.project;
+          drawFree();
+        },
+        function (err) {
+          designing(false);
+          ctx.setBusy(btn, false);
+          box.hidden = false;
+          box.textContent = friendly(err);
+        },
+      );
+    };
   }
 
   function drawCanvases() {
