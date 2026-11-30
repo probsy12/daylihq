@@ -13,7 +13,7 @@ window.DayliDesignKit = (function () {
  * and Dayli HQ (drawing the kit, cleaning what the AI wrote): pure, no Deno.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
+exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.LAYOUT_PICK_PROMPT = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
 exports.posterFrame = posterFrame;
 exports.posterSystem = posterSystem;
 exports.posterWords = posterWords;
@@ -34,6 +34,11 @@ exports.artSize = artSize;
 exports.paintableTitle = paintableTitle;
 exports.artRules = artRules;
 exports.pickLayout = pickLayout;
+exports.partPlace = partPlace;
+exports.libraryLayout = libraryLayout;
+exports.layoutLine = layoutLine;
+exports.layoutPicks = layoutPicks;
+exports.layoutsByScore = layoutsByScore;
 exports.sampleRepaint = sampleRepaint;
 exports.artAsk = artAsk;
 exports.titleReadsOk = titleReadsOk;
@@ -574,6 +579,146 @@ function pickLayout(seed, hasHighlights) {
         return exports.PANELS_LAYOUT;
     return exports.LAYOUTS[h % exports.LAYOUTS.length];
 }
+/** Where a part sits, in words ("across the top", "lower left"). */
+function partPlace(p) {
+    const cx = p.x + p.w / 2;
+    const cy = p.y + p.h / 2;
+    const v = cy < 22 ? 'top' : cy < 42 ? 'upper' : cy < 60 ? 'middle' : cy < 80 ? 'lower' : 'bottom';
+    if (p.w >= 70)
+        return v === 'top' || v === 'bottom' ? `across the ${v}` : `across the ${v === 'middle' ? 'middle' : `${v} part`}`;
+    const h = cx < 36 ? 'left' : cx > 64 ? 'right' : 'centre';
+    if (v === 'middle')
+        return h === 'centre' ? 'in the centre' : `middle ${h}`;
+    return h === 'centre' ? `${v} centre` : `${v} ${h}`;
+}
+const r0 = (n) => Math.round(n);
+const box = (p) => `x ${r0(p.x)}–${r0(p.x + p.w)}%, y ${r0(p.y)}–${r0(p.y + p.h)}%`;
+const WORD_PARTS = new Set(['title', 'text']);
+const POINT_HOLDERS = new Set(['box', 'badge']);
+/**
+ * A library layout as the art brief and lettering need it: the artwork's
+ * parts (empty areas for the words, exactly one box per selling point, a
+ * burst only for an offer), and where each kind of word goes.
+ */
+function libraryLayout(l, points, offer) {
+    var _a, _b;
+    const shapes = l.parts.filter((p) => !WORD_PARTS.has(p.kind) && p.kind !== 'logos');
+    const holders = shapes.filter((p) => POINT_HOLDERS.has(p.kind) && (p.words === 'highlight' || p.words === 'none' || !p.words));
+    const describe = (p) => `${p.shape && p.shape !== 'rect' ? `${p.shape} ` : ''}${p.kind === 'picture' ? 'main picture' : p.kind}${p.colour ? ` (${p.colour})` : ''} ${partPlace(p)}, about ${r0(p.w)}% wide and ${r0(p.h)}% tall`;
+    const bg = [l.background.kind, ...((_a = l.background.colours) !== null && _a !== void 0 ? _a : [])].filter(Boolean).join(', ');
+    const spaces = l.parts.filter((p) => WORD_PARTS.has(p.kind));
+    const art = [
+        `Follow this layout ("${l.name}"): ${l.brief}`,
+        bg ? `Background: ${bg}.` : '',
+        // The boxes for selling points are counted for this event (below), not copied.
+        shapes.some((p) => !holders.includes(p)) ? `Its parts: ${shapes.filter((p) => !holders.includes(p)).map(describe).join('; ')}.` : '',
+        spaces.length ? `Keep these areas calm and plain for the words: ${spaces.map((p) => `${p.words && p.words !== 'none' ? p.words : 'words'} ${partPlace(p)} (${box(p)})`).join('; ')}.` : '',
+        holders.length || points
+            ? points
+                ? `Paint exactly ${points} EMPTY box${points > 1 ? 'es or badges' : ' or badge'} for selling points (no more, no fewer), each big enough for two lines of bold words${holders.length ? `, where this layout has its boxes (${[...new Set(holders.map(partPlace))].join(', ')}), in its shapes and colours (${[...new Set(holders.map((p) => [p.shape, p.colour].filter(Boolean).join(' ')))].filter(Boolean).join(', ')})` : ''}.`
+                : 'Leave out any boxes or badges meant for selling points.'
+            : '',
+        offer ? 'Include one bold starburst, badge or ribbon, empty, for a special offer.' : 'No starburst or offer badge.',
+        "Only paint the areas this poster's words will fill: the title area, a calm area for the date, place and price, the selling-point boxes and the offer badge as said. Leave out everything else the original had for words this poster doesn't need (rows of pills or tabs, lists, extra panels or boxes, sponsor logos): use that space for the background, the main picture or decoration, never for empty shapes.",
+        'Every area for words is EMPTY plain colour: nothing written anywhere. The colours may change to suit this event.',
+    ]
+        .filter(Boolean)
+        .join(' ');
+    const groups = new Map();
+    for (const p of l.parts) {
+        const k = p.words && p.words !== 'none' ? p.words : '';
+        if (!k || p.kind === 'logos')
+            continue;
+        groups.set(k, [...((_b = groups.get(k)) !== null && _b !== void 0 ? _b : []), p]);
+    }
+    const words = [
+        `It follows the "${l.name}" layout.`,
+        ...Array.from(groups, ([k, ps]) => `${k === 'highlight' ? 'Selling points' : k === 'small print' ? 'Small print' : k[0].toUpperCase() + k.slice(1)}: ${ps.map((p) => `${partPlace(p)} (${box(p)})`).join(' and ')}.`),
+        'Positions are percent of the poster: match them to where the artwork actually put each area, and fill every empty box, banner and badge.',
+    ].join(' ');
+    return { key: `lib:${l.id}`, art, words };
+}
+/** A line about a layout, for Dayli Designer to choose from. */
+function layoutLine(l) {
+    var _a;
+    const room = [
+        `${(_a = l.fits.highlights) !== null && _a !== void 0 ? _a : 0} selling-point boxes`,
+        l.fits.offer ? 'offer badge' : '',
+        l.fits.lineup ? 'line-up list' : '',
+        l.fits.photo ? 'photo-led' : '',
+    ].filter(Boolean);
+    return `${l.id} | ${l.family} | ${l.name} | ${l.mood.join(', ')} | suits ${l.suits.join(', ')} | ${room.join(', ')}`;
+}
+/** Dayli Designer picks six layouts for this event from the library. */
+const LAYOUT_PICK_PROMPT = (info, lines) => `An organiser is making a poster for their event. What they have told Dayli:
+${info}
+
+Choose the 6 layouts below that would make the best poster for THIS event:
+- they suit the kind of event, its audience and its feel (and any look they asked for);
+- they have room for what they gave: as many selling-point boxes as their highlights (0 if none), an offer badge if they have an offer, a line-up list only if they listed acts, and a photo-led layout if their own photo will be the artwork;
+- the six are different from each other (different families and arrangements), best first.
+
+The layouts (id | family | name | mood | suits | room for):
+${lines.join('\n')}
+
+Reply with JSON only: {"picks": [{"id": "the id", "why": "why it suits their event, under 12 words, said to them"}]}`;
+exports.LAYOUT_PICK_PROMPT = LAYOUT_PICK_PROMPT;
+/** The picks in Haiku's reply that are real layouts, in order, at most six. */
+function layoutPicks(reply, ids) {
+    const start = reply.indexOf('{');
+    const end = reply.lastIndexOf('}');
+    if (start < 0 || end < start)
+        return [];
+    try {
+        const picks = JSON.parse(reply.slice(start, end + 1)).picks;
+        const known = new Set(ids);
+        const out = [];
+        for (const p of Array.isArray(picks) ? picks : []) {
+            const o = (p !== null && p !== void 0 ? p : {});
+            const id = typeof o.id === 'string' ? o.id.trim() : '';
+            if (!known.has(id) || out.some((x) => x.id === id))
+                continue;
+            out.push({ id, why: typeof o.why === 'string' ? o.why.replace(/\s+/g, ' ').trim().slice(0, 90) : '' });
+            if (out.length === 6)
+                break;
+        }
+        return out;
+    }
+    catch {
+        return [];
+    }
+}
+/** Without Dayli Designer: layouts whose "suits" share words with the event and that have room for what they gave. */
+function layoutsByScore(ls, info, want) {
+    var _a;
+    const words = new Set((_a = info.toLowerCase().match(/[a-z]{4,}/g)) !== null && _a !== void 0 ? _a : []);
+    const score = (l) => {
+        var _a, _b, _c;
+        let s = 0;
+        for (const t of (_a = l.suits.join(' ').toLowerCase().match(/[a-z]{4,}/g)) !== null && _a !== void 0 ? _a : [])
+            if (words.has(t))
+                s += 2;
+        if (want.points)
+            s += Math.min(want.points, (_b = l.fits.highlights) !== null && _b !== void 0 ? _b : 0);
+        else if (((_c = l.fits.highlights) !== null && _c !== void 0 ? _c : 0) > 2)
+            s -= 1;
+        if (want.offer && l.fits.offer)
+            s += 1;
+        if (want.photo && l.fits.photo)
+            s += 2;
+        return s;
+    };
+    const ranked = ls.map((l) => ({ l, s: score(l) })).sort((a, b) => b.s - a.s);
+    // Different families first, then the rest.
+    const out = [];
+    for (const { l } of ranked)
+        if (out.length < 6 && !out.some((o) => o.family === l.family))
+            out.push(l);
+    for (const { l } of ranked)
+        if (out.length < 6 && !out.includes(l))
+            out.push(l);
+    return out;
+}
 exports.SAMPLE_MODE = 'describe';
 /** The image AI's brief when it's shown the sample poster ('show'). */
 function sampleRepaint(opts) {
@@ -613,15 +758,19 @@ function artAsk(opts) {
         opts.words ? `The words Dayli will set on it afterwards: ${opts.words}. Leave room for them${followSample ? " in the sample's kinds of lettering areas (as many boxes or badges as there are selling points)" : ''}.` : '',
         followSample
             ? "Composition: the sample's own layout, as described, not a standard one. Strong lighting and contrast, rich colour. No border, no frame, no torn paper or paper edges."
-            : `Composition, like a professional flyer: ${opts.hasSubject ? 'ONE big hero picture (their photo, redrawn) fills the middle of the poster (about half of it or more), with depth: something glowing or textured behind it and a few props around it.' : layout.art} Strong lighting and contrast, rich colour. No border, no frame, no torn paper or paper edges.`,
+            : `Composition, like a professional flyer: ${opts.hasSubject
+                ? layout.key.startsWith('lib:')
+                    ? `Their photo, redrawn, is this layout's main picture. ${layout.art}`
+                    : 'ONE big hero picture (their photo, redrawn) fills the middle of the poster (about half of it or more), with depth: something glowing or textured behind it and a few props around it.'
+                : layout.art} Strong lighting and contrast, rich colour. No border, no frame, no torn paper or paper edges.`,
         title
             ? `The title "${title}" is part of the artwork: huge, bold, styled lettering${opts.hasSample ? " in the sample's kind of lettering (the same letter shapes, effects and colours)" : ' that suits the event (for example neon, glitter, chrome, chalk, painted or 3D)'}, across or overlapping the hero, like the title on a professional flyer. Spell it exactly "${title}". It is the ONLY text in the picture.`
             : followSample
                 ? "The artwork has NO words at all: Dayli sets the words on top afterwards, in the sample's lettering areas."
                 : 'The artwork has NO words at all: Dayli sets the words on top afterwards.',
-        `${followSample || (!opts.hasSubject && layout.key !== 'hero') ? 'Small details (the date, place, price) must never need to sit over the busy picture: keep a calm area, band or panel for them' : 'Keep the bottom quarter darker and calmer, with nothing busy there: Dayli sets the date, place and price on it'}${opts.qr ? ', and keep the bottom-right corner calm for a QR code' : ''}. It is ${shapeWord(opts.frame)} (${opts.frame.w} x ${opts.frame.h}).`,
+        `${followSample || layout.key.startsWith('lib:') || (!opts.hasSubject && layout.key !== 'hero') ? 'Small details (the date, place, price) must never need to sit over the busy picture: keep a calm area, band or panel for them' : 'Keep the bottom quarter darker and calmer, with nothing busy there: Dayli sets the date, place and price on it'}${opts.qr ? ', and keep the bottom-right corner calm for a QR code' : ''}. It is ${shapeWord(opts.frame)} (${opts.frame.w} x ${opts.frame.h}).`,
         opts.hasSample ? "Never mention the sample's own words, names or brands." : '',
-        `Nothing unsafe, no real people, no brand logos. ${followSample ? '140 to 220' : '100 to 160'} words. Reply with the prompt only.`,
+        `Nothing unsafe, no real people, no brand logos. ${followSample || layout.key.startsWith('lib:') ? '140 to 220' : '100 to 160'} words. Reply with the prompt only.`,
     ]
         .filter(Boolean)
         .join('\n');

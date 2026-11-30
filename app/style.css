@@ -9912,6 +9912,88 @@ html.hq .hq-sec-add {
 .dzc-plan .r b {
   text-align: right;
 }
+.dzc-lay {
+  padding: 10px 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+.dzc-lay-h {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 10px;
+}
+.dzc-lay-h span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.dzc-lay-h small {
+  font-size: 13px;
+}
+.dzc-lay-g {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.dzc-lay-t {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 7px 6px 8px;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.dzc-lay-t svg {
+  display: block;
+  width: 100%;
+  max-width: 72px;
+  aspect-ratio: 60 / 84;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--border);
+}
+.dzc-lay-t b {
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.dzc-lay-t.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.dzc-lay-t i {
+  position: absolute;
+  top: -8px;
+  right: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 700;
+}
+.dzc-lay-t.wait {
+  height: 118px;
+  cursor: default;
+  background: var(--border);
+  opacity: 0.5;
+  animation: dzc-lay-wait 1.2s ease-in-out infinite alternate;
+}
+@keyframes dzc-lay-wait {
+  to {
+    opacity: 0.2;
+  }
+}
 .dzc-plan-notes {
   margin: 8px 0 0;
   padding-left: 18px;

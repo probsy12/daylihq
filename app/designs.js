@@ -1490,6 +1490,11 @@ window.DayliDesigns = function (ctx) {
     var pics = (f.pics || []).filter(function (x) {
       return x.use;
     });
+    // Copying a poster's style follows that poster's layout: no choice to make.
+    var copying = pics.some(function (x) {
+      return x.use === 'style';
+    });
+    if (copying) f.layoutId = null;
     var b = ai(
       '<div class="dzc-plan"><div class="dzc-plan-h">Here’s the plan</div>' +
         row('Title', d.headline || (e && e.title)) +
@@ -1508,6 +1513,7 @@ window.DayliDesigns = function (ctx) {
             })
             .join('; '),
         ) +
+        (copying ? '' : '<div class="dzc-lay" data-lay></div>') +
         row('Making', 'An A4 poster') +
         row(
           'Add after',
@@ -1525,6 +1531,7 @@ window.DayliDesigns = function (ctx) {
         '</button><button type="button" class="btn" data-change>Change something</button></div>',
     );
     f.planShown = true;
+    if (!copying) layoutChoice(b.querySelector('[data-lay]'), pics);
     f.makeBtn = b.querySelector('[data-make]');
     f.makeBtn.onclick = function () {
       makeIt(this);
@@ -1535,6 +1542,99 @@ window.DayliDesigns = function (ctx) {
       ai(said(q));
       $('#dzc-in').focus();
     };
+  }
+
+  /**
+   * The layout, on the plan: Dayli Designer picks six from the layout library
+   * for what they've told it (its pick first and chosen), drawn as sketches;
+   * they tap another to change it. Without an answer, Dayli lays it out itself.
+   */
+  function layoutChoice(box, pics) {
+    var f = view.form;
+    var d = f.details || {};
+    var state = {
+      event: f.event ? eventLabel(f.event) + (f.event.category ? ' (' + String(f.event.category).replace(/_/g, ' ') + ')' : '') : '',
+      details: d,
+      look: f.look,
+      notes: f.notes,
+      photo: pics.some(function (x) {
+        return x.use === 'subject';
+      }),
+      logo: pics.some(function (x) {
+        return x.use === 'asis' && x.place && x.place.role === 'logo';
+      }),
+    };
+    var key = JSON.stringify(state);
+    var head = function (line) {
+      return '<div class="dzc-lay-h"><span>Layout</span><small data-why>' + line + '</small></div>';
+    };
+    var byId = function (list, id) {
+      return list.filter(function (l) {
+        return l.id === id;
+      })[0];
+    };
+    var draw = function (list) {
+      if (!list.length) {
+        box.hidden = true;
+        f.layoutId = null;
+        return;
+      }
+      if (!byId(list, f.layoutId)) f.layoutId = list[0].id;
+      var why = function (l) {
+        return l.id === list[0].id ? 'Picked for you' + (l.why ? ': ' + esc(l.why) : '') + '. Tap another to change it.' : esc(l.name) + (l.why ? ': ' + esc(l.why) : '') + '.';
+      };
+      box.innerHTML =
+        head(why(byId(list, f.layoutId))) +
+        '<div class="dzc-lay-g">' +
+        list
+          .map(function (l, i) {
+            return (
+              '<button type="button" class="dzc-lay-t' +
+              (l.id === f.layoutId ? ' on' : '') +
+              '" data-id="' +
+              esc(l.id) +
+              '" aria-pressed="' +
+              (l.id === f.layoutId) +
+              '" title="' +
+              esc(l.name) +
+              '">' +
+              window.DayliLayoutSketch.sketch(l, 'lay' + l.id) +
+              '<b>' +
+              esc(l.name) +
+              '</b>' +
+              (i === 0 ? '<i>Suggested</i>' : '') +
+              '</button>'
+            );
+          })
+          .join('') +
+        '</div>';
+      $$('.dzc-lay-t', box).forEach(function (t) {
+        t.onclick = function () {
+          if (view.busy) return;
+          f.layoutId = t.dataset.id;
+          $$('.dzc-lay-t', box).forEach(function (x) {
+            x.classList.toggle('on', x === t);
+            x.setAttribute('aria-pressed', String(x === t));
+          });
+          box.querySelector('[data-why]').innerHTML = why(byId(list, t.dataset.id));
+        };
+      });
+    };
+    // The same answers as last time: the same six.
+    if (f.layouts && f.layoutsKey === key) return draw(f.layouts);
+    var waiting = '';
+    for (var i = 0; i < 6; i++) waiting += '<span class="dzc-lay-t wait"></span>';
+    box.innerHTML = head('Picking layouts for your event…') + '<div class="dzc-lay-g">' + waiting + '</div>';
+    invoke({ action: 'poster_layouts', state: state }).then(
+      function (res) {
+        f.layouts = (res && res.layouts) || [];
+        f.layoutsKey = key;
+        draw(f.layouts);
+      },
+      function () {
+        draw([]);
+      },
+    );
   }
 
   function stepStyle() {
@@ -1866,6 +1966,7 @@ window.DayliDesigns = function (ctx) {
         palette: f.palette,
         references: f.refs,
         subject: f.subject || null,
+        layout_id: f.layoutId || null,
         pictures: (f.asIs || []).map(function (x) {
           var pl = x.place || {};
           return { path: x.path, role: pl.role || 'other', where: pl.where || 'auto', size: pl.size || 'medium', ratio: x.w && x.h ? x.w / x.h : 1 };
