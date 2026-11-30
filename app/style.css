@@ -9985,6 +9985,91 @@ html.hq .hq-sec-add {
   background: var(--bg);
   font-size: 13px;
 }
+.dzc-taste {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+.dzc-taste-n {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.dzc-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.dzc-ex {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  min-width: 0;
+}
+.dzc-ex button {
+  display: block;
+  padding: 0;
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+  cursor: pointer;
+}
+.dzc-ex button:hover,
+.dzc-ex button:focus-visible {
+  border-color: var(--accent);
+}
+.dzc-ex img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  background: var(--alt);
+}
+.dzc-ex figcaption {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.dzc-ex figcaption a {
+  color: inherit;
+}
+.dz-share {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.dz-share p {
+  margin: 4px 0 8px;
+}
+.dz-check-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+.dz-check-one {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.dz-check-one img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--alt);
+}
+.dz-check-one .row {
+  gap: 6px;
+  flex-wrap: wrap;
+}
 .dzc-colours {
   display: flex;
   flex-direction: column;

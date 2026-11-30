@@ -210,7 +210,8 @@ window.DayliDesigns = function (ctx) {
         var rows = r[0].data || [];
         var html =
           '<div class="page-head"><div><div class="label">Posters &amp; banners</div><h1>Your designs</h1><p class="muted">Posters, flyers, banners and social images, designed by Dayli Designer from your event. Free to try: downloads use Dayli credits.</p></div>' +
-          '<a class="btn primary" href="#/designs/new">+ New design</a></div>';
+          '<a class="btn primary" href="#/designs/new">+ New design</a></div><div id="dz-check"></div>';
+        drawExamplesToCheck();
         if (!rows.length) {
           html +=
             '<div class="card empty"><h2>No designs yet</h2><p class="muted">Pick an event and a size, show Dayli Designer a poster you like, and it designs a new one in that style. Change anything by asking.</p><a class="btn primary" href="#/designs/new">Design a poster or banner</a></div>';
@@ -1373,6 +1374,10 @@ window.DayliDesigns = function (ctx) {
       }
       return;
     }
+    if (!f.tasteDone) {
+      if (!f.tasteBox) tasteCard();
+      return;
+    }
     if (!f.coloursDone) {
       if (!f.coloursBox) coloursCard();
       return;
@@ -1802,6 +1807,163 @@ window.DayliDesigns = function (ctx) {
     };
   }
 
+  // --- "Which do you prefer?": real posters in pairs --------------------------------
+
+  // The kinds of example poster closest to each kind of event (shown first when there are enough).
+  var NEAR_KINDS = {
+    food_drink: ['food_drink', 'festival', 'market'],
+    music: ['gig', 'festival'],
+    nightlife: ['gig', 'other', 'festival'],
+    comedy: ['comedy', 'theatre'],
+    arts_theatre: ['theatre', 'festival'],
+    family: ['family', 'community', 'festival'],
+    community: ['community', 'family', 'market'],
+    market: ['market', 'food_drink', 'community'],
+    quiz: ['quiz', 'gig', 'comedy'],
+    sport_fitness: ['sport', 'community'],
+    classes: ['other', 'community'],
+  };
+  var ROUNDS = 5;
+  var examplesP = null;
+  function examplesList() {
+    if (!examplesP) {
+      examplesP = invoke({ action: 'poster_examples' }).then(
+        function (res) {
+          return (res && res.examples) || [];
+        },
+        function (err) {
+          examplesP = null;
+          throw err;
+        },
+      );
+    }
+    return examplesP;
+  }
+  /** One example poster to tap, with its credit (the licence asks for it), linked to where it's from. */
+  function exampleCard(e) {
+    var credit = esc(e.credit || '');
+    return (
+      '<figure class="dzc-ex"><button type="button" data-pick="' + esc(e.id) + '" aria-label="I prefer this one"><img src="' + esc(e.image) + '" alt="' + esc(e.title || 'A poster') + '" /></button>' +
+      '<figcaption>' + (e.page_url ? '<a href="' + esc(e.page_url) + '" target="_blank" rel="noopener">' + credit + '</a>' : credit) + '</figcaption></figure>'
+    );
+  }
+  /**
+   * Which do you prefer? Two real posters at a time (free to show, with their
+   * credit), five times: each pair differs in one way (bright or muted, the
+   * kind of artwork, picture or lettering first, how busy, the era), the
+   * rest like what they've picked so far. Then Dayli Designer sums up what
+   * their picks have in common, for the colours, the design and the painter.
+   */
+  function tasteCard() {
+    var f = view.form;
+    var b = ai(
+      'Which poster do you prefer? Tap your favourite of each pair (' + ROUNDS + ' quick picks) so I can see the style you like.' +
+        '<div class="dzc-taste" data-taste><span class="muted small">Finding posters…</span></div>' +
+        '<button type="button" class="dzc-more" data-taste-skip>Skip this</button>',
+    );
+    f.tasteBox = b;
+    var box = b.querySelector('[data-taste]');
+    var skip = b.querySelector('[data-taste-skip]');
+    var finish = function (taste) {
+      if (f.tasteDone) return;
+      f.tasteDone = true;
+      f.tasteBox = null;
+      if (skip.parentNode) skip.remove();
+      if (taste && taste.summary) {
+        f.taste = taste;
+        if (!f.look && taste.look) f.look = taste.look;
+        ai(said(taste.summary));
+      }
+      nextStep();
+    };
+    skip.onclick = function () {
+      box.innerHTML = '';
+      me('Skip');
+      finish(null);
+    };
+    examplesList().then(
+      function (list) {
+        if (f.tasteDone) return;
+        if (list.length < ROUNDS * 2) return finish(null);
+        var round = 0;
+        var chosen = [];
+        var passed = [];
+        var shown = {};
+        var liked = {};
+        var dims = ['colour', 'style', 'lead', 'amount', 'era'];
+        var near = NEAR_KINDS[(f.event && f.event.category) || ''] || [];
+        var anyOf = function (arr) {
+          return arr[Math.floor(Math.random() * Math.min(arr.length, 8))];
+        };
+        var pair = function () {
+          var dim = dims[round % dims.length];
+          var pool = list.filter(function (e) {
+            return !shown[e.id];
+          });
+          var close = pool.filter(function (e) {
+            return near.indexOf(e.kind) >= 0;
+          });
+          var from = close.length >= 6 ? close : pool;
+          var fits = function (e) {
+            return Object.keys(liked).every(function (k) {
+              return k === dim || !e.style[k] || e.style[k] === liked[k];
+            });
+          };
+          var first = anyOf(from.filter(fits).length ? from.filter(fits) : from);
+          var other = from.filter(function (e) {
+            return e.id !== first.id && e.style[dim] && e.style[dim] !== first.style[dim];
+          });
+          if (!other.length)
+            other = pool.filter(function (e) {
+              return e.id !== first.id;
+            });
+          var second = anyOf(other.filter(fits).length ? other.filter(fits) : other);
+          return Math.random() < 0.5 ? [first, second] : [second, first];
+        };
+        var show = function () {
+          var two = pair();
+          two.forEach(function (e) {
+            shown[e.id] = true;
+          });
+          box.innerHTML = '<div class="dzc-taste-n">' + (round + 1) + ' of ' + ROUNDS + '</div><div class="dzc-pair">' + two.map(exampleCard).join('') + '</div>';
+          $$('[data-pick]', box).forEach(function (btn) {
+            btn.onclick = function () {
+              if (f.tasteDone) return;
+              var win = two.filter(function (e) {
+                return e.id === btn.dataset.pick;
+              })[0];
+              var lose = two.filter(function (e) {
+                return e.id !== btn.dataset.pick;
+              })[0];
+              chosen.push(win.id);
+              passed.push(lose.id);
+              var dim = dims[round % dims.length];
+              if (win.style[dim] && win.style[dim] !== lose.style[dim]) liked[dim] = win.style[dim];
+              round++;
+              if (round < ROUNDS) return show();
+              box.innerHTML = '<span class="muted small">Seeing what your picks have in common…</span>';
+              if (skip.parentNode) skip.remove();
+              invoke({ action: 'poster_taste', chosen: chosen, passed: passed, state: { event: f.event ? eventLabel(f.event) : '', details: f.details } }).then(
+                function (taste) {
+                  box.innerHTML = '';
+                  finish(taste);
+                },
+                function () {
+                  box.innerHTML = '';
+                  finish(null);
+                },
+              );
+            };
+          });
+        };
+        show();
+      },
+      function () {
+        finish(null);
+      },
+    );
+  }
+
   // Palettes for when Dayli Designer's own ideas aren't there.
   var BRIGHT = ['#1fa2ff', '#ffcf3a', '#ff5a36', '#2ec27e', '#8e5cff'];
   var MUTED = ['#f3e6cc', '#22313f', '#c27c3a', '#8a3b2e', '#6d7f6a'];
@@ -1822,7 +1984,8 @@ window.DayliDesigns = function (ctx) {
     opts.push({ k: 'muted', name: 'Soft and muted', hint: 'Softer, classic colours', pal: (ideas.muted || []).length >= 3 ? ideas.muted : MUTED, words: 'soft and muted' });
     opts.push({ k: 'own', name: 'My own colours', hint: 'Pick them', pal: null, words: 'their own colours' });
     opts.push({ k: 'dayli', name: 'Let Dayli choose', hint: 'Colours to suit the event', pal: [], words: '' });
-    var pick = opts[0].k;
+    var taste = f.taste || {};
+    var pick = opts[0].k === 'brand' ? 'brand' : taste.colour === 'bright' ? 'bright' : taste.colour === 'muted' || taste.colour === 'dark' ? 'muted' : opts[0].k;
     var own = (brand.length >= 3 ? brand : opts[0].pal || BRIGHT).slice(0, 4);
     while (own.length < 3) own.push('#ffffff');
     var b = ai(
@@ -1832,7 +1995,7 @@ window.DayliDesigns = function (ctx) {
           .map(function (o, i) {
             return (
               '<button type="button" class="dzc-opt' + (o.k === pick ? ' on' : '') + '" data-c="' + o.k + '" aria-pressed="' + (o.k === pick) + '">' +
-              '<span class="dzc-opt-h"><span class="dzc-rd"></span><b>' + esc(o.name) + '</b>' + (i === 0 ? '<i>Suggested</i>' : '') + '</span>' +
+              '<span class="dzc-opt-h"><span class="dzc-rd"></span><b>' + esc(o.name) + '</b>' + (o.k === pick ? '<i>Suggested</i>' : '') + '</span>' +
               '<small>' + esc(o.hint) + '</small>' +
               (o.pal && o.pal.length ? swatchRow(o.pal) : '') +
               (o.k === 'own' ? '<span class="dzc-own">' + own.map(function (c, j) { return '<input type="color" data-own="' + j + '" value="' + esc(c) + '" aria-label="Colour ' + (j + 1) + '" />'; }).join('') + '</span>' : '') +
@@ -1913,6 +2076,7 @@ window.DayliDesigns = function (ctx) {
       notes: f.notes,
       level: f.level || 'medium',
       colours: f.colourWords || '',
+      taste: f.taste ? (f.taste.summary + ' ' + f.taste.style).trim() : '',
       photo: pics.some(function (x) { return x.use === 'subject'; }),
       logo: pics.some(function (x) { return x.use === 'asis' && x.place && x.place.role === 'logo'; }),
     };
@@ -2310,7 +2474,10 @@ window.DayliDesigns = function (ctx) {
         height_mm: main.h,
         sizes: (f.pack ? L().PACK : f.sizes.map(function (z) { return z.key; })).filter(function (k) { return k !== 'custom'; }),
         look: f.look,
-        notes: f.notes.concat(f.colourWords ? ['Colours: ' + f.colourWords] : []).join('. '),
+        notes: f.notes
+          .concat(f.colourWords ? ['Colours: ' + f.colourWords] : [])
+          .concat(f.taste && f.taste.style ? ['The style they like: ' + f.taste.style] : [])
+          .join('. '),
         palette: f.palette,
         references: f.refs,
         subject: f.subject || null,
@@ -3579,9 +3746,12 @@ window.DayliDesigns = function (ctx) {
         (isPoster(x)
           ? 'For the print shop: full-size PDFs with bleed (3mm on posters and flyers) and the trim marked. Each size is checked over before it downloads. '
           : 'For the print shop: full-size PDFs' + (sizes.some(function (z) { return z.tier === 'print'; }) ? ' with 3mm bleed and crop marks' : '') + ', fonts built in. ') +
-        'Colours can print slightly duller than on screen. Saved here to download again any time.</p><p class="muted small dz-progress" hidden></p></div>';
+        'Colours can print slightly duller than on screen. Saved here to download again any time.</p><p class="muted small dz-progress" hidden></p>' +
+        (isPoster(x) ? '<div class="dz-share" data-share hidden></div>' : '') +
+        '</div>';
     });
     $('#dz-downloads').innerHTML = html;
+    if (paid.some(isPoster)) drawShares(paid);
     $$('#dz-downloads .dz-files').forEach(function (card) {
       var x = paid.filter(function (p) { return p.id === card.dataset.id; })[0];
       $$('button[data-key]', card).forEach(function (b) {
@@ -3607,6 +3777,133 @@ window.DayliDesigns = function (ctx) {
       var zipBtn = $('button[data-zip]', card);
       if (zipBtn) zipBtn.onclick = function () { zipAll(x, card, zipBtn); };
     });
+  }
+
+  // --- "Can Dayli show this?" ------------------------------------------------------
+
+  var SHARE_TEXT = {
+    none:
+      '<b>Can Dayli show this poster?</b><p class="muted small">Other organisers would see it as an example when they choose a style in Dayli Designer, credited “Made with Dayli Designer”. Dayli checks it first, and you can stop it any time.</p>' +
+      '<div class="row"><button type="button" class="btn small" data-share-yes>Yes, show it</button></div>',
+    pending: '<b>Thanks for sharing this poster.</b><p class="muted small">Dayli is checking it before showing it to other organisers.</p><button type="button" class="dzc-more" data-share-stop>Don’t show it</button>',
+    approved: '<b>Dayli shows this poster to other organisers</b><p class="muted small">It’s an example in Dayli Designer, credited “Made with Dayli Designer”.</p><button type="button" class="dzc-more" data-share-stop>Stop showing it</button>',
+    declined: '<b>Dayli isn’t showing this poster as an example.</b><p class="muted small">Thanks for offering it.</p>',
+  };
+
+  /** Under each downloaded poster: may Dayli show it to other organisers? */
+  function drawShares(paid) {
+    invoke({ action: 'poster_shares' }).then(
+      function (res) {
+        var status = {};
+        ((res && res.shares) || []).forEach(function (s) {
+          status[s.purchase_id] = s.status;
+        });
+        paid.filter(isPoster).forEach(function (x) {
+          var box = $('#dz-downloads .dz-files[data-id="' + x.id + '"] [data-share]');
+          if (box) shareBox(box, x, status[x.id] || 'none');
+        });
+      },
+      function () {},
+    );
+  }
+
+  function shareBox(box, x, status) {
+    box.hidden = false;
+    box.innerHTML = SHARE_TEXT[status] || SHARE_TEXT.none;
+    var yes = $('[data-share-yes]', box);
+    var stop = $('[data-share-stop]', box);
+    if (yes)
+      yes.onclick = function () {
+        ctx.setBusy(yes, true, 'Sharing…');
+        sharePicture(x)
+          .then(function (jpeg) {
+            return invoke({ action: 'poster_share', purchase_id: x.id, jpeg: jpeg });
+          })
+          .then(
+            function (res) {
+              shareBox(box, x, res.status || 'pending');
+            },
+            function (err) {
+              ctx.setBusy(yes, false);
+              ctx.toast(friendly(err));
+            },
+          );
+      };
+    if (stop)
+      stop.onclick = function () {
+        stop.disabled = true;
+        invoke({ action: 'poster_unshare', purchase_id: x.id }).then(
+          function () {
+            shareBox(box, x, 'none');
+          },
+          function (err) {
+            stop.disabled = false;
+            ctx.toast(friendly(err));
+          },
+        );
+      };
+  }
+
+  /** The poster they bought (its main size), as a 600px-wide JPEG to show as an example. */
+  function sharePicture(x) {
+    var entry = x.recipe.sizes[x.recipe.main];
+    var svg = entry && P.clean(entry.svg);
+    if (!svg) return Promise.reject(new Error('This poster didn’t come out right. Please contact us.'));
+    var w = 600;
+    return Promise.all([artOf(entry), prep(svg)])
+      .then(function (r) {
+        return P.canvas(r[1], entry.frame, w, Math.round((w * entry.frame.h) / entry.frame.w), { art: r[0], qrText: entry.qr ? x.qr_url || 'https://daylicalendar.co.uk' : null });
+      })
+      .then(function (c) {
+        return c.toDataURL('image/jpeg', 0.85);
+      });
+  }
+
+  // --- the admin: organisers' posters to check -------------------------------------
+
+  /** On Your designs, for the admin: posters organisers offered, to show as examples or not. */
+  function drawExamplesToCheck() {
+    if (!ctx.isAdmin || !ctx.isAdmin()) return;
+    invoke({ action: 'examples_to_check' }).then(
+      function (res) {
+        var list = (res && res.examples) || [];
+        var box = $('#dz-check');
+        if (!box || !list.length) return;
+        box.innerHTML =
+          '<div class="card dz-check"><h3>Posters to check (' + list.length + ')</h3><p class="muted small">Organisers offered these as examples for “Which do you prefer?”. Show the good ones, and nothing that looks private.</p><div class="dz-check-list">' +
+          list
+            .map(function (e) {
+              return (
+                '<figure class="dz-check-one" data-ex="' + esc(e.id) + '"><a href="' + esc(e.image) + '" target="_blank" rel="noopener"><img src="' + esc(e.image) + '" alt="' + esc(e.title) + '" /></a>' +
+                '<figcaption><b>' + esc(e.title) + '</b> <span class="muted small">' + esc(e.kind) + '</span></figcaption>' +
+                '<div class="row"><button type="button" class="btn small primary" data-ok>Show it</button><button type="button" class="btn small" data-no>Don’t show</button></div></figure>'
+              );
+            })
+            .join('') +
+          '</div></div>';
+        $$('.dz-check-one', box).forEach(function (fig) {
+          var decide = function (approve, btn) {
+            ctx.setBusy(btn, true, approve ? 'Reading its style…' : 'Saving…');
+            invoke({ action: 'example_review', id: fig.dataset.ex, approve: approve }).then(
+              function () {
+                fig.innerHTML = '<p class="muted small">' + (approve ? 'Shown as an example.' : 'Not shown.') + '</p>';
+              },
+              function (err) {
+                ctx.setBusy(btn, false);
+                ctx.toast(friendly(err));
+              },
+            );
+          };
+          $('[data-ok]', fig).onclick = function () {
+            decide(true, this);
+          };
+          $('[data-no]', fig).onclick = function () {
+            decide(false, this);
+          };
+        });
+      },
+      function () {},
+    );
   }
 
   var picCache = {};

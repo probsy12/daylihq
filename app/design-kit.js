@@ -13,7 +13,7 @@ window.DayliDesignKit = (function () {
  * and Dayli HQ (drawing the kit, cleaning what the AI wrote): pure, no Deno.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.IDEAS_PROMPT = exports.DESIGN_PICK_PROMPT = exports.LAYOUT_PICK_PROMPT = exports.LAYOUT_LEVELS = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
+exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.IDEAS_PROMPT = exports.EXAMPLE_STYLE_PROMPT = exports.TASTE_PROMPT = exports.DESIGN_PICK_PROMPT = exports.LAYOUT_PICK_PROMPT = exports.LAYOUT_LEVELS = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
 exports.posterFrame = posterFrame;
 exports.posterSystem = posterSystem;
 exports.posterWords = posterWords;
@@ -45,6 +45,9 @@ exports.layoutLine = layoutLine;
 exports.levelForWords = levelForWords;
 exports.layoutsForLevel = layoutsForLevel;
 exports.fiveDesigns = fiveDesigns;
+exports.tasteFrom = tasteFrom;
+exports.exampleStyleFrom = exampleStyleFrom;
+exports.exampleKind = exampleKind;
 exports.ideasFrom = ideasFrom;
 exports.layoutPicks = layoutPicks;
 exports.layoutsByScore = layoutsByScore;
@@ -782,6 +785,106 @@ function fiveDesigns(candidates, picks, ranked, top) {
         if (out.length < 5 && !out.some((o) => o.layout.id === l.id))
             out.push({ layout: l, why: '' });
     return { layouts: out, top: out.some((o) => o.layout.id === top) ? top : ((_b = (_a = out[0]) === null || _a === void 0 ? void 0 : _a.layout.id) !== null && _b !== void 0 ? _b : '') };
+}
+/** What someone likes, from the example posters they chose over others ("Which do you prefer?"). */
+const TASTE_PROMPT = (info, chosen, passed) => `An organiser is making a poster. What they have told Dayli:
+${info}
+
+To find the style they like, they were shown pairs of real posters and picked one from each pair.
+The posters they PICKED (their styles): ${JSON.stringify(chosen)}
+The posters they passed over: ${JSON.stringify(passed)}
+
+Work out what their picks have in common that the others don't: the colours (bright, muted or dark), the kind of artwork (illustration, photo, bold lettering, flat graphic, collage), whether the picture or the lettering leads, how busy it is, the era and the mood. Where their picks disagree, say it doesn't matter to them.
+Reply with JSON only:
+{"summary": "one or two short, friendly sentences said to them, starting 'You like', in plain words (no jargon)",
+ "look": "the style in 2 to 4 words, e.g. 'bright cartoon illustration'",
+ "style": "one or two sentences for the designer painting their poster: technique, colours, lettering, composition and mood, for THIS event",
+ "colour": "bright" | "muted" | "dark" | "any",
+ "amount": "little" | "some" | "lots" | "any"}`;
+exports.TASTE_PROMPT = TASTE_PROMPT;
+/** Haiku's reply to TASTE_PROMPT, made safe ("" when it couldn't be read). */
+function tasteFrom(reply) {
+    const none = { summary: '', look: '', style: '', colour: 'any', amount: 'any' };
+    const start = reply.indexOf('{');
+    const end = reply.lastIndexOf('}');
+    if (start < 0 || end < start)
+        return none;
+    try {
+        const v = JSON.parse(reply.slice(start, end + 1));
+        const text = (x, max) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+        const one = (x, ok) => (typeof x === 'string' && ok.includes(x) ? x : 'any');
+        return {
+            summary: text(v.summary, 300),
+            look: text(v.look, 40),
+            style: text(v.style, 400),
+            colour: one(v.colour, ['bright', 'muted', 'dark']),
+            amount: one(v.amount, ['little', 'some', 'lots']),
+        };
+    }
+    catch {
+        return none;
+    }
+}
+/** Haiku notes an example poster's style once (an organiser's own, when Dayli is allowed to show it). */
+exports.EXAMPLE_STYLE_PROMPT = `You describe the visual style of an event poster so an app can learn what style a person prefers when they choose between posters. Describe only the look, never the words, names or people on it.
+Reply with JSON only:
+{"colour": "bright" | "muted" | "dark",
+ "style": "illustration" | "photo" | "type" | "graphic" | "collage",
+ "lead": "picture" | "lettering",
+ "amount": "little" | "some" | "lots",
+ "era": "modern" | "retro" | "vintage",
+ "mood": ["2 or 3 words"],
+ "colours": ["#rrggbb", "its 3 or 4 main colours"],
+ "look": "one sentence on its style for a designer: technique, colours, lettering, composition"}
+colour: bright = saturated and cheerful; muted = soft, pale or earthy; dark = mostly dark. style: graphic = flat shapes or patterns; type = lettering is the design. lead: what grabs attention first. amount: how much writing it carries.`;
+/** Haiku's reply to EXAMPLE_STYLE_PROMPT, made safe (null when it couldn't be read). */
+function exampleStyleFrom(reply) {
+    const start = reply.indexOf('{');
+    const end = reply.lastIndexOf('}');
+    if (start < 0 || end < start)
+        return null;
+    try {
+        const v = JSON.parse(reply.slice(start, end + 1));
+        const one = (x, ok) => (typeof x === 'string' && ok.includes(x) ? x : undefined);
+        const words = (x, n, max) => Array.isArray(x)
+            ? x
+                .filter((w) => typeof w === 'string')
+                .map((w) => w.trim().slice(0, max))
+                .filter(Boolean)
+                .slice(0, n)
+            : [];
+        const style = {
+            colour: one(v.colour, ['bright', 'muted', 'dark']),
+            style: one(v.style, ['illustration', 'photo', 'type', 'graphic', 'collage']),
+            lead: one(v.lead, ['picture', 'lettering']),
+            amount: one(v.amount, ['little', 'some', 'lots']),
+            era: one(v.era, ['modern', 'retro', 'vintage']),
+            mood: words(v.mood, 3, 30),
+            colours: words(v.colours, 4, 7).filter((c) => /^#[0-9a-f]{6}$/i.test(c)),
+            look: typeof v.look === 'string' ? v.look.replace(/\s+/g, ' ').trim().slice(0, 300) : '',
+        };
+        return style.colour && style.style ? style : null;
+    }
+    catch {
+        return null;
+    }
+}
+/** The kind of example poster an event is (design_examples.kind), from its Dayli category. */
+function exampleKind(category) {
+    var _a;
+    const kinds = {
+        food_drink: 'food_drink',
+        music: 'gig',
+        nightlife: 'gig',
+        comedy: 'comedy',
+        arts_theatre: 'theatre',
+        family: 'family',
+        community: 'community',
+        market: 'market',
+        quiz: 'quiz',
+        sport_fitness: 'sport',
+    };
+    return (_a = kinds[category !== null && category !== void 0 ? category : '']) !== null && _a !== void 0 ? _a : 'other';
 }
 /** Dayli Designer's ideas for the words, and two colour palettes for the event. */
 const IDEAS_PROMPT = (info) => `An organiser is making a poster for their event. What they have told Dayli:
