@@ -9914,6 +9914,22 @@ html.hq .hq-sec-add {
 .dzc-plan .r b {
   text-align: right;
 }
+.dzc-more {
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dzc-details textarea {
+  width: 100%;
+  resize: vertical;
+}
 .dzc-check {
   display: flex;
   align-items: center;
@@ -10036,6 +10052,15 @@ html.hq .hq-sec-add {
 }
 .dzc-designs .dzc-lay-g {
   margin: 8px 0;
+}
+.dzc-lay-img {
+  display: block;
+  width: 100%;
+  max-width: 72px;
+  aspect-ratio: 60 / 84;
+  object-fit: cover;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--border);
 }
 .dzc-why {
   margin: 6px 0 0;

@@ -1298,6 +1298,7 @@ window.DayliDesigns = function (ctx) {
           return x.use === 'style' ? 'a poster whose style to copy' : x.use === 'subject' ? 'their own photo, to turn into the artwork' : 'a picture to put on as it is (' + placeWords(x.place || {}) + ')';
         }),
       plan_shown: Boolean(f.planShown),
+      steps_done: { words: Boolean(f.infoDone), branding: Boolean(f.brandingDone), colours: Boolean(f.coloursDone), design: Boolean(f.designDone) },
     };
   }
   /**
@@ -1313,6 +1314,10 @@ window.DayliDesigns = function (ctx) {
       return;
     }
     if (!quiet) me(esc(text));
+    if (!quiet && f.picturesAsked && !f.brandingDone && (f.pics || []).length && brandingAnswered()) {
+      f.brandingDone = true;
+      if (f.brandBox) $$('[data-brand-done], [data-brand-skip]', f.brandBox).forEach(function (x) { x.disabled = true; });
+    }
     f.chat.push({ role: 'user', text: text });
     var t = typing('');
     view.busy = true;
@@ -1332,7 +1337,7 @@ window.DayliDesigns = function (ctx) {
         f.chat.push({ role: 'assistant', text: reply });
         var b = ai(said(reply));
         if (waiting.length) return consultTurn(waiting.join(' '), true);
-        if (res.make && f.sizes.length && f.infoDone && !needDetails()) return makeIt(f.makeBtn || b);
+        if (res.make && f.planShown && f.sizes.length && f.infoDone && !needDetails()) return makeIt(f.makeBtn || b);
         nextStep(res);
       },
       function (err) {
@@ -1402,14 +1407,58 @@ window.DayliDesigns = function (ctx) {
         return String(x).trim();
       })
       .filter(Boolean)
-      .slice(0, 4);
+      .slice(0, 30);
   }
-  /** Four small boxes for selling points (each in its own box or badge on the poster). */
+  // A safety ceiling only: as many as they need, really.
+  var MAX_POINTS = 30;
+  var POINT_EG = ['10 local breweries', 'Live music', 'Street food', 'Meet the brewers'];
+  /** Boxes for selling points, four to start and more as they need (up to 6 get a box each on the poster; more are set as a list). */
   function pointsFields(points) {
-    var eg = ['10 local breweries', 'Live music', 'Street food', 'Meet the brewers'];
     var out = '';
-    for (var i = 0; i < 4; i++) out += '<input type="text" data-h maxlength="30" value="' + esc(points[i] || '') + '" placeholder="e.g. ' + esc(eg[i]) + '" />';
-    return '<label class="field"><span>Highlights (optional, up to 4: each gets its own box)</span><div class="dzc-points">' + out + '</div></label>';
+    for (var i = 0; i < Math.max(4, points.length); i++) out += pointInput(points[i] || '', i);
+    return (
+      '<div class="field"><span>Highlights (optional: up to 6 get their own box; more are set as a list)</span><div class="dzc-points">' +
+      out +
+      '</div>' +
+      (points.length < MAX_POINTS ? '<button type="button" class="dzc-more" data-more-h>+ Add another</button>' : '') +
+      '</div>'
+    );
+  }
+  function pointInput(v, i) {
+    return '<input type="text" data-h maxlength="40" value="' + esc(v) + '" placeholder="' + (i < 4 ? 'e.g. ' + esc(POINT_EG[i]) : 'Another highlight') + '" />';
+  }
+  /** The "+ Add another" under the highlights: one more box each time. */
+  function bindMorePoints(b, changed) {
+    var more = b.querySelector('[data-more-h]');
+    if (!more) return;
+    more.onclick = function () {
+      var boxes = b.querySelector('.dzc-points');
+      var n = $$('input[data-h]', boxes).length;
+      if (n >= MAX_POINTS) return;
+      boxes.insertAdjacentHTML('beforeend', pointInput('', n));
+      var added = $$('input[data-h]', boxes)[n];
+      if (changed) {
+        added.addEventListener('input', changed);
+      }
+      added.focus();
+      if (n + 1 >= MAX_POINTS) more.remove();
+    };
+  }
+  /** A list (a line-up of bands, the stalls, the times): one per line, as many as they need (60 at most). */
+  function lineupOf(v) {
+    return (Array.isArray(v) ? v : String(v || '').split(/\||\n/))
+      .map(function (x) {
+        return String(x).trim();
+      })
+      .filter(Boolean)
+      .slice(0, 60);
+  }
+  function lineupField(lines) {
+    return (
+      '<label class="field"><span>Line-up or list (optional: one per line, set as a list)</span><textarea data-lineup rows="3" placeholder="e.g. The Shadows 8pm&#10;Red Kites 9pm&#10;Mac &amp; the Jacks 10pm">' +
+      esc(lines.join('\n')) +
+      '</textarea></label>'
+    );
   }
   function pointsFrom(box) {
     return $$('input[data-h]', box)
@@ -1449,6 +1498,7 @@ window.DayliDesigns = function (ctx) {
         '</div>' +
         field('Offer (optional)', '<input type="text" data-f="offer" maxlength="60" value="' + esc(d.offer || '') + '" placeholder="e.g. 20% off if you book by 1 January" />') +
         pointsFields(pointsOf(d.highlights)) +
+        lineupField(lineupOf(d.lineup)) +
         field('Extra line (optional)', '<input type="text" data-f="extra" maxlength="120" value="' + esc(d.extra || '') + '" placeholder="e.g. Bring a bottle" />') +
         '<label class="dzc-check"><input type="checkbox" data-f="qr"' + (f.qr === false ? '' : ' checked') + ' /> A QR code to book or find out more</label>' +
         '<div class="dzc-ideas" data-ideas><span class="muted small">Thinking of ideas to add…</span></div>' +
@@ -1464,10 +1514,11 @@ window.DayliDesigns = function (ctx) {
         'That’s <b>' + (level === 'light' ? 'a little info' : level === 'medium' ? 'some info' : 'lots of info') + '</b>: I’ll show designs with room for all of it.';
       return level;
     };
-    $$('input, select', b).forEach(function (x) {
+    $$('input, select, textarea', b).forEach(function (x) {
       x.addEventListener('input', amount);
       x.addEventListener('change', amount);
     });
+    bindMorePoints(b, amount);
     amount();
     showIdeas(b, amount);
     var get = function (k) {
@@ -1492,6 +1543,7 @@ window.DayliDesigns = function (ctx) {
       var extra = get('extra').value.trim();
       var offer = get('offer').value.trim();
       var points = pointsFrom(b);
+      var lineup = lineupOf(b.querySelector('[data-lineup]').value);
       f.level = amount();
       f.qr = get('qr').checked;
       $$('input, select, button', b).forEach(function (x) {
@@ -1499,8 +1551,8 @@ window.DayliDesigns = function (ctx) {
       });
       f.detailsBox = null;
       f.infoDone = true;
-      f.details = Object.assign({}, f.details, { headline: title, when: when, where: where, price: price, offer: offer, highlights: points.join(' | '), extra: extra });
-      var summary = [title, when, where, price, offer, points.join(', '), extra].filter(Boolean).join(' · ');
+      f.details = Object.assign({}, f.details, { headline: title, when: when, where: where, price: price, offer: offer, highlights: points.join(' | '), lineup: lineup.join(' | '), extra: extra });
+      var summary = [title, when, where, price, offer, points.join(', '), lineup.join(', '), extra].filter(Boolean).join(' · ');
       me(esc(summary));
       consultTurn(
         'The details: title “' +
@@ -1513,6 +1565,7 @@ window.DayliDesigns = function (ctx) {
           price +
           (offer ? ', offer “' + offer + '”' : '') +
           (points.length ? ', highlights: ' + points.join(', ') : '') +
+          (lineup.length ? ', a list to set: ' + lineup.join(', ') : '') +
           (extra ? ', extra line “' + extra + '”' : '') +
           '.',
         true,
@@ -1545,7 +1598,16 @@ window.DayliDesigns = function (ctx) {
       var x = box.querySelector('[data-f="' + k + '"]');
       return x && !x.disabled ? x.value.trim() : '';
     };
-    return ['headline', 'date', 'where'].filter(val).length + (box.querySelector('[data-f="entry"]').value === 'paid' ? 1 : 0) + pointsFrom(box).length + (val('offer') ? 1 : 0) + (val('extra') ? 1 : 0);
+    var list = box.querySelector('[data-lineup]');
+    // A list's lines are short: two count as one thing.
+    return (
+      ['headline', 'date', 'where'].filter(val).length +
+      (box.querySelector('[data-f="entry"]').value === 'paid' ? 1 : 0) +
+      pointsFrom(box).length +
+      (val('offer') ? 1 : 0) +
+      (val('extra') ? 1 : 0) +
+      Math.ceil((list ? lineupOf(list.value).length : 0) / 2)
+    );
   }
   /** Light (up to 5 things), some (6 to 8) or lots (9 or more), as the server picks designs. */
   function levelForWords(n) {
@@ -1587,7 +1649,12 @@ window.DayliDesigns = function (ctx) {
               if (same) same.value = '';
               else {
                 var empty = inputs.filter(function (i) { return !i.value.trim(); })[0];
-                if (!empty) return ctx.toast('That’s 4 highlights: clear one first.');
+                if (!empty && inputs.length < MAX_POINTS) {
+                  b.querySelector('.dzc-points').insertAdjacentHTML('beforeend', pointInput('', inputs.length));
+                  empty = $$('input[data-h]', b)[inputs.length];
+                  empty.addEventListener('input', changed);
+                }
+                if (!empty) return ctx.toast('That’s a lot of highlights: clear one first.');
                 empty.value = v;
               }
             } else {
@@ -1616,6 +1683,12 @@ window.DayliDesigns = function (ctx) {
       consultTurn('I’ve picked: ' + (pack ? 'the event pack (every size)' : sizes.map(function (z) { return z.label; }).join(', ')) + '.', true);
     });
   }
+  /** Every picture they added has been uploaded and they've said how to use it. */
+  function brandingAnswered() {
+    return !(view.form.pics || []).some(function (x) {
+      return !x.ready || !x.use || (x.use === 'asis' && !x.place);
+    });
+  }
   /** Somewhere to add a picture: a framed + in the chat (tap it, or drop a picture on it). */
   function pictureButton() {
     var f = view.form;
@@ -1624,8 +1697,9 @@ window.DayliDesigns = function (ctx) {
         '<button type="button" class="dzc-drop" data-pic aria-label="Add your branding"><span class="dzc-drop-plus" aria-hidden="true">+</span><b>Add your branding</b><small>A logo, a sponsor, a past poster or a photo. Tap here or drop it in.</small></button>' +
         '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px"><button type="button" class="btn primary small" data-brand-done>Done</button><button type="button" class="btn small" data-brand-skip>Skip: I don’t have any</button></div>',
     );
+    f.brandBox = b;
     var finish = function (said) {
-      if ((f.pics || []).some(function (x) { return !x.ready || !x.use || (x.use === 'asis' && !x.place); })) return ctx.toast('Tell me how to use each picture first.');
+      if (!brandingAnswered()) return ctx.toast('Tell me how to use each picture first.');
       $$('[data-brand-done], [data-brand-skip]', b).forEach(function (x) {
         x.disabled = true;
       });
@@ -1672,11 +1746,10 @@ window.DayliDesigns = function (ctx) {
     var pics = (f.pics || []).filter(function (x) {
       return x.use;
     });
-    // Copying a poster's style follows that poster's layout: no choice to make.
+    // Copying a poster's style: its layout unless they picked one of the designs.
     var copying = pics.some(function (x) {
       return x.use === 'style';
     });
-    if (copying) f.layoutId = null;
     var b = ai(
       '<div class="dzc-plan"><div class="dzc-plan-h">Here’s the plan</div>' +
         row('Title', d.headline || (e && e.title)) +
@@ -1685,10 +1758,11 @@ window.DayliDesigns = function (ctx) {
         row('Price', d.price) +
         row('Offer', d.offer) +
         row('Highlights', pointsOf(d.highlights).join(', ')) +
+        row('Line-up', lineupOf(d.lineup).join(', ')) +
         row('Extra line', d.extra) +
         row('Style', f.look) +
         (f.palette && f.palette.length ? '<div class="r"><span>Colours</span><b>' + swatchRow(f.palette) + '</b></div>' : '') +
-        row('Design', copying ? 'Following your poster’s layout' : f.designName || '') +
+        row('Design', f.designName || (copying ? 'Like your poster' : '')) +
         row(
           'Pictures',
           pics
@@ -1820,12 +1894,14 @@ window.DayliDesigns = function (ctx) {
     var pics = (f.pics || []).filter(function (x) {
       return x.use;
     });
-    if (pics.some(function (x) { return x.use === 'style'; })) {
-      f.layoutId = null;
-      f.designDone = true;
-      return showPlan();
-    }
-    var b = ai('Here are 5 designs with room for everything on your poster, in your colours.<div class="dzc-designs" data-designs></div>');
+    // A poster to copy the style of: its own layout is a choice too (first, and chosen).
+    var sample = pics.filter(function (x) {
+      return x.use === 'style';
+    })[0];
+    var b = ai(
+      (sample ? 'Keep your poster’s layout, or pick one of these 5 designs in its style.' : 'Here are 5 designs with room for everything on your poster, in your colours.') +
+        '<div class="dzc-designs" data-designs></div>',
+    );
     f.designBox = b;
     var box = b.querySelector('[data-designs]');
     var state = {
@@ -1856,21 +1932,23 @@ window.DayliDesigns = function (ctx) {
         var list = (res && res.layouts) || [];
         var top = (res && res.top) || (list[0] && list[0].id);
         if (!list.length) return done([]);
-        f.layoutId = top;
+        if (sample) list = [{ id: 'sample', name: 'Like your poster', why: 'its own layout, with your words', url: sample.url }].concat(list);
+        f.layoutId = sample ? 'sample' : top;
         var line = function (l) {
-          return (l.id === top ? 'I’d go with this one' : esc(l.name)) + (l.why ? ': ' + esc(l.why) : '') + '.';
+          return (l.id === 'sample' ? 'Like your poster' : l.id === top ? 'I’d go with this one' : esc(l.name)) + (l.why ? ': ' + esc(l.why) : '') + '.';
         };
         var draw = window.DayliLayoutSketch;
         box.innerHTML =
-          '<p class="dzc-why" data-why>' + line(list.filter(function (l) { return l.id === top; })[0] || list[0]) + '</p>' +
+          '<p class="dzc-why" data-why>' + line(list.filter(function (l) { return l.id === f.layoutId; })[0] || list[0]) + '</p>' +
           '<div class="dzc-lay-g">' +
           list
             .map(function (l) {
+              var on = l.id === f.layoutId;
               return (
-                '<button type="button" class="dzc-lay-t' + (l.id === top ? ' on' : '') + '" data-id="' + esc(l.id) + '" aria-pressed="' + (l.id === top) + '" title="' + esc(l.name) + '">' +
-                draw.sketch(f.palette && f.palette.length ? draw.recolour(l, f.palette) : l, 'des' + l.id) +
+                '<button type="button" class="dzc-lay-t' + (on ? ' on' : '') + '" data-id="' + esc(l.id) + '" aria-pressed="' + on + '" title="' + esc(l.name) + '">' +
+                (l.url ? '<img class="dzc-lay-img" src="' + esc(l.url) + '" alt="" />' : draw.sketch(f.palette && f.palette.length ? draw.recolour(l, f.palette) : l, 'des' + l.id)) +
                 '<b>' + esc(l.name) + '</b>' +
-                (l.id === top ? '<i>Suggested</i>' : '') +
+                (l.id === 'sample' ? '<i>Your poster</i>' : l.id === top && !sample ? '<i>Suggested</i>' : '') +
                 '</button>'
               );
             })
@@ -1890,6 +1968,8 @@ window.DayliDesigns = function (ctx) {
         box.querySelector('[data-use]').onclick = function () {
           var l = list.filter(function (x) { return x.id === f.layoutId; })[0];
           f.designName = l ? l.name : '';
+          // Like their poster: the sample's own layout (no library design).
+          if (f.layoutId === 'sample') f.layoutId = null;
           this.disabled = true;
           me('This design: ' + esc(f.designName));
           done(list, f.layoutId);
@@ -2766,11 +2846,13 @@ window.DayliDesigns = function (ctx) {
         field('price', 'Price', 60) +
         field('offer', 'Offer', 60) +
         pointsFields(pointsOf(d.highlights)) +
+        lineupField(lineupOf(d.lineup)) +
         field('extra', 'Extra line', 120) +
         '<label class="field"><span>QR code goes to</span><input type="url" data-w="qr_url" value="' +
         esc(p.qr_url || '') +
         '" placeholder="https://" /></label><button type="button" class="btn primary small" data-done>Use these words</button></div>',
     );
+    bindMorePoints(b);
     b.querySelector('[data-done]').onclick = function () {
       var out = {};
       var qr;
@@ -2780,6 +2862,8 @@ window.DayliDesigns = function (ctx) {
         else if (i.value.trim()) out[i.dataset.w] = i.value.trim();
       });
       out.highlights = pointsFrom(b);
+      out.lineup = lineupOf(b.querySelector('[data-lineup]').value).join(' | ');
+      b.querySelector('[data-lineup]').disabled = true;
       $$('input[data-h]', b).forEach(function (i) {
         i.disabled = true;
       });
