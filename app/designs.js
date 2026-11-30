@@ -313,14 +313,19 @@ window.DayliDesigns = function (ctx) {
     });
   }
 
-  /** The main colours of a picture (up to 4), for "Colours we found". */
+  /**
+   * A picture's real colours, for the colours step: the commonest strong
+   * colours first (a crowd photo's greys don't count), far apart from each
+   * other, leaving out paper white and ink black; up to 6.
+   */
   function paletteOf(img) {
+    var size = 80;
     var c = document.createElement('canvas');
-    c.width = 48;
-    c.height = 48;
+    c.width = size;
+    c.height = size;
     var g = c.getContext('2d');
-    g.drawImage(img, 0, 0, 48, 48);
-    var data = g.getImageData(0, 0, 48, 48).data;
+    g.drawImage(img, 0, 0, size, size);
+    var data = g.getImageData(0, 0, size, size).data;
     var buckets = {};
     for (var i = 0; i < data.length; i += 4) {
       if (data[i + 3] < 128) continue;
@@ -331,21 +336,39 @@ window.DayliDesigns = function (ctx) {
       b.g += data[i + 1];
       b.b += data[i + 2];
     }
-    var list = Object.keys(buckets)
+    var sat = function (rgb) {
+      var hi = Math.max(rgb[0], rgb[1], rgb[2]);
+      return hi ? (hi - Math.min(rgb[0], rgb[1], rgb[2])) / hi : 0;
+    };
+    var plain = function (rgb) {
+      var hi = Math.max(rgb[0], rgb[1], rgb[2]);
+      var lo = Math.min(rgb[0], rgb[1], rgb[2]);
+      return hi < 40 || (lo > 225 && hi - lo < 20);
+    };
+    var ranked = Object.keys(buckets)
       .map(function (k) {
         var b = buckets[k];
-        return { n: b.n, rgb: [b.r / b.n, b.g / b.n, b.b / b.n] };
+        var rgb = [b.r / b.n, b.g / b.n, b.b / b.n];
+        return { n: b.n, rgb: rgb, score: b.n * (0.15 + sat(rgb)) };
+      })
+      .filter(function (x) {
+        return x.n >= 20 && !plain(x.rgb);
       })
       .sort(function (a, b) {
-        return b.n - a.n;
+        return b.score - a.score;
       });
     var out = [];
-    list.forEach(function (x) {
-      if (out.length >= 4) return;
-      var far = out.every(function (o) {
+    var far = function (x) {
+      return out.every(function (o) {
         return Math.hypot(o[0] - x.rgb[0], o[1] - x.rgb[1], o[2] - x.rgb[2]) > 70;
       });
-      if (far) out.push(x.rgb);
+    };
+    ranked.forEach(function (x) {
+      if (out.length < 6 && sat(x.rgb) >= 0.2 && far(x)) out.push(x.rgb);
+    });
+    // A picture with few strong colours: its commonest others too.
+    ranked.forEach(function (x) {
+      if (out.length < 3 && far(x)) out.push(x.rgb);
     });
     return out.map(function (rgb) {
       return (
@@ -358,6 +381,7 @@ window.DayliDesigns = function (ctx) {
       );
     });
   }
+
 
   // --- posters --------------------------------------------------------------------
 
@@ -1308,17 +1332,8 @@ window.DayliDesigns = function (ctx) {
         f.chat.push({ role: 'assistant', text: reply });
         var b = ai(said(reply));
         if (waiting.length) return consultTurn(waiting.join(' '), true);
-        if (res.make && f.sizes.length && (f.event || f.details.headline) && !needDetails()) return makeIt(f.makeBtn || b);
-        // The details in one short form; then a picture (always asked once); then the plan.
-        if (needDetails()) {
-          if (!f.detailsBox) detailsForm();
-        } else if (!f.picturesAsked && !(f.pics || []).length) {
-          f.picturesAsked = true;
-          pictureButton();
-        } else if (res.widget === 'plan' || res.make) showPlan();
-        else if (res.widget === 'event' && view.events.length) eventChoices();
-        // No answer to go on (it couldn't be read): never stop there, go on to the plan.
-        else if (!res.reply) showPlan();
+        if (res.make && f.sizes.length && f.infoDone && !needDetails()) return makeIt(f.makeBtn || b);
+        nextStep(res);
       },
       function (err) {
         t.remove();
@@ -1331,6 +1346,36 @@ window.DayliDesigns = function (ctx) {
         else stepStyle();
       },
     );
+  }
+  /**
+   * The steps, one after another: what goes on the poster, their branding,
+   * the colours, a design; then the plan. After that, the chat shows the plan
+   * again when Dayli Designer says so (or when its answer couldn't be read).
+   */
+  function nextStep(res) {
+    var f = view.form;
+    res = res || {};
+    if (!f.infoDone) {
+      if (!f.detailsBox) detailsForm();
+      return;
+    }
+    if (!f.brandingDone) {
+      if (!f.picturesAsked) {
+        f.picturesAsked = true;
+        pictureButton();
+      }
+      return;
+    }
+    if (!f.coloursDone) {
+      if (!f.coloursBox) coloursCard();
+      return;
+    }
+    if (!f.designDone) {
+      if (!f.designBox) designsCard();
+      return;
+    }
+    if (res.widget === 'plan' || res.make || !res.reply) showPlan();
+    else if (res.widget === 'event' && view.events.length) eventChoices();
   }
   /** Still missing the essentials (a Dayli event has them all): the title, when and where. */
   function needDetails() {
@@ -1379,18 +1424,22 @@ window.DayliDesigns = function (ctx) {
    */
   function detailsForm() {
     var f = view.form;
-    var d = f.details || {};
+    var e = f.event;
+    // From their Dayli event, when they picked one (what they said in the chat comes first).
+    var fromEvent = e ? eventFields(e) : {};
+    var d = Object.assign({}, fromEvent, f.details || {});
     var paid = d.price && !/free/i.test(d.price);
     var field = function (label, html) {
       return '<label class="field"><span>' + esc(label) + '</span>' + html + '</label>';
     };
     var b = ai(
-      'Pop the details in here:' +
+      (e ? 'Here’s what goes on your poster, from your event.' : 'Here’s what goes on your poster.') +
+        ' Edit anything, tap my ideas to add them, or add your own.' +
         '<div class="dzc-form dzc-details">' +
         field('Title', '<input type="text" data-f="headline" maxlength="60" value="' + esc(d.headline || '') + '" placeholder="e.g. House Party" />') +
         '<div class="dzc-two">' +
-        field('Date', '<input type="date" data-f="date" />') +
-        field('Start time', '<input type="time" data-f="time" />') +
+        field('Date', '<input type="date" data-f="date" value="' + esc(d.date || '') + '" />') +
+        field('Start time', '<input type="time" data-f="time" value="' + esc(d.time || '') + '" />') +
         '</div>' +
         (d.when ? '<p class="muted small dzc-said">You said: ' + esc(d.when) + '</p>' : '') +
         field('Where', '<input type="text" data-f="where" maxlength="120" value="' + esc(d.where || '') + '" placeholder="e.g. 29 Wren Road, London" />') +
@@ -1401,9 +1450,26 @@ window.DayliDesigns = function (ctx) {
         field('Offer (optional)', '<input type="text" data-f="offer" maxlength="60" value="' + esc(d.offer || '') + '" placeholder="e.g. 20% off if you book by 1 January" />') +
         pointsFields(pointsOf(d.highlights)) +
         field('Extra line (optional)', '<input type="text" data-f="extra" maxlength="120" value="' + esc(d.extra || '') + '" placeholder="e.g. Bring a bottle" />') +
+        '<label class="dzc-check"><input type="checkbox" data-f="qr"' + (f.qr === false ? '' : ' checked') + ' /> A QR code to book or find out more</label>' +
+        '<div class="dzc-ideas" data-ideas><span class="muted small">Thinking of ideas to add…</span></div>' +
+        '<p class="dzc-amount" data-amount></p>' +
         '<button type="button" class="btn primary small" data-done>Done</button></div>',
     );
     f.detailsBox = b;
+    // How much goes on it: that decides which designs fit.
+    var amount = function () {
+      var n = infoCount(b);
+      var level = levelForWords(n);
+      b.querySelector('[data-amount]').innerHTML =
+        'That’s <b>' + (level === 'light' ? 'a little info' : level === 'medium' ? 'some info' : 'lots of info') + '</b>: I’ll show designs with room for all of it.';
+      return level;
+    };
+    $$('input, select', b).forEach(function (x) {
+      x.addEventListener('input', amount);
+      x.addEventListener('change', amount);
+    });
+    amount();
+    showIdeas(b, amount);
     var get = function (k) {
       return b.querySelector('[data-f="' + k + '"]');
     };
@@ -1426,10 +1492,13 @@ window.DayliDesigns = function (ctx) {
       var extra = get('extra').value.trim();
       var offer = get('offer').value.trim();
       var points = pointsFrom(b);
+      f.level = amount();
+      f.qr = get('qr').checked;
       $$('input, select, button', b).forEach(function (x) {
         x.disabled = true;
       });
       f.detailsBox = null;
+      f.infoDone = true;
       f.details = Object.assign({}, f.details, { headline: title, when: when, where: where, price: price, offer: offer, highlights: points.join(' | '), extra: extra });
       var summary = [title, when, where, price, offer, points.join(', '), extra].filter(Boolean).join(' · ');
       me(esc(summary));
@@ -1451,6 +1520,94 @@ window.DayliDesigns = function (ctx) {
     };
   }
 
+  /** A Dayli event's details for the form: title, date and time (in its own time zone), place, price. */
+  function eventFields(e) {
+    var out = { headline: e.title || '', where: e.venue_name || '' };
+    if (e.starts_at) {
+      try {
+        var parts = new Intl.DateTimeFormat('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: e.timezone || 'Europe/London' }).formatToParts(new Date(e.starts_at));
+        var get = function (t) {
+          return (parts.filter(function (p) { return p.type === t; })[0] || {}).value || '';
+        };
+        out.date = get('year') + '-' + get('month') + '-' + get('day');
+        out.time = (get('hour') === '24' ? '00' : get('hour')) + ':' + get('minute');
+      } catch (err) {
+        /* leave the date for them */
+      }
+    }
+    if (e.is_free) out.price = 'Free';
+    else if (e.price_from_pence) out.price = (e.currency && e.currency !== 'gbp' ? e.currency.toUpperCase() + ' ' : '£') + (e.price_from_pence % 100 ? (e.price_from_pence / 100).toFixed(2) : e.price_from_pence / 100);
+    return out;
+  }
+  /** How many things go on the poster: the title, when, where and price, each selling point, the offer and the extra line. */
+  function infoCount(box) {
+    var val = function (k) {
+      var x = box.querySelector('[data-f="' + k + '"]');
+      return x && !x.disabled ? x.value.trim() : '';
+    };
+    return ['headline', 'date', 'where'].filter(val).length + (box.querySelector('[data-f="entry"]').value === 'paid' ? 1 : 0) + pointsFrom(box).length + (val('offer') ? 1 : 0) + (val('extra') ? 1 : 0);
+  }
+  /** Light (up to 5 things), some (6 to 8) or lots (9 or more), as the server picks designs. */
+  function levelForWords(n) {
+    return n <= 5 ? 'light' : n <= 8 ? 'medium' : 'busy';
+  }
+  /**
+   * Dayli Designer's ideas for the words, as chips to tap into the form
+   * (selling points into the highlight boxes, an offer, an extra line), and
+   * two palettes for the colours step, kept for later.
+   */
+  function showIdeas(b, changed) {
+    var f = view.form;
+    var box = b.querySelector('[data-ideas]');
+    var said = f.chat
+      .filter(function (m) {
+        return m.role === 'user';
+      })
+      .map(function (m) {
+        return m.text;
+      });
+    invoke({ action: 'poster_ideas', state: { event: f.event ? eventLabel(f.event) : '', details: f.details, notes: f.notes, said: said.slice(-6) } }).then(
+      function (res) {
+        f.ideas = res || {};
+        var chipsHtml = (f.ideas.highlights || [])
+          .map(function (h) {
+            return '<button type="button" class="chip" data-idea="h" data-v="' + esc(h) + '">+ ' + esc(h) + '</button>';
+          })
+          .concat(f.ideas.offer ? ['<button type="button" class="chip" data-idea="offer" data-v="' + esc(f.ideas.offer) + '">+ Offer: ' + esc(f.ideas.offer) + '</button>'] : [])
+          .concat(f.ideas.extra ? ['<button type="button" class="chip" data-idea="extra" data-v="' + esc(f.ideas.extra) + '">+ ' + esc(f.ideas.extra) + '</button>'] : []);
+        if (!chipsHtml.length) return box.remove();
+        box.innerHTML = '<span class="dzc-ideas-h">My ideas: tap to add</span><div class="chips">' + chipsHtml.join('') + '</div>';
+        $$('[data-idea]', box).forEach(function (c) {
+          c.onclick = function () {
+            if (c.disabled) return;
+            var v = c.dataset.v;
+            if (c.dataset.idea === 'h') {
+              var inputs = $$('input[data-h]', b);
+              var same = inputs.filter(function (i) { return i.value.trim() === v; })[0];
+              if (same) same.value = '';
+              else {
+                var empty = inputs.filter(function (i) { return !i.value.trim(); })[0];
+                if (!empty) return ctx.toast('That’s 4 highlights: clear one first.');
+                empty.value = v;
+              }
+            } else {
+              var input = b.querySelector('[data-f="' + c.dataset.idea + '"]');
+              input.value = input.value.trim() === v ? '' : v;
+            }
+            var on = c.dataset.idea === 'h' ? $$('input[data-h]', b).some(function (i) { return i.value.trim() === v; }) : b.querySelector('[data-f="' + c.dataset.idea + '"]').value.trim() === v;
+            c.classList.toggle('on', on);
+            c.textContent = (on ? '✓ ' : '+ ') + (c.dataset.idea === 'offer' ? 'Offer: ' : '') + v;
+            changed();
+          };
+        });
+      },
+      function () {
+        f.ideas = {};
+        box.remove();
+      },
+    );
+  }
+
   /** The size picker, with Dayli Designer's suggestions ticked. */
   function consultSizes() {
     var f = view.form;
@@ -1461,13 +1618,30 @@ window.DayliDesigns = function (ctx) {
   }
   /** Somewhere to add a picture: a framed + in the chat (tap it, or drop a picture on it). */
   function pictureButton() {
+    var f = view.form;
     var b = ai(
-      'Got a picture to use? A poster whose style you like, your own photo to turn into the artwork, or a logo.' +
-        '<button type="button" class="dzc-drop" data-pic aria-label="Add a picture"><span class="dzc-drop-plus" aria-hidden="true">+</span><b>Add a picture</b><small>A poster you like, your own photo, or a logo. Tap here or drop it in.</small></button>' +
-        chips([{ k: 'No pictures, thanks', label: 'No pictures, thanks' }], 'qr'),
+      'Got any branding? Your logo, sponsors’ logos, a past poster or photos. I’ll take your colours from them and put each one where you say.' +
+        '<button type="button" class="dzc-drop" data-pic aria-label="Add your branding"><span class="dzc-drop-plus" aria-hidden="true">+</span><b>Add your branding</b><small>A logo, a sponsor, a past poster or a photo. Tap here or drop it in.</small></button>' +
+        '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px"><button type="button" class="btn primary small" data-brand-done>Done</button><button type="button" class="btn small" data-brand-skip>Skip: I don’t have any</button></div>',
     );
+    var finish = function (said) {
+      if ((f.pics || []).some(function (x) { return !x.ready || !x.use || (x.use === 'asis' && !x.place); })) return ctx.toast('Tell me how to use each picture first.');
+      $$('[data-brand-done], [data-brand-skip]', b).forEach(function (x) {
+        x.disabled = true;
+      });
+      f.brandingDone = true;
+      me(esc(said));
+      nextStep();
+    };
+    b.querySelector('[data-brand-done]').onclick = function () {
+      finish((f.pics || []).length ? 'That’s my branding' : 'No branding');
+    };
+    b.querySelector('[data-brand-skip]').onclick = function () {
+      finish('No branding');
+    };
     var drop = b.querySelector('[data-pic]');
     drop.onclick = function () {
+      if (f.brandingDone) return;
       $('#dzc-file').click();
     };
     drop.ondragover = function (e) {
@@ -1513,6 +1687,8 @@ window.DayliDesigns = function (ctx) {
         row('Highlights', pointsOf(d.highlights).join(', ')) +
         row('Extra line', d.extra) +
         row('Style', f.look) +
+        (f.palette && f.palette.length ? '<div class="r"><span>Colours</span><b>' + swatchRow(f.palette) + '</b></div>' : '') +
+        row('Design', copying ? 'Following your poster’s layout' : f.designName || '') +
         row(
           'Pictures',
           pics
@@ -1521,7 +1697,6 @@ window.DayliDesigns = function (ctx) {
             })
             .join('; '),
         ) +
-        (copying ? '' : '<div class="dzc-lay" data-lay></div>') +
         row('Making', 'An A4 poster') +
         row(
           'Add after',
@@ -1539,7 +1714,6 @@ window.DayliDesigns = function (ctx) {
         '</button><button type="button" class="btn" data-change>Change something</button></div>',
     );
     f.planShown = true;
-    if (!copying) layoutChoice(b.querySelector('[data-lay]'), pics);
     f.makeBtn = b.querySelector('[data-make]');
     f.makeBtn.onclick = function () {
       makeIt(this);
@@ -1552,120 +1726,177 @@ window.DayliDesigns = function (ctx) {
     };
   }
 
+  // Palettes for when Dayli Designer's own ideas aren't there.
+  var BRIGHT = ['#1fa2ff', '#ffcf3a', '#ff5a36', '#2ec27e', '#8e5cff'];
+  var MUTED = ['#f3e6cc', '#22313f', '#c27c3a', '#8a3b2e', '#6d7f6a'];
+  function swatchRow(pal) {
+    return '<span class="dzc-sw">' + pal.map(function (c) { return '<i style="background:' + esc(c) + '"></i>'; }).join('') + '</span>';
+  }
   /**
-   * The layout, on the plan: Dayli Designer picks six from the layout library
-   * for what they've told it (its pick first and chosen), drawn as sketches;
-   * they tap another to change it. Without an answer, Dayli lays it out itself.
+   * The colours: their branding's (read from what they added), bright, soft
+   * and muted (Dayli Designer's for the event), their own, or Dayli's choice.
    */
-  function layoutChoice(box, pics) {
+  function coloursCard() {
     var f = view.form;
-    var d = f.details || {};
-    var state = {
-      event: f.event ? eventLabel(f.event) + (f.event.category ? ' (' + String(f.event.category).replace(/_/g, ' ') + ')' : '') : '',
-      details: d,
-      look: f.look,
-      notes: f.notes,
-      photo: pics.some(function (x) {
-        return x.use === 'subject';
-      }),
-      logo: pics.some(function (x) {
-        return x.use === 'asis' && x.place && x.place.role === 'logo';
-      }),
-    };
-    var key = JSON.stringify(state);
-    var head = function (line) {
-      return '<div class="dzc-lay-h"><span>Layout</span><small data-why>' + line + '</small></div>';
-    };
-    var byId = function (list, id) {
-      return list.filter(function (l) {
-        return l.id === id;
-      })[0];
-    };
-    // Two of each: a little, some and lots of information on the poster.
-    var LEVELS = [
-      ['light', 'A little info'],
-      ['medium', 'Some info'],
-      ['busy', 'Lots of info'],
-    ];
-    var draw = function (list, top) {
-      if (!list.length) {
-        box.hidden = true;
-        f.layoutId = null;
-        return;
-      }
-      if (!byId(list, top)) top = list[0].id;
-      if (!byId(list, f.layoutId)) f.layoutId = top;
-      var why = function (l) {
-        return l.id === top ? 'Picked for you' + (l.why ? ': ' + esc(l.why) : '') + '. Tap another to change it.' : esc(l.name) + (l.why ? ': ' + esc(l.why) : '') + '.';
-      };
-      var tile = function (l) {
-        return (
-          '<button type="button" class="dzc-lay-t' +
-          (l.id === f.layoutId ? ' on' : '') +
-          '" data-id="' +
-          esc(l.id) +
-          '" aria-pressed="' +
-          (l.id === f.layoutId) +
-          '" title="' +
-          esc(l.name) +
-          '">' +
-          window.DayliLayoutSketch.sketch(l, 'lay' + l.id) +
-          '<b>' +
-          esc(l.name) +
-          '</b>' +
-          (l.id === top ? '<i>Suggested</i>' : '') +
-          '</button>'
-        );
-      };
-      // Older answers had no levels: one group.
-      var groups = LEVELS.map(function (lv) {
-        return [
-          lv[1],
-          list.filter(function (l) {
-            return l.level === lv[0];
-          }),
-        ];
-      }).filter(function (g) {
-        return g[1].length;
-      });
-      if (!groups.length) groups = [['', list]];
-      box.innerHTML =
-        head(why(byId(list, f.layoutId))) +
-        '<div class="dzc-lay-g">' +
-        groups
-          .map(function (g) {
-            return '<div class="dzc-lay-col">' + (g[0] ? '<div class="dzc-lay-lv">' + esc(g[0]) + '</div>' : '') + g[1].map(tile).join('') + '</div>';
+    var ideas = f.ideas || {};
+    var brand = f.brand || [];
+    var opts = [];
+    if (brand.length >= 2) opts.push({ k: 'brand', name: 'Your branding', hint: 'The colours from what you added', pal: brand, words: 'their branding colours' });
+    opts.push({ k: 'bright', name: 'Bright and colourful', hint: 'Big, bold colours that pop from across a room', pal: (ideas.bright || []).length >= 3 ? ideas.bright : BRIGHT, words: 'bright and colourful' });
+    opts.push({ k: 'muted', name: 'Soft and muted', hint: 'Softer, classic colours', pal: (ideas.muted || []).length >= 3 ? ideas.muted : MUTED, words: 'soft and muted' });
+    opts.push({ k: 'own', name: 'My own colours', hint: 'Pick them', pal: null, words: 'their own colours' });
+    opts.push({ k: 'dayli', name: 'Let Dayli choose', hint: 'Colours to suit the event', pal: [], words: '' });
+    var pick = opts[0].k;
+    var own = (brand.length >= 3 ? brand : opts[0].pal || BRIGHT).slice(0, 4);
+    while (own.length < 3) own.push('#ffffff');
+    var b = ai(
+      (brand.length >= 2 ? 'Pick your colours. The first set is from your branding.' : 'Pick your colours.') +
+        '<div class="dzc-colours">' +
+        opts
+          .map(function (o, i) {
+            return (
+              '<button type="button" class="dzc-opt' + (o.k === pick ? ' on' : '') + '" data-c="' + o.k + '" aria-pressed="' + (o.k === pick) + '">' +
+              '<span class="dzc-opt-h"><span class="dzc-rd"></span><b>' + esc(o.name) + '</b>' + (i === 0 ? '<i>Suggested</i>' : '') + '</span>' +
+              '<small>' + esc(o.hint) + '</small>' +
+              (o.pal && o.pal.length ? swatchRow(o.pal) : '') +
+              (o.k === 'own' ? '<span class="dzc-own">' + own.map(function (c, j) { return '<input type="color" data-own="' + j + '" value="' + esc(c) + '" aria-label="Colour ' + (j + 1) + '" />'; }).join('') + '</span>' : '') +
+              '</button>'
+            );
           })
           .join('') +
-        '</div>';
-      $$('.dzc-lay-t', box).forEach(function (t) {
-        t.onclick = function () {
-          if (view.busy) return;
-          f.layoutId = t.dataset.id;
-          $$('.dzc-lay-t', box).forEach(function (x) {
-            x.classList.toggle('on', x === t);
-            x.setAttribute('aria-pressed', String(x === t));
-          });
-          box.querySelector('[data-why]').innerHTML = why(byId(list, t.dataset.id));
-        };
+        '</div><button type="button" class="btn primary small" data-colours>Use these colours</button>',
+    );
+    f.coloursBox = b;
+    var choose = function (k) {
+      pick = k;
+      $$('.dzc-opt', b).forEach(function (x) {
+        x.classList.toggle('on', x.dataset.c === k);
+        x.setAttribute('aria-pressed', String(x.dataset.c === k));
       });
     };
-    // The same answers as last time: the same six.
-    if (f.layouts && f.layoutsKey === key) return draw(f.layouts, f.layoutsTop);
-    var waiting = '';
-    LEVELS.forEach(function (lv) {
-      waiting += '<div class="dzc-lay-col"><div class="dzc-lay-lv">' + lv[1] + '</div><span class="dzc-lay-t wait"></span><span class="dzc-lay-t wait"></span></div>';
+    $$('.dzc-opt', b).forEach(function (x) {
+      x.onclick = function () {
+        if (!f.coloursDone) choose(x.dataset.c);
+      };
     });
-    box.innerHTML = head('Picking layouts for your event…') + '<div class="dzc-lay-g">' + waiting + '</div>';
+    $$('input[data-own]', b).forEach(function (x) {
+      x.addEventListener('input', function () {
+        choose('own');
+      });
+      x.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        choose('own');
+      });
+    });
+    b.querySelector('[data-colours]').onclick = function () {
+      var o = opts.filter(function (x) {
+        return x.k === pick;
+      })[0];
+      f.palette =
+        pick === 'own'
+          ? $$('input[data-own]', b).map(function (x) {
+              return x.value.toLowerCase();
+            })
+          : (o.pal || []).slice(0, 6);
+      f.colourWords = o.words;
+      f.coloursDone = true;
+      f.coloursBox = null;
+      $$('button, input', b).forEach(function (x) {
+        x.disabled = true;
+      });
+      me(esc(o.name) + (f.palette.length ? ' ' + swatchRow(f.palette) : ''));
+      nextStep();
+    };
+  }
+
+  /**
+   * A design: five from the layout library with room for what goes on the
+   * poster (its level), picked by Dayli Designer for the event and drawn in
+   * their colours, its choice first. Copying a sample's style follows the
+   * sample's own layout, so there's no choice then.
+   */
+  function designsCard() {
+    var f = view.form;
+    var pics = (f.pics || []).filter(function (x) {
+      return x.use;
+    });
+    if (pics.some(function (x) { return x.use === 'style'; })) {
+      f.layoutId = null;
+      f.designDone = true;
+      return showPlan();
+    }
+    var b = ai('Here are 5 designs with room for everything on your poster, in your colours.<div class="dzc-designs" data-designs></div>');
+    f.designBox = b;
+    var box = b.querySelector('[data-designs]');
+    var state = {
+      event: f.event ? eventLabel(f.event) + (f.event.category ? ' (' + String(f.event.category).replace(/_/g, ' ') + ')' : '') : '',
+      details: f.details || {},
+      look: f.look,
+      notes: f.notes,
+      level: f.level || 'medium',
+      colours: f.colourWords || '',
+      photo: pics.some(function (x) { return x.use === 'subject'; }),
+      logo: pics.some(function (x) { return x.use === 'asis' && x.place && x.place.role === 'logo'; }),
+    };
+    var waiting = '';
+    for (var i = 0; i < 5; i++) waiting += '<span class="dzc-lay-t wait"></span>';
+    box.innerHTML = '<div class="dzc-lay-g">' + waiting + '</div>';
+    var done = function (list, top) {
+      f.designDone = true;
+      f.designBox = null;
+      if (!list.length) {
+        f.layoutId = null;
+        ai('I couldn’t fetch the designs just now, so I’ll lay it out myself.');
+        return showPlan();
+      }
+      showPlan();
+    };
     invoke({ action: 'poster_layouts', state: state }).then(
       function (res) {
-        f.layouts = (res && res.layouts) || [];
-        f.layoutsTop = (res && res.top) || '';
-        f.layoutsKey = key;
-        draw(f.layouts, f.layoutsTop);
+        var list = (res && res.layouts) || [];
+        var top = (res && res.top) || (list[0] && list[0].id);
+        if (!list.length) return done([]);
+        f.layoutId = top;
+        var line = function (l) {
+          return (l.id === top ? 'I’d go with this one' : esc(l.name)) + (l.why ? ': ' + esc(l.why) : '') + '.';
+        };
+        var draw = window.DayliLayoutSketch;
+        box.innerHTML =
+          '<p class="dzc-why" data-why>' + line(list.filter(function (l) { return l.id === top; })[0] || list[0]) + '</p>' +
+          '<div class="dzc-lay-g">' +
+          list
+            .map(function (l) {
+              return (
+                '<button type="button" class="dzc-lay-t' + (l.id === top ? ' on' : '') + '" data-id="' + esc(l.id) + '" aria-pressed="' + (l.id === top) + '" title="' + esc(l.name) + '">' +
+                draw.sketch(f.palette && f.palette.length ? draw.recolour(l, f.palette) : l, 'des' + l.id) +
+                '<b>' + esc(l.name) + '</b>' +
+                (l.id === top ? '<i>Suggested</i>' : '') +
+                '</button>'
+              );
+            })
+            .join('') +
+          '</div><button type="button" class="btn primary small" data-use>Use this design</button>';
+        $$('.dzc-lay-t', box).forEach(function (t) {
+          t.onclick = function () {
+            if (f.designDone || view.busy) return;
+            f.layoutId = t.dataset.id;
+            $$('.dzc-lay-t', box).forEach(function (x) {
+              x.classList.toggle('on', x === t);
+              x.setAttribute('aria-pressed', String(x === t));
+            });
+            box.querySelector('[data-why]').innerHTML = line(list.filter(function (l) { return l.id === t.dataset.id; })[0]);
+          };
+        });
+        box.querySelector('[data-use]').onclick = function () {
+          var l = list.filter(function (x) { return x.id === f.layoutId; })[0];
+          f.designName = l ? l.name : '';
+          this.disabled = true;
+          me('This design: ' + esc(f.designName));
+          done(list, f.layoutId);
+        };
       },
       function () {
-        draw([]);
+        done([]);
       },
     );
   }
@@ -1907,8 +2138,9 @@ window.DayliDesigns = function (ctx) {
           if (!img) return;
           pic.w = img.naturalWidth;
           pic.h = img.naturalHeight;
+          f.brand = f.brand || [];
           paletteOf(img).forEach(function (c) {
-            if (f.palette.length < 4 && f.palette.indexOf(c) < 0) f.palette.push(c);
+            if (f.brand.length < 6 && f.brand.indexOf(c) < 0) f.brand.push(c);
           });
         });
         sb.storage
@@ -1996,7 +2228,7 @@ window.DayliDesigns = function (ctx) {
         height_mm: main.h,
         sizes: (f.pack ? L().PACK : f.sizes.map(function (z) { return z.key; })).filter(function (k) { return k !== 'custom'; }),
         look: f.look,
-        notes: f.notes.join('. '),
+        notes: f.notes.concat(f.colourWords ? ['Colours: ' + f.colourWords] : []).join('. '),
         palette: f.palette,
         references: f.refs,
         subject: f.subject || null,

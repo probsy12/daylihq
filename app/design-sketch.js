@@ -170,5 +170,56 @@ window.DayliLayoutSketch = (function () {
       '</svg>'
     );
   }
-  return { sketch: sketch };
+  /**
+   * A layout in someone's colours, to preview it: its colours, darkest to
+   * lightest, swapped for theirs (the background takes their first colour).
+   */
+  function recolour(spec, palette) {
+    var pal = (palette || []).filter(function (c) {
+      return hex(c, null);
+    });
+    if (!pal.length || !spec) return spec;
+    var light = function (c) {
+      var n = parseInt(c.slice(1), 16);
+      return 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255);
+    };
+    var bgs = ((spec.background && spec.background.colours) || []).filter(function (c) {
+      return hex(c, null);
+    });
+    var used = bgs.concat(
+      (spec.parts || [])
+        .filter(function (p) {
+          return p.kind !== 'title' && p.kind !== 'text' && hex(p.colour, null);
+        })
+        .map(function (p) {
+          return p.colour;
+        }),
+    );
+    used = used
+      .filter(function (c, i) {
+        return used.indexOf(c) === i;
+      })
+      .sort(function (a, b) {
+        return light(a) - light(b);
+      });
+    var sorted = pal.slice().sort(function (a, b) {
+      return light(a) - light(b);
+    });
+    var map = {};
+    used.forEach(function (c, i) {
+      map[c] = sorted[Math.round((i * (sorted.length - 1)) / Math.max(1, used.length - 1))];
+    });
+    if (bgs[0]) map[bgs[0]] = pal[0];
+    return Object.assign({}, spec, {
+      background: Object.assign({}, spec.background, {
+        colours: bgs.map(function (c) {
+          return map[c] || c;
+        }),
+      }),
+      parts: (spec.parts || []).map(function (p) {
+        return p.kind !== 'title' && p.kind !== 'text' && map[p.colour] ? Object.assign({}, p, { colour: map[p.colour] }) : p;
+      }),
+    });
+  }
+  return { sketch: sketch, recolour: recolour };
 })();

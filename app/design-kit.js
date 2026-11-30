@@ -13,7 +13,7 @@ window.DayliDesignKit = (function () {
  * and Dayli HQ (drawing the kit, cleaning what the AI wrote): pure, no Deno.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.LAYOUT_PICK_PROMPT = exports.LAYOUT_LEVELS = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
+exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.IDEAS_PROMPT = exports.DESIGN_PICK_PROMPT = exports.LAYOUT_PICK_PROMPT = exports.LAYOUT_LEVELS = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
 exports.posterFrame = posterFrame;
 exports.posterSystem = posterSystem;
 exports.posterWords = posterWords;
@@ -39,6 +39,10 @@ exports.libraryLayout = libraryLayout;
 exports.layoutLoad = layoutLoad;
 exports.layoutLevel = layoutLevel;
 exports.layoutLine = layoutLine;
+exports.levelForWords = levelForWords;
+exports.layoutsForLevel = layoutsForLevel;
+exports.fiveDesigns = fiveDesigns;
+exports.ideasFrom = ideasFrom;
 exports.layoutPicks = layoutPicks;
 exports.layoutsByScore = layoutsByScore;
 exports.levelFor = levelFor;
@@ -683,6 +687,87 @@ ${lines.join('\n')}
 
 Reply with JSON only: {"picks": [{"id": "the id", "why": "why it suits their event, under 12 words, said to them"}], "top": "the id of your choice"}`;
 exports.LAYOUT_PICK_PROMPT = LAYOUT_PICK_PROMPT;
+/** Dayli Designer picks five designs that suit the event, all with room for what goes on it. */
+const DESIGN_PICK_PROMPT = (info, lines) => `An organiser is making a poster for their event. What they have told Dayli:
+${info}
+
+Choose the 5 layouts below that would make the best poster for THIS event, best first:
+- they suit the kind of event, its audience and its feel (and any look and colours they chose);
+- they have room for what goes on it: selling-point boxes for their highlights, an offer badge if they have an offer, a photo-led layout if their own photo will be the artwork;
+- the five are different from each other (different families and arrangements), so it is a real choice.
+Then say which ONE you would choose for them ("top").
+
+The layouts (id | level | family | name | mood | suits | room for):
+${lines.join('\n')}
+
+Reply with JSON only: {"picks": [{"id": "the id", "why": "why it suits their event, under 12 words, said to them"}], "top": "the id of your choice"}`;
+exports.DESIGN_PICK_PROMPT = DESIGN_PICK_PROMPT;
+/** The level for how much goes on the poster: its items (title, when, where, price, each selling point, the offer, the extra line). */
+function levelForWords(n) {
+    return n <= 5 ? 'light' : n <= 8 ? 'medium' : 'busy';
+}
+/** The library layouts for a level (with the next level's added when there are few), for Dayli Designer to choose from. */
+function layoutsForLevel(library, level) {
+    const own = library.filter((l) => layoutLevel(l) === level);
+    if (own.length >= 10)
+        return own;
+    const near = level === 'medium' ? ['light', 'busy'] : ['medium'];
+    return [...own, ...library.filter((l) => near.includes(layoutLevel(l)))];
+}
+/** Five designs from the candidates: Dayli Designer's picks, topped up from `ranked` (different families first), and its choice. */
+function fiveDesigns(candidates, picks, ranked, top) {
+    var _a, _b;
+    const out = [];
+    for (const p of picks) {
+        const l = candidates.find((x) => x.id === p.id);
+        if (l && out.length < 5 && !out.some((o) => o.layout.id === l.id))
+            out.push({ layout: l, why: p.why });
+    }
+    const rest = ranked.filter((l) => candidates.includes(l) && !out.some((o) => o.layout.id === l.id));
+    for (const l of rest)
+        if (out.length < 5 && !out.some((o) => o.layout.family === l.family))
+            out.push({ layout: l, why: '' });
+    for (const l of rest)
+        if (out.length < 5 && !out.some((o) => o.layout.id === l.id))
+            out.push({ layout: l, why: '' });
+    return { layouts: out, top: out.some((o) => o.layout.id === top) ? top : ((_b = (_a = out[0]) === null || _a === void 0 ? void 0 : _a.layout.id) !== null && _b !== void 0 ? _b : '') };
+}
+/** Dayli Designer's ideas for the words, and two colour palettes for the event. */
+const IDEAS_PROMPT = (info) => `An organiser is making a poster for their event. What they have told Dayli:
+${info}
+
+Suggest, as a marketing expert, words that would sell it on the poster, using only what fits what they said (never invent facts like prices, dates, names or numbers they didn't give: a suggestion like "Live music" is fine only if it's clearly part of the event; otherwise suggest general draws such as "Family friendly" or "All welcome"):
+- highlights: up to 6 short selling points (each under 30 characters) for boxes or badges;
+- offer: one short special-offer idea they could run, or "" if none suits;
+- extra: one short extra line (under 60 characters), or "".
+And two colour palettes for this event's poster, 5 colours each as hex codes:
+- bright: big, bold, cheerful colours that pop from across a room;
+- muted: softer, classic colours.
+Reply with JSON only: {"highlights": [], "offer": "", "extra": "", "bright": ["#rrggbb"], "muted": ["#rrggbb"]}`;
+exports.IDEAS_PROMPT = IDEAS_PROMPT;
+/** Haiku's reply to IDEAS_PROMPT, made safe. */
+function ideasFrom(reply) {
+    const none = { highlights: [], offer: '', extra: '', bright: [], muted: [] };
+    const start = reply.indexOf('{');
+    const end = reply.lastIndexOf('}');
+    if (start < 0 || end < start)
+        return none;
+    try {
+        const v = JSON.parse(reply.slice(start, end + 1));
+        const text = (x, max) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+        const hexes = (x) => Array.isArray(x) ? [...new Set(x.filter((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)).map((c) => c.toLowerCase()))].slice(0, 6) : [];
+        return {
+            highlights: Array.isArray(v.highlights) ? [...new Set(v.highlights.map((h) => text(h, 30)).filter(Boolean))].slice(0, 6) : [],
+            offer: text(v.offer, 60),
+            extra: text(v.extra, 60),
+            bright: hexes(v.bright),
+            muted: hexes(v.muted),
+        };
+    }
+    catch {
+        return none;
+    }
+}
 /** The picks in Haiku's reply that are real layouts (at most six), and its choice among them. */
 function layoutPicks(reply, ids) {
     var _a, _b;
@@ -803,7 +888,11 @@ function artAsk(opts) {
                 ? `This is a sample event poster. Write a prompt for an image AI that will paint the artwork for a NEW poster with the same LAYOUT and the same style, for this event: ${opts.event}. The image AI won't see the sample, so describe it fully. (1) The layout, part by part with where each sits (top, centre, bottom-left...) and how big: the hero picture, the background (for example a photo of a crowd, sky, a pattern), and every area that holds lettering in the sample: the title's shape (curved round a ring, in a banner, stacked), the boxes, badges, panels, ribbons and strips, with their shapes and colours. (2) The style: the textures, colours, lighting, technique (illustration, 3D, photo, collage...), the props and decorations. Every area that holds lettering in the sample is painted EMPTY (a plain ring band, blank banners, blank coloured boxes and badges) for Dayli to set this event's words in, and each is big enough for bold words that can be read from across a room. Only keep areas that one of this event's words will fill: exactly one box or badge per selling point, and leave out the sample's extras (sponsor or logo roundels, extra boxes). Change the hero picture and props to suit this event where they differ.`
                 : `Write a prompt for an image AI that will paint a striking, professional poster for this event: ${opts.event}.`,
         opts.look ? `The organiser's chosen look: ${opts.look}.` : '',
-        ((_b = opts.colours) === null || _b === void 0 ? void 0 : _b.length) ? `Colours they like: ${opts.colours.join(', ')}.` : '',
+        ((_b = opts.colours) === null || _b === void 0 ? void 0 : _b.length)
+            ? `The poster's colours, chosen by the organiser: ${opts.colours.join(', ')}. Name these colours (with their hex codes) in the prompt and say the artwork uses them as its main colours, clean and true.`
+            : '',
+        "Unless the organiser asked for vintage, rustic or retro, say the finish is clean and crisp: no faded, aged, distressed, rusty, scratched or sepia look." +
+            (opts.hasSample && !opts.hasSubject ? " Describe the sample's real colours (with hex codes): never call them muted or rustic unless they are." : ''),
         opts.notes ? `The organiser says: ${opts.notes}` : '',
         opts.words ? `The words Dayli will set on it afterwards: ${opts.words}. Leave room for them${followSample ? " in the sample's kinds of lettering areas (as many boxes or badges as there are selling points)" : ''}.` : '',
         followSample
@@ -878,7 +967,9 @@ ${pictures
 }
 /** Haiku sets the words on the artwork (an SVG of lettering only). */
 function letteringSystem(frame, hasSample, paintedTitle, pictures = [], extra = {}) {
+    var _a;
     const qr = frame.qr;
+    const palette = ((_a = extra.palette) !== null && _a !== void 0 ? _a : []).filter((c) => /^#[0-9a-f]{6}$/i.test(c));
     const parts = extra.parts;
     return `You are a typographer setting the words on a finished poster. The FIRST attached image is the artwork${paintedTitle ? `, with the title "${paintableTitle(paintedTitle)}" already painted into it (never set the title again)` : ' (no words yet)'}: Dayli stretches it to fill the whole page, viewBox 0 0 ${frame.w} ${frame.h}.${hasSample ? ' The SECOND attached image is the sample poster whose lettering style to follow.' : ''}
 
@@ -892,7 +983,8 @@ Rules:
 - Fill every empty banner, box, badge and ring the artwork has with one of the words (an empty one looks unfinished): use a spare one for the date, place or price.
 - Every word must be easy to read in full. Small lines (the date, place, price and selling points) never sit over the busy hero picture or its props: put them on calm areas, the artwork's bands, boxes or panels, or on a solid band you draw behind them. Nothing may be hidden behind, or lost in, the picture.
 - Fonts (already loaded; family names exactly): tall and condensed "Bebas", "Anton", "Oswald"; heavy sans "Archivo", "Montserrat", "Poppins", "SansB" (rounded); scripts and handwriting "Script" (brush), "Lobster" (retro), "Dancing" (flowing), "Vibes" (elegant, weddings and galas), "Shrikhand" (fat retro), "Marker" (felt pen), "Caveat" (handwriting); serifs "Slab", "Ultra" (fat vintage slab), "Abril", "Playfair", "DMSerif", "Cinzel" (classical capitals); display "Bangers" (comic), "Monoton" (neon outline, big words only), "Righteous" (retro), "Bungee" (signage), "Fredoka" (rounded, children's events), "Stencil" (military, sport); seasonal "Festive" (Christmas only), "Creepster" (Halloween only), "Western" (western only). ${hasSample ? "Match the sample's lettering: tall narrow capitals → Bebas, Anton or Oswald; wide heavy sans → Archivo, Montserrat or Poppins; handwritten or script accents → Script, Lobster, Dancing, Vibes or Marker; slab or vintage → Slab or Ultra; elegant serif → Abril, Playfair, DMSerif or Cinzel; neon → Monoton or Righteous." : 'Pick what suits the event: parties, gigs and nights out → Bebas, Anton or Archivo with a Script, Lobster or Shrikhand accent; fairs, markets and pubs → Slab or Ultra; children\'s events → Fredoka or Bangers; formal events → Playfair, Abril, Cinzel or Vibes.'} Use "Western" ONLY for western, country, rodeo or saloon events, "Festive" only for Christmas and "Creepster" only for Halloween. Two fonts is best; never more than three. A short Script accent line (a few words) is a good way to add energy when it suits.
-- Strong contrast with what is behind every word (an outline with paint-order="stroke" or a shadow when the artwork is busy). Keep every word at least ${frame.margin} units from the edges${frame.bottomClear ? `, and out of the bottom ${frame.bottomClear + frame.margin} units (hidden by the banner's stand)` : ''}. Long lines get textLength with lengthAdjust="spacingAndGlyphs". Words never overlap each other.
+${palette.length ? `- Colours: the organiser chose these colours: ${palette.join(', ')}. Set the words in them (plus white, or a very dark shade of one of them, for contrast), keep them clean and bright, and never fade or age the lettering.
+` : ''}- Strong contrast with what is behind every word (an outline with paint-order="stroke" or a shadow when the artwork is busy). Keep every word at least ${frame.margin} units from the edges${frame.bottomClear ? `, and out of the bottom ${frame.bottomClear + frame.margin} units (hidden by the banner's stand)` : ''}. Long lines get textLength with lengthAdjust="spacingAndGlyphs". Words never overlap each other.
 ${qr ? `- Dayli puts a white QR code at x=${qr.x} y=${qr.y}, ${qr.size} square: keep words out of it, and put "SCAN TO BOOK" centred just below it.\n` : ''}- The organiser may have placed things by hand (<g data-dz ...> with a transform) and added their own pictures (<image data-upload="...">): keep their pictures exactly as they are, and keep things where they put them unless asked to move them.
 ${placingRule(frame, pictures)}- No <script>, <foreignObject>, links or external files, and no other new <image> elements.`;
 }
@@ -934,6 +1026,8 @@ How to work:
 - Keep it to about five questions in all. Never mention prices or credits (Dayli shows those).
 
 Sizes Dayli can make (key: name): ${sizes.join('; ')}.
+
+The screen walks them through what goes on the poster (a checklist with your suggestions), their branding (logos, past posters, photos), the colours and a choice of designs, one after another, so never ask about those in the chat: talk about their ideas, the feel and who it's for, briefly.
 
 Reply with JSON only, no other text. Inside the text, quote things with curly quotes (“like this”), never straight double quotes:
 {"reply": "what you say now", "chips": [], "widget": "none" | "event" | "sizes" | "pictures" | "plan", "details": {"headline": "", "when": "", "where": "", "price": "", "offer": "", "highlights": ["up to 4"], "extra": ""}, "sizes": ["keys you suggest or they chose"], "look": "the style in 2 to 4 words", "notes": ["each thing the designer should know: who it's for, the feel, colours, what the picture should show, ideas they agreed"], "make": false}
