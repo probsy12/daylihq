@@ -745,6 +745,11 @@ window.DayliDesigns = function (ctx) {
       '<div class="dzc-empty" style="width:' + d.w + 'px;height:' + d.h + 'px"><div>Your ' + esc(size.label) + ' appears here</div></div>';
     caption(size);
   }
+  /** On a phone (the poster above the chat): scrolls up to the poster. */
+  function showStage() {
+    var s = $('#dzc-stage');
+    if (s && window.matchMedia && window.matchMedia('(max-width: 860px)').matches) s.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
   /** While the artwork is painted: the sample, blurred, washing in. */
   function paintingStage(size, sample) {
     var d = stageSize(frameOf(size));
@@ -1312,6 +1317,8 @@ window.DayliDesigns = function (ctx) {
           pictureButton();
         } else if (res.widget === 'plan' || res.make) showPlan();
         else if (res.widget === 'event' && view.events.length) eventChoices();
+        // No answer to go on (it couldn't be read): never stop there, go on to the plan.
+        else if (!res.reply) showPlan();
       },
       function (err) {
         t.remove();
@@ -1974,6 +1981,7 @@ window.DayliDesigns = function (ctx) {
       st.set(0);
       pill(f.subject ? 'Reading your photo…' : f.refs.length ? 'Reading your sample…' : 'Choosing a style…');
       paintingStage(main, f.thumbs[0]);
+      showStage();
       var timer = setTimeout(function () {
         st.set(1);
         pill('Painting the artwork… (about a minute)');

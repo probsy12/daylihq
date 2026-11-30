@@ -935,7 +935,7 @@ How to work:
 
 Sizes Dayli can make (key: name): ${sizes.join('; ')}.
 
-Reply with JSON only, no other text:
+Reply with JSON only, no other text. Inside the text, quote things with curly quotes (“like this”), never straight double quotes:
 {"reply": "what you say now", "chips": [], "widget": "none" | "event" | "sizes" | "pictures" | "plan", "details": {"headline": "", "when": "", "where": "", "price": "", "offer": "", "highlights": ["up to 4"], "extra": ""}, "sizes": ["keys you suggest or they chose"], "look": "the style in 2 to 4 words", "notes": ["each thing the designer should know: who it's for, the feel, colours, what the picture should show, ideas they agreed"], "make": false}
 
 - details: the poster's words as agreed so far, complete each time (keep what's known; "" for unknown). headline is the main title. highlights: up to 4 short selling points they've given (for example "10 local breweries", "Live music", "Street food"), each under 30 characters; offer: a special offer they've given (for example "20% off if you book by 1 January"). Suggest selling points or an offer if they'd help, but only put them in details once they've said yes.

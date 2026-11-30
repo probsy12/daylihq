@@ -9604,6 +9604,8 @@ html.hq .hq-sec-add {
 .dzc-stage {
   grid-area: stage;
   position: relative;
+  /* Clear of the sticky header when scrolled to on a phone. */
+  scroll-margin-top: 72px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
