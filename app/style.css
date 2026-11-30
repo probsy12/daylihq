@@ -9934,6 +9934,18 @@ html.hq .hq-sec-add {
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
+.dzc-lay-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.dzc-lay-lv {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
 .dzc-lay-t {
   position: relative;
   display: flex;

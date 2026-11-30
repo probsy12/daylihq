@@ -13,7 +13,7 @@ window.DayliDesignKit = (function () {
  * and Dayli HQ (drawing the kit, cleaning what the AI wrote): pure, no Deno.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.LAYOUT_PICK_PROMPT = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
+exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.LAYOUT_PICK_PROMPT = exports.LAYOUT_LEVELS = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
 exports.posterFrame = posterFrame;
 exports.posterSystem = posterSystem;
 exports.posterWords = posterWords;
@@ -36,9 +36,13 @@ exports.artRules = artRules;
 exports.pickLayout = pickLayout;
 exports.partPlace = partPlace;
 exports.libraryLayout = libraryLayout;
+exports.layoutLoad = layoutLoad;
+exports.layoutLevel = layoutLevel;
 exports.layoutLine = layoutLine;
 exports.layoutPicks = layoutPicks;
 exports.layoutsByScore = layoutsByScore;
+exports.levelFor = levelFor;
+exports.levelShortlist = levelShortlist;
 exports.sampleRepaint = sampleRepaint;
 exports.artAsk = artAsk;
 exports.titleReadsOk = titleReadsOk;
@@ -638,6 +642,24 @@ function libraryLayout(l, points, offer) {
     ].join(' ');
     return { key: `lib:${l.id}`, art, words };
 }
+exports.LAYOUT_LEVELS = ['light', 'medium', 'busy'];
+/** Its lines of words plus the boxes, badges and banners that hold words. */
+function layoutLoad(l) {
+    var _a;
+    let n = 0;
+    for (const p of l.parts) {
+        if (p.kind === 'title' || p.kind === 'text')
+            n += Math.min(8, Math.max(1, Math.round((_a = p.lines) !== null && _a !== void 0 ? _a : 1)));
+        else if (['box', 'badge', 'banner', 'burst'].includes(p.kind) && p.words && p.words !== 'none')
+            n += 1;
+    }
+    return n;
+}
+/** Light (up to 8), medium (9 to 13) or busy (14 or more): about a third of the library each. */
+function layoutLevel(l) {
+    const n = layoutLoad(l);
+    return n <= 8 ? 'light' : n <= 13 ? 'medium' : 'busy';
+}
 /** A line about a layout, for Dayli Designer to choose from. */
 function layoutLine(l) {
     var _a;
@@ -647,48 +669,53 @@ function layoutLine(l) {
         l.fits.lineup ? 'line-up list' : '',
         l.fits.photo ? 'photo-led' : '',
     ].filter(Boolean);
-    return `${l.id} | ${l.family} | ${l.name} | ${l.mood.join(', ')} | suits ${l.suits.join(', ')} | ${room.join(', ')}`;
+    return `${l.id} | ${layoutLevel(l)} | ${l.family} | ${l.name} | ${l.mood.join(', ')} | suits ${l.suits.join(', ')} | ${room.join(', ')}`;
 }
-/** Dayli Designer picks six layouts for this event from the library. */
+/** Dayli Designer picks six layouts for this event from the library: two of each level. */
 const LAYOUT_PICK_PROMPT = (info, lines) => `An organiser is making a poster for their event. What they have told Dayli:
 ${info}
 
-Choose the 6 layouts below that would make the best poster for THIS event:
-- they suit the kind of event, its audience and its feel (and any look they asked for);
-- they have room for what they gave: as many selling-point boxes as their highlights (0 if none), an offer badge if they have an offer, a line-up list only if they listed acts, and a photo-led layout if their own photo will be the artwork;
-- the six are different from each other (different families and arrangements), best first.
+Choose 6 layouts below for THIS event: exactly 2 "light" (not much information on them), 2 "medium" and 2 "busy" (lots of information), so they can choose how much the poster says. In each level, choose the two that:
+- suit the kind of event, its audience and its feel (and any look they asked for);
+- have room for what they gave where the level allows: selling-point boxes for their highlights, an offer badge if they have an offer, a line-up list only if they listed acts, and a photo-led layout if their own photo will be the artwork;
+- are different from each other (different families and arrangements).
+Then say which ONE of the six you would choose for them ("top"): the one whose amount of information best fits what they have to say.
 
-The layouts (id | family | name | mood | suits | room for):
+The layouts (id | level | family | name | mood | suits | room for):
 ${lines.join('\n')}
 
-Reply with JSON only: {"picks": [{"id": "the id", "why": "why it suits their event, under 12 words, said to them"}]}`;
+Reply with JSON only: {"picks": [{"id": "the id", "why": "why it suits their event, under 12 words, said to them"}], "top": "the id of your choice"}`;
 exports.LAYOUT_PICK_PROMPT = LAYOUT_PICK_PROMPT;
-/** The picks in Haiku's reply that are real layouts, in order, at most six. */
+/** The picks in Haiku's reply that are real layouts (at most six), and its choice among them. */
 function layoutPicks(reply, ids) {
+    var _a, _b;
     const start = reply.indexOf('{');
     const end = reply.lastIndexOf('}');
+    const none = { picks: [], top: '' };
     if (start < 0 || end < start)
-        return [];
+        return none;
     try {
-        const picks = JSON.parse(reply.slice(start, end + 1)).picks;
+        const o = JSON.parse(reply.slice(start, end + 1));
         const known = new Set(ids);
-        const out = [];
-        for (const p of Array.isArray(picks) ? picks : []) {
-            const o = (p !== null && p !== void 0 ? p : {});
-            const id = typeof o.id === 'string' ? o.id.trim() : '';
-            if (!known.has(id) || out.some((x) => x.id === id))
+        const picks = [];
+        for (const p of Array.isArray(o.picks) ? o.picks : []) {
+            const x = (p !== null && p !== void 0 ? p : {});
+            const id = typeof x.id === 'string' ? x.id.trim() : '';
+            if (!known.has(id) || picks.some((y) => y.id === id))
                 continue;
-            out.push({ id, why: typeof o.why === 'string' ? o.why.replace(/\s+/g, ' ').trim().slice(0, 90) : '' });
-            if (out.length === 6)
+            picks.push({ id, why: typeof x.why === 'string' ? x.why.replace(/\s+/g, ' ').trim().slice(0, 90) : '' });
+            if (picks.length === 6)
                 break;
         }
-        return out;
+        const said = typeof o.top === 'string' ? o.top.trim() : '';
+        const top = picks.some((p) => p.id === said) ? said : ((_b = (_a = picks[0]) === null || _a === void 0 ? void 0 : _a.id) !== null && _b !== void 0 ? _b : '');
+        return { picks, top };
     }
     catch {
-        return [];
+        return none;
     }
 }
-/** Without Dayli Designer: layouts whose "suits" share words with the event and that have room for what they gave. */
+/** Without Dayli Designer: the library, best first (its "suits" share words with the event, and it has room for what they gave). */
 function layoutsByScore(ls, info, want) {
     var _a;
     const words = new Set((_a = info.toLowerCase().match(/[a-z]{4,}/g)) !== null && _a !== void 0 ? _a : []);
@@ -708,16 +735,42 @@ function layoutsByScore(ls, info, want) {
             s += 2;
         return s;
     };
-    const ranked = ls.map((l) => ({ l, s: score(l) })).sort((a, b) => b.s - a.s);
-    // Different families first, then the rest.
+    return ls
+        .map((l) => ({ l, s: score(l) }))
+        .sort((a, b) => b.s - a.s)
+        .map((x) => x.l);
+}
+/** The level that suits how much they have to say: their selling points, an offer and an extra line. */
+function levelFor(want) {
+    const n = want.points + (want.offer ? 1 : 0) + (want.extra ? 1 : 0);
+    return n === 0 ? 'light' : n <= 2 ? 'medium' : 'busy';
+}
+/**
+ * The six to show: two of each level (light, then medium, then busy), Dayli
+ * Designer's picks first, topped up from `ranked` (different families where
+ * it can), and the one it would choose.
+ */
+function levelShortlist(library, picks, ranked, top, fallbackLevel) {
+    var _a, _b, _c;
     const out = [];
-    for (const { l } of ranked)
-        if (out.length < 6 && !out.some((o) => o.family === l.family))
-            out.push(l);
-    for (const { l } of ranked)
-        if (out.length < 6 && !out.includes(l))
-            out.push(l);
-    return out;
+    for (const level of exports.LAYOUT_LEVELS) {
+        const mine = [];
+        for (const p of picks) {
+            const l = library.find((x) => x.id === p.id);
+            if (l && layoutLevel(l) === level && mine.length < 2)
+                mine.push({ layout: l, why: p.why, level });
+        }
+        const rest = ranked.filter((l) => layoutLevel(l) === level && !mine.some((m) => m.layout.id === l.id));
+        for (const l of rest)
+            if (mine.length < 2 && !mine.some((m) => m.layout.family === l.family))
+                mine.push({ layout: l, why: '', level });
+        for (const l of rest)
+            if (mine.length < 2 && !mine.some((m) => m.layout.id === l.id))
+                mine.push({ layout: l, why: '', level });
+        out.push(...mine);
+    }
+    const chosen = out.some((x) => x.layout.id === top) ? top : (_c = (_b = ((_a = out.find((x) => x.level === fallbackLevel)) !== null && _a !== void 0 ? _a : out[0])) === null || _b === void 0 ? void 0 : _b.layout.id) !== null && _c !== void 0 ? _c : '';
+    return { layouts: out, top: chosen };
 }
 exports.SAMPLE_MODE = 'describe';
 /** The image AI's brief when it's shown the sample poster ('show'). */

@@ -1573,38 +1573,60 @@ window.DayliDesigns = function (ctx) {
         return l.id === id;
       })[0];
     };
-    var draw = function (list) {
+    // Two of each: a little, some and lots of information on the poster.
+    var LEVELS = [
+      ['light', 'A little info'],
+      ['medium', 'Some info'],
+      ['busy', 'Lots of info'],
+    ];
+    var draw = function (list, top) {
       if (!list.length) {
         box.hidden = true;
         f.layoutId = null;
         return;
       }
-      if (!byId(list, f.layoutId)) f.layoutId = list[0].id;
+      if (!byId(list, top)) top = list[0].id;
+      if (!byId(list, f.layoutId)) f.layoutId = top;
       var why = function (l) {
-        return l.id === list[0].id ? 'Picked for you' + (l.why ? ': ' + esc(l.why) : '') + '. Tap another to change it.' : esc(l.name) + (l.why ? ': ' + esc(l.why) : '') + '.';
+        return l.id === top ? 'Picked for you' + (l.why ? ': ' + esc(l.why) : '') + '. Tap another to change it.' : esc(l.name) + (l.why ? ': ' + esc(l.why) : '') + '.';
       };
+      var tile = function (l) {
+        return (
+          '<button type="button" class="dzc-lay-t' +
+          (l.id === f.layoutId ? ' on' : '') +
+          '" data-id="' +
+          esc(l.id) +
+          '" aria-pressed="' +
+          (l.id === f.layoutId) +
+          '" title="' +
+          esc(l.name) +
+          '">' +
+          window.DayliLayoutSketch.sketch(l, 'lay' + l.id) +
+          '<b>' +
+          esc(l.name) +
+          '</b>' +
+          (l.id === top ? '<i>Suggested</i>' : '') +
+          '</button>'
+        );
+      };
+      // Older answers had no levels: one group.
+      var groups = LEVELS.map(function (lv) {
+        return [
+          lv[1],
+          list.filter(function (l) {
+            return l.level === lv[0];
+          }),
+        ];
+      }).filter(function (g) {
+        return g[1].length;
+      });
+      if (!groups.length) groups = [['', list]];
       box.innerHTML =
         head(why(byId(list, f.layoutId))) +
         '<div class="dzc-lay-g">' +
-        list
-          .map(function (l, i) {
-            return (
-              '<button type="button" class="dzc-lay-t' +
-              (l.id === f.layoutId ? ' on' : '') +
-              '" data-id="' +
-              esc(l.id) +
-              '" aria-pressed="' +
-              (l.id === f.layoutId) +
-              '" title="' +
-              esc(l.name) +
-              '">' +
-              window.DayliLayoutSketch.sketch(l, 'lay' + l.id) +
-              '<b>' +
-              esc(l.name) +
-              '</b>' +
-              (i === 0 ? '<i>Suggested</i>' : '') +
-              '</button>'
-            );
+        groups
+          .map(function (g) {
+            return '<div class="dzc-lay-col">' + (g[0] ? '<div class="dzc-lay-lv">' + esc(g[0]) + '</div>' : '') + g[1].map(tile).join('') + '</div>';
           })
           .join('') +
         '</div>';
@@ -1621,15 +1643,18 @@ window.DayliDesigns = function (ctx) {
       });
     };
     // The same answers as last time: the same six.
-    if (f.layouts && f.layoutsKey === key) return draw(f.layouts);
+    if (f.layouts && f.layoutsKey === key) return draw(f.layouts, f.layoutsTop);
     var waiting = '';
-    for (var i = 0; i < 6; i++) waiting += '<span class="dzc-lay-t wait"></span>';
+    LEVELS.forEach(function (lv) {
+      waiting += '<div class="dzc-lay-col"><div class="dzc-lay-lv">' + lv[1] + '</div><span class="dzc-lay-t wait"></span><span class="dzc-lay-t wait"></span></div>';
+    });
     box.innerHTML = head('Picking layouts for your event…') + '<div class="dzc-lay-g">' + waiting + '</div>';
     invoke({ action: 'poster_layouts', state: state }).then(
       function (res) {
         f.layouts = (res && res.layouts) || [];
+        f.layoutsTop = (res && res.top) || '';
         f.layoutsKey = key;
-        draw(f.layouts);
+        draw(f.layouts, f.layoutsTop);
       },
       function () {
         draw([]);
