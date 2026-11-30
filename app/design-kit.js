@@ -59,6 +59,7 @@ exports.titleReadsOk = titleReadsOk;
 exports.placingRule = placingRule;
 exports.letteringSystem = letteringSystem;
 exports.consultFrom = consultFrom;
+exports.beforePlan = beforePlan;
 exports.intakeFrom = intakeFrom;
 exports.routeFrom = routeFrom;
 // --- the kit -----------------------------------------------------------------
@@ -1235,6 +1236,27 @@ function consultFrom(reply, sizeKeys) {
     catch {
         return empty;
     }
+}
+/** Words that offer to make it now, or describe the plan (not said before the steps and the plan). */
+const MAKE_OFFER = /\b(shall|should|can|may|could) i (go ahead|make|create|design|start|get)\b|\bhappy (for me )?to (go ahead|make|create|start)\b|\bready (for me )?to (make|create)\b|\b(make|create|design) (it|this|the|your)\b[^.?!]*\bnow\b|\bhere'?s the plan\b|\bthe plan\b[^.?!]*:|\bgo ahead and (make|create)\b|\bi'?ll (make|create|start making) (it|this|the|your)\b|\bmaking (it|this|the|your) now\b/i;
+/**
+ * Before the steps on screen and the plan, Dayli Designer doesn't offer to
+ * make the poster or describe the plan, even when Haiku slips: those
+ * sentences (and chips like "Yes, make it") are taken out.
+ */
+function beforePlan(c) {
+    var _a, _b;
+    const text = c.reply.replace(/[’‘]/g, "'");
+    const sentences = (_a = c.reply.match(/[^.?!]+[.?!]*\s*/g)) !== null && _a !== void 0 ? _a : [c.reply];
+    const plain = (_b = text.match(/[^.?!]+[.?!]*\s*/g)) !== null && _b !== void 0 ? _b : [text];
+    const kept = sentences.filter((_, i) => { var _a; return !MAKE_OFFER.test((_a = plain[i]) !== null && _a !== void 0 ? _a : ''); }).join('').trim();
+    return {
+        ...c,
+        reply: kept || 'Lovely. Let’s carry on with the next step.',
+        chips: c.chips.filter((x) => !/\b(make|create|go ahead|looks good|happy)\b/i.test(x)),
+        make: false,
+        widget: c.widget === 'plan' ? 'none' : c.widget,
+    };
 }
 /** Haiku's reply to INTAKE_PROMPT, made safe (unknown sizes and empty fields dropped). */
 function intakeFrom(reply, sizeKeys) {

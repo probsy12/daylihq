@@ -10725,6 +10725,8 @@ html.hq .hq-sec-add {
   .dzc {
     height: auto;
     min-height: 0;
+    /* Not hidden: the message box sticks to the bottom of the screen. */
+    overflow: visible;
     border-radius: 0;
     border-left: 0;
     border-right: 0;
@@ -10747,6 +10749,7 @@ html.hq .hq-sec-add {
   .dzc-say {
     position: sticky;
     bottom: 0;
+    z-index: 5;
     background: var(--surface);
     padding-bottom: calc(10px + env(safe-area-inset-bottom));
   }

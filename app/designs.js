@@ -670,9 +670,97 @@ window.DayliDesigns = function (ctx) {
       buyCredits(0);
     };
   }
-  function scrollDown() {
+  // --- the chat follows its newest message (like Claude) ------------------------------
+  // While they're at the bottom of the chat (or have just tapped or typed in
+  // it), each new message and anything that grows (a card filling in, a
+  // picture loading) keeps the newest message in view. Scrolling away (or
+  // the poster being made, which scrolls up to it on a phone) stops that
+  // until they come back down or tap in the chat again.
+
+  var follow = true;
+  function phone() {
+    return Boolean(window.matchMedia && window.matchMedia('(max-width: 860px)').matches);
+  }
+  /** On a phone the page scrolls: what covers the bottom of the screen (the message box and HQ's bar). */
+  function coveredBelow() {
+    var say = $('#dzc-say');
+    var bar = document.querySelector('.hq-bottom');
+    var h = say ? say.offsetHeight : 0;
+    if (bar && getComputedStyle(bar).position === 'fixed' && getComputedStyle(bar).display !== 'none') h += bar.offsetHeight;
+    return h;
+  }
+  /** How far the end of the chat is below what they can see (0 or less: in view). */
+  function belowView() {
     var m = $('#dzc-msgs');
-    if (m) m.scrollTop = m.scrollHeight;
+    if (!m) return 0;
+    if (!phone()) return m.scrollHeight - m.scrollTop - m.clientHeight;
+    return m.getBoundingClientRect().bottom - (window.innerHeight - coveredBelow());
+  }
+  /** On a phone the message box sits just above HQ's bar (not behind it). */
+  function placeSay() {
+    var say = $('#dzc-say');
+    var bar = document.querySelector('.hq-bottom');
+    if (!say) return;
+    var on = Boolean(bar && phone() && getComputedStyle(bar).position === 'fixed' && getComputedStyle(bar).display !== 'none');
+    say.style.bottom = on ? bar.offsetHeight + 'px' : '';
+    say.style.paddingBottom = on ? '10px' : '';
+  }
+  function scrollDown(force) {
+    var m = $('#dzc-msgs');
+    if (!m) return;
+    placeSay();
+    if (force) follow = true;
+    if (!follow) return;
+    if (!phone()) {
+      m.scrollTop = m.scrollHeight;
+      return;
+    }
+    var by = belowView() + 12;
+    if (by > 1) window.scrollBy({ top: by, behavior: 'smooth' });
+  }
+  /** Once per chat screen: keeps following as it grows, and notices when they scroll away. */
+  function followChat() {
+    var m = $('#dzc-msgs');
+    if (!m || m.dataset.follow) return;
+    m.dataset.follow = '1';
+    follow = true;
+    var lastY = window.scrollY;
+    var onScroll = function () {
+      if (!document.body.contains(m)) return window.removeEventListener('scroll', onScroll);
+      // Only their own scrolling up stops it (not the page growing, nor scrolling down).
+      var up = phone() ? window.scrollY < lastY - 4 : false;
+      lastY = window.scrollY;
+      if (up && belowView() > 120) follow = false;
+      else if (belowView() < 60) follow = true;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    m.addEventListener(
+      'scroll',
+      function () {
+        if (!phone()) follow = belowView() < 60;
+      },
+      { passive: true },
+    );
+    // Tapping or typing in the chat: they're with the newest step.
+    m.addEventListener('pointerdown', function () {
+      follow = true;
+    });
+    var place = function () {
+      if (!document.body.contains(m)) return window.removeEventListener('resize', place);
+      placeSay();
+    };
+    window.addEventListener('resize', place);
+    var box = $('#dzc-in');
+    if (box)
+      box.addEventListener('focus', function () {
+        follow = true;
+      });
+    if (window.ResizeObserver) {
+      var grew = new ResizeObserver(function () {
+        scrollDown();
+      });
+      grew.observe(m);
+    }
   }
   /** A message from Dayli Designer (returns its bubble). */
   function ai(html) {
@@ -680,6 +768,7 @@ window.DayliDesigns = function (ctx) {
     el.className = 'dzc-ai';
     el.innerHTML = '<div class="dzc-av">D</div><div class="dzc-bub">' + html + '</div>';
     $('#dzc-msgs').appendChild(el);
+    followChat();
     scrollDown();
     return el.querySelector('.dzc-bub');
   }
@@ -694,7 +783,8 @@ window.DayliDesigns = function (ctx) {
         if (view.busy || view.mode !== 'new') return;
         edit.run(el);
       };
-    scrollDown();
+    followChat();
+    scrollDown(true);
     return el;
   }
   /** Before the poster is made, their answers can be changed. */
@@ -775,7 +865,10 @@ window.DayliDesigns = function (ctx) {
   /** On a phone (the poster above the chat): scrolls up to the poster. */
   function showStage() {
     var s = $('#dzc-stage');
-    if (s && window.matchMedia && window.matchMedia('(max-width: 860px)').matches) s.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (s && phone()) {
+      follow = false;
+      s.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }
   /** While the artwork is painted: the sample, blurred, washing in. */
   function paintingStage(size, sample) {
@@ -1301,7 +1394,7 @@ window.DayliDesigns = function (ctx) {
           return x.use === 'style' ? 'a poster whose style to copy' : x.use === 'subject' ? 'their own photo, to turn into the artwork' : 'a picture to put on as it is (' + placeWords(x.place || {}) + ')';
         }),
       plan_shown: Boolean(f.planShown),
-      steps_done: { words: Boolean(f.infoDone), branding: Boolean(f.brandingDone), colours: Boolean(f.coloursDone), design: Boolean(f.designDone) },
+      steps_done: { words: Boolean(f.infoDone), branding: Boolean(f.brandingDone), taste: Boolean(f.tasteDone), colours: Boolean(f.coloursDone), design: Boolean(f.designDone) },
     };
   }
   /**
