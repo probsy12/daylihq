@@ -9834,13 +9834,33 @@ html.hq .hq-sec-add {
 }
 .dzc-details .dzc-two {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0, …): a phone's date and time boxes can't push the second column off the card. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
+}
+.dzc-details .dzc-two .field {
+  min-width: 0;
 }
 .dzc-details select,
 .dzc-details input[type='date'],
 .dzc-details input[type='time'] {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+/* iPhone draws date and time boxes its own way (centred, wider than the column): drawn like the other boxes. */
+.dzc-details input[type='date'],
+.dzc-details input[type='time'] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 44px;
+  text-align: left;
+  font: inherit;
+}
+.dzc-details input[type='date']::-webkit-date-and-time-value,
+.dzc-details input[type='time']::-webkit-date-and-time-value {
+  text-align: left;
 }
 .dzc-points {
   display: grid;
