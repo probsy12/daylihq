@@ -1970,7 +1970,7 @@ window.DayliDesigns = function (ctx) {
       lockAnswers();
       me('Make my poster');
       var main = f.main;
-      var st = steps('Here goes:', [f.subject ? 'Reading your photo' : f.refs.length ? 'Reading your sample' : 'Choosing a style', 'Painting the artwork', 'Setting the words', 'Checking every word']);
+      var st = steps('Here goes (about a minute: keep this page open, as your phone can drop it if you switch apps):', [f.subject ? 'Reading your photo' : f.refs.length ? 'Reading your sample' : 'Choosing a style', 'Painting the artwork', 'Setting the words', 'Checking every word']);
       st.set(0);
       pill(f.subject ? 'Reading your photo…' : f.refs.length ? 'Reading your sample…' : 'Choosing a style…');
       paintingStage(main, f.thumbs[0]);
@@ -2027,7 +2027,7 @@ window.DayliDesigns = function (ctx) {
           pill('Setting the words…');
           return drawStage(res.project.poster, { reveal: true, svg: '', noQr: true })
             .then(function () {
-              return invoke({ action: 'poster_words', project_id: res.project.id });
+              return wordsFor(res.project.id);
             })
             .then(function (r) {
               view.project = r.project;
@@ -2066,8 +2066,8 @@ window.DayliDesigns = function (ctx) {
    * (the painting may still be going), checked every few seconds for up to
    * three minutes. Null if it never appears.
    */
-  function madeAlready(id) {
-    var until = Date.now() + 180000;
+  function madeAlready(id, needWords) {
+    var until = Date.now() + (needWords ? 90000 : 180000);
     var look = function () {
       return sb
         .from('design_projects')
@@ -2076,7 +2076,8 @@ window.DayliDesigns = function (ctx) {
         .maybeSingle()
         .then(
           function (r) {
-            return r.data && r.data.poster && r.data.poster.art ? r.data : null;
+            var p = r.data && r.data.poster;
+            return p && p.art && (!needWords || p.svg) ? r.data : null;
           },
           function () {
             return null;
@@ -2090,6 +2091,23 @@ window.DayliDesigns = function (ctx) {
         });
     };
     return look();
+  }
+
+  /**
+   * The words set on a design's new artwork. If the reply is lost (the phone
+   * dropped it), the words may still have been set: look for them, and ask
+   * once more if they weren't.
+   */
+  function wordsFor(id) {
+    return invoke({ action: 'poster_words', project_id: id }).catch(function (err) {
+      if (!lostReply(err)) throw err;
+      pill('Checking whether the words were set…');
+      return madeAlready(id, true).then(function (project) {
+        if (project) return { project: project };
+        pill('Setting the words…');
+        return invoke({ action: 'poster_words', project_id: id });
+      });
+    });
   }
 
   /** Two ways to change it: tell Dayli Designer, or edit it by hand (tap the poster). */
@@ -2202,7 +2220,7 @@ window.DayliDesigns = function (ctx) {
     var id = view.project.id;
     view.busy = true;
     pill('Setting the words…');
-    invoke({ action: 'poster_words', project_id: id }).then(
+    wordsFor(id).then(
       function (res) {
         if (!view || !view.project || view.project.id !== id) return;
         view.project = res.project;
