@@ -46,6 +46,7 @@ exports.levelForWords = levelForWords;
 exports.layoutsForLevel = layoutsForLevel;
 exports.fiveDesigns = fiveDesigns;
 exports.tasteFrom = tasteFrom;
+exports.tasteFallback = tasteFallback;
 exports.exampleStyleFrom = exampleStyleFrom;
 exports.exampleKind = exampleKind;
 exports.ideasFrom = ideasFrom;
@@ -825,6 +826,45 @@ function tasteFrom(reply) {
     catch {
         return none;
     }
+}
+/**
+ * What they like, worked out from the styles of the posters they picked
+ * (when Haiku's answer couldn't be read): what most of their picks share.
+ */
+function tasteFallback(chosen) {
+    var _a;
+    const most = (key) => {
+        var _a;
+        const counts = new Map();
+        for (const c of chosen)
+            if (c[key])
+                counts.set(c[key], ((_a = counts.get(c[key])) !== null && _a !== void 0 ? _a : 0) + 1);
+        const top = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+        return top && top[1] * 2 > chosen.length ? top[0] : '';
+    };
+    const colour = most('colour');
+    const style = most('style');
+    const lead = most('lead');
+    const amount = most('amount');
+    const COLOUR = { bright: 'bright, colourful', muted: 'soft, muted', dark: 'dark, moody' };
+    const STYLE = { illustration: 'illustrated', photo: 'photo-led', type: 'lettering-led', graphic: 'bold graphic', collage: 'collage-style' };
+    const LEAD = { picture: 'with one big picture first', lettering: 'where the words lead' };
+    const AMOUNT = { little: 'not much text', some: 'a fair bit of information', lots: 'lots of information' };
+    if (!colour && !style && !lead)
+        return { summary: '', look: '', style: '', colour: 'any', amount: 'any' };
+    const what = [COLOUR[colour], STYLE[style]].filter(Boolean).join(' ');
+    const summary = `You like ${what || 'eye-catching'} posters${lead ? ' ' + LEAD[lead] : ''}${amount ? `, with ${AMOUNT[amount]}` : ''}.`;
+    const looks = chosen
+        .filter((c) => (!colour || c.colour === colour) && (!style || c.style === style) && c.look)
+        .slice(0, 2)
+        .map((c) => c.look);
+    return {
+        summary,
+        look: [colour, (_a = STYLE[style]) !== null && _a !== void 0 ? _a : ''].filter(Boolean).join(' ').slice(0, 40),
+        style: [summary.replace(/^You like /, 'They like '), ...looks].join(' ').slice(0, 400),
+        colour: colour || 'any',
+        amount: amount || 'any',
+    };
 }
 /** Haiku notes an example poster's style once (an organiser's own, when Dayli is allowed to show it). */
 exports.EXAMPLE_STYLE_PROMPT = `You describe the visual style of an event poster so an app can learn what style a person prefers when they choose between posters. Describe only the look, never the words, names or people on it.

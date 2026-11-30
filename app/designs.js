@@ -1468,8 +1468,11 @@ window.DayliDesigns = function (ctx) {
       return;
     }
     if (!f.tasteDone) {
-      if (!f.tasteBox) tasteCard();
-      return;
+      if (copyingStyle()) f.tasteDone = true;
+      else {
+        if (!f.tasteBox) tasteCard();
+        return;
+      }
     }
     if (!f.coloursDone) {
       if (!f.coloursBox) coloursCard();
@@ -1481,6 +1484,12 @@ window.DayliDesigns = function (ctx) {
     }
     if (res.widget === 'plan' || res.make || !res.reply) showPlan();
     else if (res.widget === 'event' && view.events.length) eventChoices();
+  }
+  /** They've added a poster whose style to copy (so it's their style: no "Which do you prefer?"). */
+  function copyingStyle() {
+    return (view.form.pics || []).some(function (x) {
+      return x.use === 'style';
+    });
   }
   /** Still missing the essentials (a Dayli event has them all): the title, when and where. */
   function needDetails() {
@@ -1965,8 +1974,8 @@ window.DayliDesigns = function (ctx) {
       if (taste && taste.summary) {
         f.taste = taste;
         if (!f.look && taste.look) f.look = taste.look;
-        ai(said(taste.summary));
-      }
+        ai(said(taste.summary) + ' I’ll suggest colours and designs to match, and paint your poster in that style.');
+      } else if (taste) ai('I couldn’t work out what your picks have in common just now, so I’ll go by the event.');
       nextStep();
     };
     skip.onclick = function () {
@@ -2043,7 +2052,7 @@ window.DayliDesigns = function (ctx) {
                 },
                 function () {
                   box.innerHTML = '';
-                  finish(null);
+                  finish({});
                 },
               );
             };
@@ -2082,7 +2091,11 @@ window.DayliDesigns = function (ctx) {
     var own = (brand.length >= 3 ? brand : opts[0].pal || BRIGHT).slice(0, 4);
     while (own.length < 3) own.push('#ffffff');
     var b = ai(
-      (brand.length >= 2 ? 'Pick your colours. The first set is from your branding.' : 'Pick your colours.') +
+      (brand.length >= 2
+        ? 'Pick your colours. The first set is from your branding.'
+        : taste.colour && taste.colour !== 'any'
+          ? 'Pick your colours. I’ve suggested the set that matches the posters you picked.'
+          : 'Pick your colours.') +
         '<div class="dzc-colours">' +
         opts
           .map(function (o, i) {
@@ -2157,7 +2170,9 @@ window.DayliDesigns = function (ctx) {
       return x.use === 'style';
     })[0];
     var b = ai(
-      (sample ? 'Keep your poster’s layout, or pick one of these 5 designs in its style.' : 'Here are 5 designs with room for everything on your poster, in your colours.') +
+      (sample
+        ? 'Keep your poster’s layout, or pick one of these 5 designs in its style.'
+        : 'Here are 5 designs with room for everything on your poster, in your colours' + (f.taste ? ', picked to suit the style you like.' : '.')) +
         '<div class="dzc-designs" data-designs></div>',
     );
     f.designBox = b;
