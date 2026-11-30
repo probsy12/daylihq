@@ -19,6 +19,8 @@ exports.posterSystem = posterSystem;
 exports.posterWords = posterWords;
 exports.cleanHighlights = cleanHighlights;
 exports.cleanLineup = cleanLineup;
+exports.cleanAreas = cleanAreas;
+exports.areasRule = areasRule;
 exports.wordParts = wordParts;
 exports.wordsPlan = wordsPlan;
 exports.posterBrief = posterBrief;
@@ -338,6 +340,37 @@ function cleanLineup(v) {
         .map((x) => x.replace(/\s+/g, ' ').trim().slice(0, 60))
         .filter(Boolean)
         .slice(0, 60);
+}
+/** The areas HQ measured, made safe: inside the frame, a sensible size, at most 14. */
+function cleanAreas(v, frame) {
+    if (!Array.isArray(v))
+        return [];
+    const out = [];
+    for (const a of v.slice(0, 14)) {
+        const o = (a !== null && a !== void 0 ? a : {});
+        const n = (k) => (typeof o[k] === 'number' && Number.isFinite(o[k]) ? Math.round(o[k]) : NaN);
+        const [x, y, w, h] = [n('x'), n('y'), n('w'), n('h')];
+        if ([x, y, w, h].some((z) => Number.isNaN(z)) || w < 20 || h < 12 || x < 0 || y < 0 || x + w > frame.w + 2 || y + h > frame.h + 2)
+            continue;
+        out.push({
+            id: `A${out.length + 1}`,
+            x,
+            y,
+            w,
+            h,
+            shape: o.shape === 'round' ? 'round' : 'box',
+            colour: typeof o.colour === 'string' && /^#[0-9a-f]{6}$/i.test(o.colour) ? o.colour.toLowerCase() : '#888888',
+            light: o.light === true,
+        });
+    }
+    return out;
+}
+/** The lettering rule for measured areas: each group of words in one area, marked so HQ can fit it exactly. */
+function areasRule(areas) {
+    return `- Measured empty areas in the artwork (exact positions in these units, found by measuring the picture: trust them over your eyes): ${areas
+        .map((a) => `${a.id} x=${a.x} y=${a.y} w=${a.w} h=${a.h} (${a.shape === 'round' ? 'round badge' : 'box or band'}, ${a.light ? 'light' : 'dark'} ${a.colour})`)
+        .join('; ')}.
+  Put each word, or each small group of words that belong together (the date and time, the place, the price, one selling point, the offer), in ONE of these areas, inside <g data-area="A1"> ... </g> (with that area's id), as a direct child of the <svg>, roughly centred in it. Dayli then sizes and centres each group to fit its area exactly, so a group never crosses into another area and never sits on an area's edge. Never put two groups in one area; fill the biggest areas first and leave only the smallest ones empty (an empty big box looks unfinished; a long band can hold the date or the place). The title goes in the biggest area near the top if one suits it; otherwise set it in a calm open part of the artwork without data-area. Words on a light area are dark; on a dark area, light. When fixing the poster later, keep each group's data-area.`;
 }
 /** The poster's parts for the lettering: which words are selling points, and the offer. */
 function wordParts(f) {
@@ -989,7 +1022,7 @@ ${pictures
 }
 /** Haiku sets the words on the artwork (an SVG of lettering only). */
 function letteringSystem(frame, hasSample, paintedTitle, pictures = [], extra = {}) {
-    var _a, _b;
+    var _a, _b, _c;
     const qr = frame.qr;
     const palette = ((_a = extra.palette) !== null && _a !== void 0 ? _a : []).filter((c) => /^#[0-9a-f]{6}$/i.test(c));
     const parts = extra.parts;
@@ -1009,7 +1042,7 @@ Rules:
 - Fill every empty banner, box, badge and ring the artwork has with one of the words (an empty one looks unfinished): use a spare one for the date, place or price.
 - Every word must be easy to read in full. Small lines (the date, place, price and selling points) never sit over the busy hero picture or its props: put them on calm areas, the artwork's bands, boxes or panels, or on a solid band you draw behind them. Nothing may be hidden behind, or lost in, the picture.
 - Fonts (already loaded; family names exactly): tall and condensed "Bebas", "Anton", "Oswald"; heavy sans "Archivo", "Montserrat", "Poppins", "SansB" (rounded); scripts and handwriting "Script" (brush), "Lobster" (retro), "Dancing" (flowing), "Vibes" (elegant, weddings and galas), "Shrikhand" (fat retro), "Marker" (felt pen), "Caveat" (handwriting); serifs "Slab", "Ultra" (fat vintage slab), "Abril", "Playfair", "DMSerif", "Cinzel" (classical capitals); display "Bangers" (comic), "Monoton" (neon outline, big words only), "Righteous" (retro), "Bungee" (signage), "Fredoka" (rounded, children's events), "Stencil" (military, sport); seasonal "Festive" (Christmas only), "Creepster" (Halloween only), "Western" (western only). ${hasSample ? "Match the sample's lettering: tall narrow capitals → Bebas, Anton or Oswald; wide heavy sans → Archivo, Montserrat or Poppins; handwritten or script accents → Script, Lobster, Dancing, Vibes or Marker; slab or vintage → Slab or Ultra; elegant serif → Abril, Playfair, DMSerif or Cinzel; neon → Monoton or Righteous." : 'Pick what suits the event: parties, gigs and nights out → Bebas, Anton or Archivo with a Script, Lobster or Shrikhand accent; fairs, markets and pubs → Slab or Ultra; children\'s events → Fredoka or Bangers; formal events → Playfair, Abril, Cinzel or Vibes.'} Use "Western" ONLY for western, country, rodeo or saloon events, "Festive" only for Christmas and "Creepster" only for Halloween. Two fonts is best; never more than three. A short Script accent line (a few words) is a good way to add energy when it suits.
-${palette.length ? `- Colours: the organiser chose these colours: ${palette.join(', ')}. Set the words in them (plus white, or a very dark shade of one of them, for contrast), keep them clean and bright, and never fade or age the lettering.
+${((_c = extra.areas) === null || _c === void 0 ? void 0 : _c.length) ? `${areasRule(extra.areas)}\n` : ''}${palette.length ? `- Colours: the organiser chose these colours: ${palette.join(', ')}. Set the words in them (plus white, or a very dark shade of one of them, for contrast), keep them clean and bright, and never fade or age the lettering.
 ` : ''}- Strong contrast with what is behind every word (an outline with paint-order="stroke" or a shadow when the artwork is busy). Keep every word at least ${frame.margin} units from the edges${frame.bottomClear ? `, and out of the bottom ${frame.bottomClear + frame.margin} units (hidden by the banner's stand)` : ''}. Long lines get textLength with lengthAdjust="spacingAndGlyphs". Words never overlap each other.
 ${qr ? `- Dayli puts a white QR code at x=${qr.x} y=${qr.y}, ${qr.size} square: keep words out of it, and put "SCAN TO BOOK" centred just below it.\n` : ''}- The organiser may have placed things by hand (<g data-dz ...> with a transform) and added their own pictures (<image data-upload="...">): keep their pictures exactly as they are, and keep things where they put them unless asked to move them.
 ${placingRule(frame, pictures)}- No <script>, <foreignObject>, links or external files, and no other new <image> elements.`;

@@ -7,6 +7,10 @@
  *   canvas(svg, w, h)       drawn on a canvas (preview, check, print files)
  *   measure(svg, frame)     the free code check: every word measured for
  *                           overlaps, being covered, off the page, too small
+ *   areas(img, frame)       the artwork's flat, empty areas (boxes, bands,
+ *                           badges, panels), measured exactly
+ *   fit(svg, frame, areas)  each group of words marked data-area="A1" sized
+ *                           and centred inside its area
  *   pdf / png               the print files, once paid
  * Plain browser JavaScript; the kit comes from design-kit.js. */
 window.DayliPoster = (function () {
@@ -423,6 +427,214 @@ window.DayliPoster = (function () {
     return problems.slice(0, 12);
   }
 
+  // --- the artwork's empty areas, and words fitted into them --------------------------
+
+  /**
+   * The artwork's flat, empty areas (boxes, bands, strips, badges, panels)
+   * as drawn on the page: found by colour on a small copy of it (patches of
+   * one even colour, a sensible size and shape), in frame units, biggest
+   * first, up to 14. Not the background, and not under the QR code.
+   */
+  function areas(img, frame) {
+    if (!img) return [];
+    var W = 120;
+    var H = Math.max(40, Math.round((W * frame.h) / frame.w));
+    var c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    var g = c.getContext('2d');
+    cover(g, img, W, H);
+    var d;
+    try {
+      d = g.getImageData(0, 0, W, H).data;
+    } catch (e) {
+      return [];
+    }
+    var px = function (i) {
+      return [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]];
+    };
+    var dist = function (a, b) {
+      return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+    };
+    // Even pixels: like their neighbours (no edges, texture or detail).
+    var flat = new Uint8Array(W * H);
+    for (var y = 1; y < H - 1; y++) {
+      for (var x = 1; x < W - 1; x++) {
+        var i = y * W + x;
+        var p = px(i);
+        if (dist(p, px(i - 1)) < 24 && dist(p, px(i + 1)) < 24 && dist(p, px(i - W)) < 24 && dist(p, px(i + W)) < 24) flat[i] = 1;
+      }
+    }
+    var seen = new Uint8Array(W * H);
+    var found = [];
+    for (var s = 0; s < W * H; s++) {
+      if (!flat[s] || seen[s]) continue;
+      var stack = [s];
+      seen[s] = 1;
+      var sum = px(s);
+      var n = 0;
+      var x0 = W;
+      var y0 = H;
+      var x1 = 0;
+      var y1 = 0;
+      var mean = sum.slice();
+      while (stack.length) {
+        var k = stack.pop();
+        var kx = k % W;
+        var ky = (k - kx) / W;
+        n++;
+        if (kx < x0) x0 = kx;
+        if (kx > x1) x1 = kx;
+        if (ky < y0) y0 = ky;
+        if (ky > y1) y1 = ky;
+        [k - 1, k + 1, k - W, k + W].forEach(function (m) {
+          if (m < 0 || m >= W * H || seen[m] || !flat[m]) return;
+          if ((m === k - 1 && kx === 0) || (m === k + 1 && kx === W - 1)) return;
+          var q = px(m);
+          if (dist(q, mean) > 36) return;
+          seen[m] = 1;
+          sum[0] += q[0];
+          sum[1] += q[1];
+          sum[2] += q[2];
+          stack.push(m);
+        });
+        var t = n + stack.length;
+        mean = [sum[0] / t, sum[1] / t, sum[2] / t];
+      }
+      var bw = x1 - x0 + 1;
+      var bh = y1 - y0 + 1;
+      var fill = n / (bw * bh);
+      var sides = (x0 <= 1 ? 1 : 0) + (x1 >= W - 2 ? 1 : 0) + (y0 <= 1 ? 1 : 0) + (y1 >= H - 2 ? 1 : 0);
+      if (n < W * H * 0.006 || n > W * H * 0.3 || bw < W * 0.1 || bh < H * 0.025 || fill < 0.55 || sides >= 3) continue;
+      found.push({ x: x0, y: y0, w: bw, h: bh, n: n, fill: fill, rgb: mean });
+    }
+    var kx2 = frame.w / W;
+    var ky2 = frame.h / H;
+    var qr = frame.qr ? { x: frame.qr.x, y: frame.qr.y, w: frame.qr.size, h: frame.qr.size } : null;
+    return found
+      .map(function (a) {
+        var round = a.fill > 0.62 && a.fill < 0.86 && Math.abs(a.w - a.h) < Math.max(a.w, a.h) * 0.25;
+        var light = 0.2126 * a.rgb[0] + 0.7152 * a.rgb[1] + 0.0722 * a.rgb[2] > 150;
+        return {
+          x: Math.round((a.x + 0.5) * kx2),
+          y: Math.round((a.y + 0.5) * ky2),
+          w: Math.round((a.w - 1) * kx2),
+          h: Math.round((a.h - 1) * ky2),
+          shape: round ? 'round' : 'box',
+          colour:
+            '#' +
+            a.rgb
+              .map(function (v) {
+                return Math.round(v).toString(16).padStart(2, '0');
+              })
+              .join(''),
+          light: light,
+          size: a.n,
+        };
+      })
+      .filter(function (a) {
+        return !qr || overlap(a, qr) < area(a) * 0.4;
+      })
+      .sort(function (a, b) {
+        return b.size - a.size;
+      })
+      .slice(0, 14)
+      .map(function (a, i) {
+        delete a.size;
+        a.id = 'A' + (i + 1);
+        return a;
+      });
+  }
+
+  /**
+   * Each group of words marked data-area="A1" (a direct child of the
+   * poster), sized and centred inside its area with some room round it: it
+   * can't sit on an edge or cross into another area. The rest is left as it
+   * is. Returns the poster and how many groups were moved.
+   */
+  function fit(svg, frame, list) {
+    if (!svg || !list || !list.length) return Promise.resolve({ svg: svg, moved: 0 });
+    svg = unfit(svg);
+    var byId = {};
+    list.forEach(function (a) {
+      byId[a.id] = a;
+    });
+    return loadPageFonts().then(function () {
+      var host = document.createElement('div');
+      host.setAttribute('aria-hidden', 'true');
+      host.style.cssText = 'position:fixed;left:-20000px;top:0;width:' + frame.w + 'px;height:' + frame.h + 'px;overflow:hidden;pointer-events:none';
+      host.innerHTML = compose(svg, frame, { width: frame.w, height: frame.h });
+      document.body.appendChild(host);
+      return (document.fonts ? document.fonts.ready : Promise.resolve()).then(function () {
+        try {
+          var root = host.querySelector('svg');
+          var o = root.getBoundingClientRect();
+          var moved = [];
+          Array.prototype.slice.call(root.children).forEach(function (el) {
+            var a = byId[el.getAttribute && el.getAttribute('data-area')];
+            if (!a || !el.textContent.trim()) return;
+            var r = el.getBoundingClientRect();
+            if (!r.width || !r.height) return;
+            // The letters themselves, not their line boxes (room for accents and tails above and below).
+            var one = el.localName === 'text' || el.querySelectorAll('text').length === 1;
+            var top = one ? 0.22 : 0.1;
+            var tall = one ? 0.62 : 0.8;
+            var b = { x: r.left - o.left, y: r.top - o.top + r.height * top, w: r.width, h: r.height * tall };
+            // Room round the words: more in a badge (its curve), less in a long band.
+            var pad = Math.max(frame.w * 0.012, Math.min(a.w, a.h) * (a.shape === 'round' ? 0.2 : 0.1));
+            var tw = Math.max(4, a.w - pad * 2);
+            var th = Math.max(4, a.h - pad * 2);
+            // Only made smaller if it spills out of its area; only bigger if it's lost in it.
+            var most = Math.min(tw / b.w, th / b.h);
+            // (Measured areas stop a little short of their soft edges, so a little over is fine.)
+            var give = Math.max(pad * 0.5, frame.w * 0.01);
+            var inside = b.x >= a.x - give && b.y >= a.y - give && b.x + b.w <= a.x + a.w + give && b.y + b.h <= a.y + a.h + give;
+            var filled = (b.w * b.h) / (tw * th);
+            var k = !inside ? Math.min(most, 1) : filled < 0.3 ? Math.min(most * 0.85, 1.6) : 1;
+            var tx = a.x + a.w / 2 - (b.x + b.w / 2) * k;
+            var ty = a.y + a.h / 2 - (b.y + b.h / 2) * k;
+            if (Math.abs(k - 1) < 0.02 && Math.abs(tx) < 0.5 && Math.abs(ty) < 0.5) return;
+            moved.push({ el: el, t: 'translate(' + tx.toFixed(1) + ' ' + ty.toFixed(1) + ') scale(' + k.toFixed(3) + ')' });
+          });
+          if (!moved.length) return { svg: svg, moved: 0 };
+          // Changed in the poster itself (not the drawn copy with Dayli's kit in it).
+          var doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+          var top = Array.prototype.slice.call(doc.documentElement.children);
+          moved.forEach(function (m) {
+            var id = m.el.getAttribute('data-area');
+            var el = top.filter(function (x) {
+              return x.getAttribute && x.getAttribute('data-area') === id && x.textContent === m.el.textContent;
+            })[0];
+            if (!el) return;
+            var wrap = doc.createElementNS(NS, 'g');
+            wrap.setAttribute('transform', m.t);
+            wrap.setAttribute('data-fit', id);
+            el.parentNode.insertBefore(wrap, el);
+            wrap.appendChild(el);
+          });
+          return { svg: new XMLSerializer().serializeToString(doc.documentElement), moved: moved.length };
+        } finally {
+          host.remove();
+        }
+      });
+    });
+  }
+
+  /** The poster without earlier fitting (each group back as it was set), to fit again. */
+  function unfit(svg) {
+    var doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+    var root = doc.documentElement;
+    if (!root || root.localName !== 'svg') return svg;
+    var any = false;
+    Array.prototype.slice.call(root.children).forEach(function (g) {
+      if (g.localName !== 'g' || !g.getAttribute('data-fit')) return;
+      any = true;
+      while (g.firstChild) root.insertBefore(g.firstChild, g);
+      root.removeChild(g);
+    });
+    return any ? new XMLSerializer().serializeToString(root) : svg;
+  }
+
   // --- the files, once paid ----------------------------------------------------------
 
   var pdfLib = null;
@@ -512,6 +724,8 @@ window.DayliPoster = (function () {
     compose: compose,
     canvas: canvas,
     measure: measure,
+    areas: areas,
+    fit: fit,
     pdf: pdf,
     png: png,
     printPixels: printPixels,

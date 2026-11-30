@@ -498,10 +498,12 @@ window.DayliDesigns = function (ctx) {
           });
         })
         .then(function (res) {
-          var next = res.poster;
-          if (res.fixed && res.fixed.length) hooks.fixed(next, res.fixed);
-          if (res.done) return next;
-          return round(next);
+          var fixedSome = res.fixed && res.fixed.length;
+          return (hooks.fit && fixedSome ? hooks.fit(res.poster) : Promise.resolve(res.poster)).then(function (next) {
+            if (fixedSome) hooks.fixed(next, res.fixed);
+            if (res.done) return next;
+            return round(next);
+          });
         });
     }
     return round(entry);
@@ -2419,15 +2421,55 @@ window.DayliDesigns = function (ctx) {
    * once more if they weren't.
    */
   function wordsFor(id) {
-    return invoke({ action: 'poster_words', project_id: id }).catch(function (err) {
-      if (!lostReply(err)) throw err;
-      pill('Checking whether the words were set…');
-      return madeAlready(id, true).then(function (project) {
-        if (project) return { project: project };
-        pill('Setting the words…');
-        return invoke({ action: 'poster_words', project_id: id });
+    var entry = view.project && view.project.id === id ? view.project.poster : null;
+    return measuredAreas(entry)
+      .then(function (areas) {
+        var ask = { action: 'poster_words', project_id: id, areas: areas };
+        return invoke(ask).catch(function (err) {
+          if (!lostReply(err)) throw err;
+          pill('Checking whether the words were set…');
+          return madeAlready(id, true).then(function (project) {
+            if (project) return { project: project };
+            pill('Setting the words…');
+            return invoke(ask);
+          });
+        });
+      })
+      .then(function (res) {
+        return fitWords({ project_id: id }, res.project.poster).then(function (fitted) {
+          return fitted ? { project: fitted } : res;
+        });
       });
-    });
+  }
+  /** The artwork's empty areas (boxes, bands, badges), measured exactly; none if it can't be read. */
+  function measuredAreas(entry) {
+    if (!entry || !entry.art) return Promise.resolve([]);
+    return artOf(entry)
+      .then(function (img) {
+        return P.areas(img, entry.frame);
+      })
+      .catch(function () {
+        return [];
+      });
+  }
+  /**
+   * Each group of words fitted inside its measured area (so nothing sits on
+   * an edge or across two boxes), and saved. The project, or null when
+   * nothing needed moving.
+   */
+  function fitWords(target, entry) {
+    var list = entry && entry.svg && entry.areas && entry.areas.art === entry.art ? entry.areas.list : null;
+    if (!list || !list.length) return Promise.resolve(null);
+    return P.fit(P.clean(entry.svg), entry.frame, list)
+      .then(function (r) {
+        if (!r.moved) return null;
+        return invoke(Object.assign({ action: 'poster_edit', svg: r.svg, fitted: true }, target)).then(function (res) {
+          return res.project;
+        });
+      })
+      .catch(function () {
+        return null;
+      });
   }
 
   /** Two ways to change it: tell Dayli Designer, or edit it by hand (tap the poster). */
@@ -2566,8 +2608,16 @@ window.DayliDesigns = function (ctx) {
     view.busy = true;
     lock();
     var fixes = 0;
-    return checkPoster(Object.assign({ project_id: id }, key ? { size_key: key } : {}), entry, {
+    var target = Object.assign({ project_id: id }, key ? { size_key: key } : {});
+    return checkPoster(target, entry, {
       qrText: view.project.qr_url,
+      // A fix keeps its groups in their measured areas: fitted again.
+      fit: function (next) {
+        return fitWords(target, next).then(function (project) {
+          if (!project) return next;
+          return key ? (project.previews || {})[key] || next : project.poster;
+        });
+      },
       status: function (t) {
         pill(t);
       },
