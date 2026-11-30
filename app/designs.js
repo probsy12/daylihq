@@ -40,6 +40,7 @@ window.DayliDesigns = function (ctx) {
     stripe_not_configured: 'Payments aren’t set up yet. Please try again later.',
     bad_size: 'That size doesn’t work. Custom sizes are 50 to 5000 mm each way.',
     not_paid: 'That isn’t paid for yet.',
+    reply_lost: 'The connection dropped before your poster came back, and it wasn’t made.',
   };
 
   function friendly(err) {
@@ -2004,6 +2005,16 @@ window.DayliDesigns = function (ctx) {
         use_ai_art: false,
         use_credits: paid,
       })
+        .catch(function (err) {
+          // Painting takes about a minute: the reply can be lost (a phone's screen
+          // locks, the signal drops) after the poster was made. Look for it first.
+          if (!lostReply(err)) throw err;
+          pill('Checking whether your poster was made…');
+          return madeAlready(f.id).then(function (project) {
+            if (!project) throw new Error('reply_lost');
+            return { project: project };
+          });
+        })
         .then(function (res) {
           clearTimeout(timer);
           if (paid) afterSpend(null);
@@ -2043,6 +2054,42 @@ window.DayliDesigns = function (ctx) {
           },
         );
     });
+  }
+
+  /** The request never got an answer (the connection dropped), as opposed to an error from Dayli. */
+  function lostReply(err) {
+    var name = (err && err.name) || '';
+    return name === 'FunctionsFetchError' || name === 'FunctionsRelayError' || name === 'FunctionsHttpError' || /failed to send|load failed|network|fetch/i.test((err && err.message) || '');
+  }
+  /**
+   * A new design whose reply was lost: its poster, once the artwork is saved
+   * (the painting may still be going), checked every few seconds for up to
+   * three minutes. Null if it never appears.
+   */
+  function madeAlready(id) {
+    var until = Date.now() + 180000;
+    var look = function () {
+      return sb
+        .from('design_projects')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle()
+        .then(
+          function (r) {
+            return r.data && r.data.poster && r.data.poster.art ? r.data : null;
+          },
+          function () {
+            return null;
+          },
+        )
+        .then(function (project) {
+          if (project || Date.now() > until) return project;
+          return new Promise(function (ok) {
+            setTimeout(ok, 5000);
+          }).then(look);
+        });
+    };
+    return look();
   }
 
   /** Two ways to change it: tell Dayli Designer, or edit it by hand (tap the poster). */

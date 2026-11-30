@@ -643,22 +643,19 @@ function libraryLayout(l, points, offer) {
     return { key: `lib:${l.id}`, art, words };
 }
 exports.LAYOUT_LEVELS = ['light', 'medium', 'busy'];
-/** Its lines of words plus the boxes, badges and banners that hold words. */
+/** Its lines of writing (the words in a box or badge are their own text part). */
 function layoutLoad(l) {
     var _a;
     let n = 0;
-    for (const p of l.parts) {
+    for (const p of l.parts)
         if (p.kind === 'title' || p.kind === 'text')
             n += Math.min(8, Math.max(1, Math.round((_a = p.lines) !== null && _a !== void 0 ? _a : 1)));
-        else if (['box', 'badge', 'banner', 'burst'].includes(p.kind) && p.words && p.words !== 'none')
-            n += 1;
-    }
     return n;
 }
-/** Light (up to 8), medium (9 to 13) or busy (14 or more): about a third of the library each. */
+/** Light (up to 10 lines), medium (11 to 15) or busy (16 or more): about a third of the library each. */
 function layoutLevel(l) {
     const n = layoutLoad(l);
-    return n <= 8 ? 'light' : n <= 13 ? 'medium' : 'busy';
+    return n <= 10 ? 'light' : n <= 15 ? 'medium' : 'busy';
 }
 /** A line about a layout, for Dayli Designer to choose from. */
 function layoutLine(l) {
