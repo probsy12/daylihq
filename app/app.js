@@ -1624,84 +1624,7 @@
       html +=
         '<div class="card empty"><h2>No events yet</h2><p class="muted">Make your first one: a title, a time and a place is enough to start.</p><a class="btn primary" href="#/events/new">New event</a></div>';
     }
-    rows.forEach(function (ev) {
-      var cover = ev.cover_image_path
-        ? '<div class="cover" data-cover-full="' +
-          esc(coverUrl(ev.cover_image_path)) +
-          '" data-cover-thumb="' +
-          esc(coverUrl(thumbPath(ev.cover_image_path))) +
-          '" style="background-image: url(&quot;' +
-          esc(coverUrl(thumbPath(ev.cover_image_path))) +
-          '&quot;)"></div>'
-        : '<div class="cover">' + esc((ev.title || '?').trim().charAt(0).toUpperCase()) + '</div>';
-      var link = SITE + '/e/' + ev.slug;
-      var past = new Date(ev.ends_at).getTime() < Date.now();
-      html +=
-        '<div class="card event" data-id="' +
-        esc(ev.id) +
-        '">' +
-        cover +
-        '<div><h3>' +
-        esc(ev.title) +
-        '</h3><div class="muted small">' +
-        esc(fmtWhen(ev.starts_at, ev.ends_at, ev.timezone)) +
-        (ev.venue_name ? ' · ' + esc(ev.venue_name) : '') +
-        ' · ' +
-        esc(fmtPrice(ev)) +
-        '</div><div style="margin-top: 6px">' +
-        statusBadge(ev.status) +
-        (past ? ' <span class="badge">Past</span>' : '') +
-        '</div>' +
-        '<div class="numbers"><span><b>' +
-        ev.views +
-        '</b> views</span><span><b>' +
-        ev.going +
-        '</b> going</span><span><b>' +
-        ev.interested +
-        '</b> interested</span><span><b>' +
-        ev.calendar_adds +
-        '</b> calendar adds</span></div></div>' +
-        '<div class="event-foot">' +
-        (ev.status === 'draft'
-          ? '<div class="linkrow">Publish to get a public link.</div>'
-          : '<div class="linkrow"><code>' +
-            esc(link) +
-            '</code><button type="button" class="btn small" data-act="copy" data-link="' +
-            esc(link) +
-            '">Copy</button><a class="btn small" href="' +
-            esc(link) +
-            '" target="_blank" rel="noopener">Open</a>' +
-            (ev.status === 'published' ? '<button type="button" class="btn small" data-act="share">Share</button>' : '') +
-            '</div>') +
-        '<div class="actions">' +
-        '<a class="btn small" href="#/events/' +
-        esc(ev.id) +
-        '">Edit</a>' +
-        '<a class="btn small" href="#/analytics/' +
-        esc(ev.id) +
-        '">Analytics</a>' +
-        '<a class="btn small" href="#/designs/new?event=' +
-        esc(ev.id) +
-        '">Poster or banner</a>' +
-        (state.organiser && state.organiser.can_sell_tickets
-          ? '<a class="btn small" href="#/tickets/' + esc(ev.id) + '">Tickets</a>'
-          : '') +
-        (past && ev.status !== 'draft'
-          ? '<a class="btn small" href="#/events/new?from=' + esc(ev.id) + '">Run it again</a>'
-          : '') +
-        (ev.status === 'draft'
-          ? '<button type="button" class="btn small primary" data-act="published">Publish</button>'
-          : '') +
-        (ev.status === 'published'
-          ? '<button type="button" class="btn small" data-act="draft">Unpublish</button>' +
-            '<button type="button" class="btn small danger" data-act="cancelled">Cancel event</button>'
-          : '') +
-        (ev.status === 'cancelled'
-          ? '<button type="button" class="btn small" data-act="draft">Back to draft</button>'
-          : '') +
-        '<button type="button" class="btn small danger" data-act="delete">Delete</button>' +
-        '</div></div></div>';
-    });
+    if (rows.length) html += '<div class="evs">' + rows.map(eventCard).join('') + '</div>';
     render(html);
     if (state.justPublished) {
       var fresh = state.justPublished;
@@ -1720,10 +1643,15 @@
       };
     }
     $$('[data-act]').forEach(function (button) {
-      button.onclick = function () {
-        var card = button.closest('.event');
+      button.onclick = function (e) {
+        var card = button.closest('[data-id]');
         var id = card && card.dataset.id;
         var act = button.dataset.act;
+        if (act === 'more') {
+          e.stopPropagation();
+          return eventMenu(card, button);
+        }
+        closeEventMenu();
         if (act === 'copy') return copyText(button.dataset.link);
         if (act === 'share') return showLive(id, false);
         var ev = rows.filter(function (r) {
@@ -1734,6 +1662,233 @@
         setStatus(ev, act, button);
       };
     });
+  }
+
+  // --- An event in the list: its picture with the date, the details, the
+  // numbers, and its actions in a bar (the rest under More). ---------------
+
+  var EVI = {
+    share: '<path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 002 2h10a2 2 0 002-2v-6"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+    ticket: '<path d="M4 8h16v3a2 2 0 000 4v3H4v-3a2 2 0 000-4z"/>',
+    chart: '<path d="M5 20V11M12 20V5M19 20v-6"/>',
+    poster: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M5 16l4-4 4 4 2-2 4 4"/><circle cx="14.5" cy="8" r="1.5"/>',
+    more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+    cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+    pin: '<path d="M12 21s7-6.2 7-12a7 7 0 10-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+    open: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>',
+    copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>',
+    again: '<path d="M4 12a8 8 0 0114-5l2 2M20 4v5h-5M20 12a8 8 0 01-14 5l-2-2M4 20v-5h5"/>',
+    pause: '<path d="M9 6v12M15 6v12"/>',
+    back: '<path d="M9 14l-5-5 5-5M4 9h11a5 5 0 010 10h-3"/>',
+    x: '<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>',
+    bin: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  };
+  function evIcon(name) {
+    return (
+      '<svg viewBox="0 0 24 24" fill="' +
+      (name === 'more' ? 'currentColor' : 'none') +
+      '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      EVI[name] +
+      '</svg>'
+    );
+  }
+  // A colour for an event with no picture yet (the same one each time).
+  var EV_TINTS = [
+    ['#2f6b4f', '#3f8a66'],
+    ['#2b4a7a', '#5b80c4'],
+    ['#5a3a6e', '#9a6bb5'],
+    ['#9a4a2a', '#d9823f'],
+    ['#22626a', '#3f98a0'],
+  ];
+  function evTint(ev) {
+    var h = 0;
+    String(ev.id || ev.title || '').split('').forEach(function (c) {
+      h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    });
+    var t = EV_TINTS[h % EV_TINTS.length];
+    return 'linear-gradient(135deg, ' + t[0] + ', ' + t[1] + ')';
+  }
+  // "Tue 8 Dec · 7pm–10pm" (the year when it isn't this year).
+  function evWhen(ev) {
+    var tz = safeTz(ev.timezone || 'Europe/London');
+    var start = new Date(ev.starts_at);
+    var end = new Date(ev.ends_at);
+    var yearOf = function (d) {
+      return d.toLocaleDateString('en-GB', { year: 'numeric', timeZone: tz });
+    };
+    var dateOpts = { weekday: 'short', day: 'numeric', month: 'short', timeZone: tz };
+    if (yearOf(start) !== yearOf(new Date())) dateOpts.year = 'numeric';
+    var day = function (d) {
+      return d.toLocaleDateString('en-GB', dateOpts).replace(',', '');
+    };
+    var time = function (d) {
+      return d
+        .toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: tz })
+        .replace(':00', '')
+        .replace(/\s/g, '')
+        .toLowerCase();
+    };
+    if (isNaN(start)) return '';
+    if (isNaN(end) || day(start) === day(end)) return day(start) + ' · ' + time(start) + (isNaN(end) ? '' : '–' + time(end));
+    return day(start) + ' ' + time(start) + ' – ' + day(end) + ' ' + time(end);
+  }
+  function evDateTile(ev) {
+    var tz = safeTz(ev.timezone || 'Europe/London');
+    var d = new Date(ev.starts_at);
+    if (isNaN(d)) return '';
+    return (
+      '<div class="evc-date"><small>' +
+      esc(d.toLocaleDateString('en-GB', { month: 'short', timeZone: tz }).toUpperCase()) +
+      '</small><b>' +
+      esc(d.toLocaleDateString('en-GB', { day: 'numeric', timeZone: tz })) +
+      '</b></div>'
+    );
+  }
+  function evBarItem(icon, label, attrs, main) {
+    return (
+      (attrs.indexOf('href=') === 0 ? '<a ' : '<button type="button" ') +
+      attrs +
+      ' class="evc-act' +
+      (main ? ' main' : '') +
+      '">' +
+      evIcon(icon) +
+      '<span>' +
+      esc(label) +
+      '</span>' +
+      (attrs.indexOf('href=') === 0 ? '</a>' : '</button>')
+    );
+  }
+  function eventCard(ev) {
+    var id = esc(ev.id);
+    var past = new Date(ev.ends_at).getTime() < Date.now();
+    var live = ev.status === 'published';
+    var sells = !!(state.organiser && state.organiser.can_sell_tickets);
+    var badge =
+      ev.status === 'cancelled'
+        ? '<span class="evc-badge cancelled">Cancelled</span>'
+        : ev.status === 'draft'
+          ? '<span class="evc-badge draft">Draft</span>'
+          : past
+            ? '<span class="evc-badge past">Past</span>'
+            : '<span class="evc-badge live"><i></i>Live</span>';
+    var cover = ev.cover_image_path
+      ? '<div class="evc-cover pic" style="background-image: url(&quot;' + esc(coverUrl(ev.cover_image_path)) + '&quot;)">'
+      : '<div class="evc-cover" style="background-image: ' + evTint(ev) + '"><span class="evc-letter">' + esc((ev.title || '?').trim().charAt(0).toUpperCase()) + '</span>';
+    var price = fmtPrice(ev).replace(/\.00\b/, '');
+    var bar = [];
+    if (live && !past) bar.push(evBarItem('share', 'Share', 'data-act="share"', true));
+    bar.push(evBarItem('edit', 'Edit', 'href="#/events/' + id + '"'));
+    if (sells && ev.status !== 'cancelled') bar.push(evBarItem('ticket', 'Tickets', 'href="#/tickets/' + id + '"'));
+    if (ev.status !== 'cancelled' && !past) bar.push(evBarItem('poster', 'Poster', 'href="#/designs/new?event=' + id + '"'));
+    if (bar.length < 4) bar.push(evBarItem('chart', 'Stats', 'href="#/analytics/' + id + '"'));
+    bar.push(evBarItem('more', 'More', 'data-act="more" aria-haspopup="menu"'));
+    return (
+      '<article class="evc' +
+      (ev.status === 'draft' || ev.status === 'cancelled' || past ? ' quiet' : '') +
+      '" data-id="' +
+      id +
+      '">' +
+      cover +
+      badge +
+      evDateTile(ev) +
+      '</div><div class="evc-body"><h3>' +
+      esc(ev.title) +
+      '</h3><div class="evc-line">' +
+      evIcon('cal') +
+      esc(evWhen(ev)) +
+      '</div>' +
+      (ev.venue_name ? '<div class="evc-line">' + evIcon('pin') + esc(ev.venue_name) + '</div>' : '') +
+      '<div class="evc-line">' +
+      evIcon('ticket') +
+      esc(price) +
+      '</div></div>' +
+      (ev.status === 'draft'
+        ? '<div class="evc-pub"><p>Only you can see this. Publish it to get a link and go into Discover.</p><button type="button" class="btn primary" data-act="published">Publish</button></div>'
+        : '<div class="evc-stats"><span><b>' +
+          (ev.views || 0) +
+          '</b> views</span><span><b>' +
+          (ev.going || 0) +
+          '</b> going</span><span><b>' +
+          (ev.interested || 0) +
+          '</b> interested</span><span><b>' +
+          (ev.calendar_adds || 0) +
+          '</b> cal adds</span></div>') +
+      '<nav class="evc-bar">' +
+      bar.join('') +
+      '</nav></article>'
+    );
+  }
+
+  // More: everything else for one event, red ones last.
+  function closeEventMenu() {
+    var m = document.querySelector('.evc-menu');
+    if (m) m.remove();
+    document.removeEventListener('click', closeEventMenu);
+    document.removeEventListener('keydown', closeOnEsc);
+  }
+  function closeOnEsc(e) {
+    if (e.key === 'Escape') closeEventMenu();
+  }
+  function eventMenu(card, button) {
+    var open = card.querySelector('.evc-menu');
+    closeEventMenu();
+    if (open) return;
+    var ev = (state.events || []).filter(function (r) {
+      return r.id === card.dataset.id;
+    })[0];
+    if (!ev) return;
+    var id = esc(ev.id);
+    var past = new Date(ev.ends_at).getTime() < Date.now();
+    var link = SITE + '/e/' + ev.slug;
+    var item = function (icon, label, attrs, red) {
+      var tag = attrs.indexOf('href=') === 0 ? 'a' : 'button';
+      return '<' + tag + (tag === 'button' ? ' type="button"' : '') + ' role="menuitem" class="' + (red ? 'red' : '') + '" ' + attrs + '>' + evIcon(icon) + esc(label) + '</' + tag + '>';
+    };
+    var top = [];
+    var bottom = [];
+    if (!card.querySelector('[href="#/analytics/' + ev.id + '"]')) top.push(item('chart', 'Analytics', 'href="#/analytics/' + id + '"'));
+    if (!card.querySelector('[href^="#/designs/new"]') && ev.status !== 'cancelled' && !past) top.push(item('poster', 'Poster or banner', 'href="#/designs/new?event=' + id + '"'));
+    if (ev.status !== 'draft') {
+      top.push(item('open', 'Open the page', 'href="' + esc(link) + '" target="_blank" rel="noopener"'));
+      top.push(item('copy', 'Copy link', 'data-act="copy" data-link="' + esc(link) + '"'));
+    }
+    if (ev.status === 'published' && past) top.push(item('share', 'Share', 'data-act="share"'));
+    if (past && ev.status !== 'draft') top.push(item('again', 'Run it again', 'href="#/events/new?from=' + id + '"'));
+    if (ev.status === 'published') {
+      bottom.push(item('pause', 'Unpublish', 'data-act="draft"'));
+      if (!past) bottom.push(item('x', 'Cancel event', 'data-act="cancelled"', true));
+    }
+    if (ev.status === 'cancelled') bottom.push(item('back', 'Back to draft', 'data-act="draft"'));
+    bottom.push(item('bin', 'Delete', 'data-act="delete"', true));
+    var menu = document.createElement('div');
+    menu.className = 'evc-menu';
+    menu.setAttribute('role', 'menu');
+    menu.innerHTML = top.join('') + (top.length ? '<hr />' : '') + bottom.join('');
+    card.appendChild(menu);
+    menu.onclick = function (e) {
+      e.stopPropagation();
+    };
+    // Its buttons work like the card's own.
+    $$('[data-act]', menu).forEach(function (b) {
+      b.onclick = function () {
+        closeEventMenu();
+        var act = b.dataset.act;
+        if (act === 'copy') return copyText(b.dataset.link);
+        if (act === 'share') return showLive(ev.id, false);
+        if (act === 'delete') return deleteEvent(ev, button);
+        setStatus(ev, act, button);
+      };
+    });
+    $$('a', menu).forEach(function (a) {
+      a.addEventListener('click', closeEventMenu);
+    });
+    setTimeout(function () {
+      document.addEventListener('click', closeEventMenu);
+      document.addEventListener('keydown', closeOnEsc);
+    }, 0);
+    var first = menu.querySelector('a, button');
+    if (first) first.focus({ preventScroll: true });
   }
 
   // "Your event is live" (live-share.js): the link, a QR code, where people
