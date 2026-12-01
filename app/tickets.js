@@ -1094,8 +1094,9 @@ window.DayliTickets = function (ctx) {
           rpc('public_event_set_status', { p_id: id, p_status: 'published' }).then(
             function () {
               close();
-              toast('Published. People can find it now.');
               after();
+              if (ctx.showLive) ctx.showLive(id);
+              else toast('Published. People can find it now.');
             },
             function (err) {
               ctx.setBusy(btn, false);

@@ -694,6 +694,10 @@
     go: go,
     isVerified: isVerified,
     coverUrl: coverUrl,
+    showLive: function (id) {
+      state.events = null;
+      showLive(id, true);
+    },
   });
   var credits = window.DayliCredits({
     sb: sb,
@@ -1666,7 +1670,9 @@
             esc(link) +
             '">Copy</button><a class="btn small" href="' +
             esc(link) +
-            '" target="_blank" rel="noopener">Open</a></div>') +
+            '" target="_blank" rel="noopener">Open</a>' +
+            (ev.status === 'published' ? '<button type="button" class="btn small" data-act="share">Share</button>' : '') +
+            '</div>') +
         '<div class="actions">' +
         '<a class="btn small" href="#/events/' +
         esc(ev.id) +
@@ -1697,6 +1703,11 @@
         '</div></div></div>';
     });
     render(html);
+    if (state.justPublished) {
+      var fresh = state.justPublished;
+      state.justPublished = null;
+      showLive(fresh, true);
+    }
     var ok = $('#note-ok');
     if (ok) {
       ok.onclick = function () {
@@ -1714,6 +1725,7 @@
         var id = card && card.dataset.id;
         var act = button.dataset.act;
         if (act === 'copy') return copyText(button.dataset.link);
+        if (act === 'share') return showLive(id, false);
         var ev = rows.filter(function (r) {
           return r.id === id;
         })[0];
@@ -1722,6 +1734,34 @@
         setStatus(ev, act, button);
       };
     });
+  }
+
+  // "Your event is live" (live-share.js): the link, a QR code, where people
+  // find it in the app. Right after publishing, and from Share.
+  function showLive(id, fresh) {
+    var find = function () {
+      return (state.events || []).filter(function (r) {
+        return r.id === id;
+      })[0];
+    };
+    var open = function (ev) {
+      if (!ev || ev.status !== 'published' || !ev.slug || !window.DayliLive) return;
+      window.DayliLive.show(ev, {
+        site: SITE,
+        esc: esc,
+        toast: toast,
+        copyText: copyText,
+        fresh: fresh,
+        when: function (e) {
+          return fmtWhen(e.starts_at, e.ends_at, e.timezone);
+        },
+      });
+    };
+    var ev = find();
+    if (ev && ev.status === 'published') return open(ev);
+    loadEvents().then(function () {
+      open(find());
+    }, function () {});
   }
 
   function copyText(value) {
@@ -1770,6 +1810,7 @@
               ? 'Cancelled. Everyone going has been told.'
               : 'Taken off the public list.',
         );
+        if (status === 'published') state.justPublished = ev.id;
         screenEvents();
       })
       .catch(function (err) {
@@ -2401,7 +2442,7 @@
             return rpc('public_event_set_status', { p_id: id, p_status: 'published' }).then(
               function () {
                 setBusy(button, false);
-                toast('Published. People can find it now.');
+                state.justPublished = id;
                 go('#/events');
               },
               function (ex) {
