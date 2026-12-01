@@ -773,6 +773,41 @@ window.DayliAdmin = function (ctx, ui) {
 
   // --- Groups ---------------------------------------------------------------------------------
 
+  // New people with a friend or someone on a calendar within 7 days, by
+  // sign-up week; and what the "add someone" nudges and friend links did.
+  function connectCard(d) {
+    var c = obj(d.connect);
+    var weeks = (c.weeks || []).map(function (w) {
+      return [
+        weekText(w.week),
+        fmtN(w.signups),
+        fmtN(w.connected_7d) + (w.old_enough ? '' : ' so far'),
+        w.signups ? Math.round((100 * n(w.connected_7d)) / n(w.signups)) + '%' : '—',
+      ];
+    });
+    if (!weeks.length && !c.nudges_from) return '';
+    return (
+      '<div class="grid g2">' +
+      card(
+        'New people connecting',
+        'A friend or someone on a calendar within 7 days of signing up',
+        weeks.length ? table(['Signed up', 'People', 'Connected', 'Share'], weeks) : '<p class="muted small">No sign-ups yet.</p>',
+      ) +
+      card(
+        'Nudges and links',
+        'Last ' + d.days + ' days' + (c.nudges_from ? '; nudges since ' + dayText(c.nudges_from) : ''),
+        stat(fmtN(c.popup_seen), '“invite your friends” popups seen') +
+          stat(fmtN(c.sheet_seen), '“Who do you plan with?” seen') +
+          stat(fmtN(c.pushes), 'day-3 pushes') +
+          stat(fmtN(c.not_now), 'Not now') +
+          stat(fmtN(c.link_friends), 'friends made from links') +
+          stat(fmtN(c.link_new_people), 'of them new to Dayli') +
+          stat(fmtN(c.links), 'people with a link'),
+      ) +
+      '</div>'
+    );
+  }
+
   function tabGroups(d) {
     var g = obj(d.groups);
     var a = obj(d.active);
@@ -800,6 +835,7 @@ window.DayliAdmin = function (ctx, ui) {
           '</div>',
       ) +
       '</div>' +
+      connectCard(d) +
       '<div class="grid g2">' +
       card(
         'What groups use',
