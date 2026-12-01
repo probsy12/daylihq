@@ -1322,8 +1322,14 @@ window.DayliDesigns = function (ctx) {
   }
   /** Their words, safe, with **bold** kept. */
   function said(text) {
-    return esc(text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    return esc(text)
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+      .replace(/\n\n/g, '<br /><br />');
   }
+  // The first thing asked: just what they picture on it (the date, prices and so on come next).
+  var PICTURE_ASK =
+    'First, **describe what you picture on your poster**, for example: “a festival tent with a band playing, and cartoon characters listening and dancing”.\n\nDon’t worry about the date, prices or other details yet: that’s the next step.';
+  var PICTURE_HINT = 'e.g. a festival tent with a band playing…';
   /**
    * Every new design is made as an A4 poster first; the other sizes Dayli
    * Designer suggests are kept to add afterwards (made only when they ask,
@@ -1353,20 +1359,16 @@ window.DayliDesigns = function (ctx) {
     var hello;
     if (ev) {
       f.event = ev;
-      hello =
-        'Hi! I’m Dayli Designer. Let’s make something great for **' +
-        ev.title +
-        '**. Write exactly what you’re picturing: the feel, the colours, what’s in the picture, any words it needs. I’ll refine it with you, then make it.';
+      hello = 'Hi! I’m Dayli Designer. Let’s make a poster for **' + ev.title + '**.\n\n' + PICTURE_ASK;
       f.chat.push({ role: 'assistant', text: hello });
       ai(said(hello));
-      $('#dzc-in').placeholder = 'Describe your poster…';
+      $('#dzc-in').placeholder = PICTURE_HINT;
       return;
     }
-    hello =
-      'Hi! I’m Dayli Designer. Write exactly what you’re picturing: the event, the feel, the colours, what’s in the picture, any words it needs. I’ll refine it with you, then make it.';
+    hello = 'Hi! I’m Dayli Designer. Let’s make a poster.\n\n' + PICTURE_ASK;
     f.chat.push({ role: 'assistant', text: hello });
     ai(said(hello));
-    $('#dzc-in').placeholder = 'Describe your poster…';
+    $('#dzc-in').placeholder = PICTURE_HINT;
     $('#dzc-in').focus();
     if (view.events.length) eventChoices(true);
   }
@@ -1398,7 +1400,7 @@ window.DayliDesigns = function (ctx) {
           view.form.event = null;
           me('Something new');
           view.form.chat.push({ role: 'user', text: 'It’s a new event, not one on Dayli yet.' });
-          var q = 'Lovely. Write exactly what you’re picturing: the event, the feel, the colours, what’s in the picture.';
+          var q = 'Lovely. ' + PICTURE_ASK;
           view.form.chat.push({ role: 'assistant', text: q });
           ai(said(q));
           $('#dzc-in').focus();
@@ -2310,7 +2312,7 @@ window.DayliDesigns = function (ctx) {
   function stepStyle() {
     view.form.styleAsked = true;
     var b = ai(
-      'Tap <b>+</b> below to add a picture: a poster whose style you like, or your own photo (your house, venue or band) to turn into the artwork. I’ll ask how to use each one. Or pick a look:' +
+      'Tap <b>+</b> below to add a picture: a poster whose style you like, or a logo or photo to put on it. I’ll ask how to use each one. Or pick a look:' +
         chips(
           LOOKS.map(function (l) {
             return { k: l, label: l };
@@ -2428,7 +2430,6 @@ window.DayliDesigns = function (ctx) {
 
   var PICTURE_USES = [
     { k: 'style', label: 'Copy its style', sub: 'I’ll design a new poster that looks like this one. This picture won’t be on it.' },
-    { k: 'subject', label: 'Turn it into the artwork', sub: 'I’ll make your photo into artwork for the poster, still recognisable: your house, venue or band.' },
     { k: 'asis', label: 'Put it on as it is', sub: 'A logo or photo, kept exactly as it is. I’ll ask where it goes and how big, and design around it.' },
   ];
   var PLACE_ASKS = [
@@ -2511,7 +2512,7 @@ window.DayliDesigns = function (ctx) {
 
   /**
    * Pictures added while setting up a design: each is asked about (copy its
-   * style, turn it into the artwork, or put it on as it is) and kept for
+   * style, or put it on as it is) and kept for
    * when the poster is made. One photo can be the artwork at a time.
    */
   function addSamples(files) {
