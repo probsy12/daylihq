@@ -98,9 +98,11 @@ window.DayliTickets = function (ctx) {
             '<h3>Selling tickets through Dayli</h3><p class="sub">Selling tickets isn’t switched on for your account. Email <a href="mailto:admin@daylihq.co.uk">admin@daylihq.co.uk</a> and we’ll look at it. Until then, keep using your own ticket link on each event.</p>';
         } else if (!o.stripe_account_id) {
           status =
-            '<h3>Connect Stripe to get paid</h3><p class="sub">Free tickets work already. For paid ones, ticket money goes straight to your own Stripe account, and Stripe pays it into your bank. Setting up takes about five minutes: your details, your bank account, and a check of who you are.</p><button class="btn primary" id="tk-connect">Connect with Stripe</button>';
+            '<h3>Connect Stripe to get paid</h3><p class="sub">Free tickets work already. For paid ones, ticket money goes straight to your own Stripe account, and Stripe pays it into your bank. Setting up takes about five minutes: your details, your bank account, and a check of who you are.</p>' +
+            window.DayliStripeType('tk-biz') +
+            '<button class="btn primary" id="tk-connect">Connect with Stripe</button>';
         } else if (!o.stripe_ready) {
-          status = '<div class="pay-state">' + window.DayliStripeNeeds(stripeNow || {}, { esc: esc, go: 'tk-connect', check: 'tk-check', dash: 'tk-dash', small: true }) + '</div>';
+          status = '<div class="pay-state">' + window.DayliStripeNeeds(stripeNow || {}, { esc: esc, go: 'tk-connect', check: 'tk-check', dash: 'tk-dash', restart: 'tk-restart', small: true }) + '</div>';
         } else {
           status =
             '<h3>Ready to sell tickets <span class="tag ok">connected</span></h3><p class="sub">Ticket money is paid into your Stripe account, and from there into your bank.</p><button class="btn" id="tk-dash">Open your Stripe dashboard</button>';
@@ -136,13 +138,28 @@ window.DayliTickets = function (ctx) {
         if (c)
           c.onclick = function () {
             ctx.setBusy(c, true, 'Opening Stripe…');
-            invoke('stripe-connect', { action: 'start' }).then(
+            invoke('stripe-connect', { action: 'start', business_type: $('input[name="tk-biz"]') ? window.DayliStripeType.value(document, 'tk-biz') : undefined }).then(
               function (d) {
                 location.href = d.url;
               },
               function (err) {
                 ctx.setBusy(c, false);
                 toast(stripeError(err));
+              },
+            );
+          };
+        var again = $('#tk-restart');
+        if (again)
+          again.onclick = function () {
+            if (!window.confirm('Start again with a new Stripe account? Dayli will use the new one from now on.')) return;
+            ctx.setBusy(again, true, 'Opening Stripe…');
+            invoke('stripe-connect', { action: 'restart', business_type: window.DayliStripeType.value(document, 'tk-restart-type') }).then(
+              function (d) {
+                location.href = d.url;
+              },
+              function (err) {
+                ctx.setBusy(again, false);
+                toast(/account_ready/.test(String((err && err.message) || '')) ? 'Your Stripe account already takes payments, so there’s no need to start again.' : stripeError(err));
               },
             );
           };

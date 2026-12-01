@@ -3316,9 +3316,11 @@
       ];
       var status =
         step === 0
-          ? '<div class="pay-state"><span class="pl-pill">Not set up</span><h2>Set up card payments</h2><p class="muted">One Stripe account for all your games, team subs and tickets. It takes about 5 minutes.</p><button class="btn primary hq-big" id="pay-go">Set up card payments</button></div>'
+          ? '<div class="pay-state"><span class="pl-pill">Not set up</span><h2>Set up card payments</h2><p class="muted">One Stripe account for all your games, team subs and tickets. It takes about 5 minutes.</p>' +
+            window.DayliStripeType('pay-biz') +
+            '<button class="btn primary hq-big" id="pay-go">Set up card payments</button></div>'
           : step === 1
-            ? '<div class="pay-state">' + window.DayliStripeNeeds(st, { esc: esc, go: 'pay-go', check: 'pay-check', dash: 'pay-dash' }) + '</div>'
+            ? '<div class="pay-state">' + window.DayliStripeNeeds(st, { esc: esc, go: 'pay-go', check: 'pay-check', dash: 'pay-dash', restart: 'pay-restart' }) + '</div>'
             : '<div class="pay-state"><span class="pl-pill ok">✓ Card payments are on</span><h2>You’re ready</h2><p class="muted">' +
               (st.payouts
                 ? 'Payouts to your bank' + (st.bank && st.bank.last4 ? ' ending ' + esc(st.bank.last4) : '') + ' are on.'
@@ -3353,9 +3355,12 @@
           '</div></div>' +
           '<div class="card"><h3>Where you use it</h3><p class="muted small" style="margin:0">Once you’re set up, turn on card payments for a game (its Payments tab), for team subs and match fees (the team’s Payments page), or for event tickets. The same account is used for all of them.</p></div>',
       );
-      function start(button) {
+      function start(button, again) {
         setBusy(button, true, 'Opening Stripe…');
-        invoke('payout-setup', { action: 'start' }).then(
+        var ask = again
+          ? { action: 'restart', business_type: window.DayliStripeType.value(document, 'pay-restart-type') }
+          : { action: 'start', business_type: $('input[name="pay-biz"]') ? window.DayliStripeType.value(document, 'pay-biz') : undefined };
+        invoke('payout-setup', ask).then(
           function (d) {
             if (d && d.url) location.href = d.url;
             else {
@@ -3376,6 +3381,11 @@
       if ($('#pay-check'))
         $('#pay-check').onclick = function () {
           screenPayments({});
+        };
+      if ($('#pay-restart'))
+        $('#pay-restart').onclick = function () {
+          if (!window.confirm('Start again with a new Stripe account? Dayli will use the new one from now on.')) return;
+          start(this, true);
         };
       if ($('#pay-dash'))
         $('#pay-dash').onclick = function () {

@@ -8257,6 +8257,57 @@ button.sg-pp {
 .pay-needs li + li {
   margin-top: 4px;
 }
+.pay-type {
+  width: 100%;
+  border: 0;
+  padding: 0;
+  margin: 4px 0 6px;
+  display: grid;
+  gap: 8px;
+}
+.pay-type legend {
+  font-weight: 700;
+  margin-bottom: 6px;
+  padding: 0;
+}
+.pay-type label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.pay-type label:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.pay-type input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+.pay-type b,
+.pay-type small {
+  display: block;
+}
+.pay-type small {
+  color: var(--muted);
+}
+.pay-restart {
+  width: 100%;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.pay-restart summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+}
+.pay-restart[open] summary {
+  margin-bottom: 8px;
+}
 .pay-acts {
   width: 100%;
   display: flex;

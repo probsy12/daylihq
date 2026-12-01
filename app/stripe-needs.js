@@ -12,6 +12,13 @@ window.DayliStripeNeeds = function (st, o) {
   var needs = st.needs || [];
   var dash = '<button type="button" class="linkish" id="' + o.dash + '">Or sign in to your Stripe dashboard</button>';
   var check = '<button type="button" class="linkish" id="' + o.check + '">Check again</button>';
+  // Set up as the wrong type (a company when they're not one, say): a fresh account.
+  var restart = o.restart
+    ? '<details class="pay-restart"><summary>Set up as the wrong type, like a company when you’re not one? Start again</summary>' +
+      window.DayliStripeType(o.restart + '-type', 'Start again as:') +
+      '<p class="muted small">You’ll get a new Stripe account of this type, and Dayli will use it from now on. The old one won’t be used.</p>' +
+      '<button type="button" class="btn" id="' + o.restart + '">Start again with Stripe</button></details>'
+    : '';
   if (st.rejected) {
     return (
       '<span class="pl-pill warn">Stripe can’t take payments</span><' + h + '>Stripe has turned this account down</' + h + '>' +
@@ -41,7 +48,8 @@ window.DayliStripeNeeds = function (st, o) {
           '</ul></div>'
         : '') +
       '<p class="muted small">Stripe checks these by law, so it can pay you. Dayli never sees them.</p>' +
-      '<div class="pay-acts"><button type="button" class="btn primary hq-big" id="' + o.go + '">Fix this with Stripe</button>' + dash + check + '</div>'
+      '<div class="pay-acts"><button type="button" class="btn primary hq-big" id="' + o.go + '">Fix this with Stripe</button>' + dash + check + '</div>' +
+      restart
     );
   }
   if (st.checking) {
@@ -54,6 +62,34 @@ window.DayliStripeNeeds = function (st, o) {
   return (
     '<span class="pl-pill warn">Almost there</span><' + h + '>Stripe needs a few more details</' + h + '>' +
     '<p class="muted">Carry on with Stripe to finish setting up.</p>' +
-    '<div class="pay-acts"><button type="button" class="btn primary hq-big" id="' + o.go + '">Continue with Stripe</button>' + check + '</div>'
+    '<div class="pay-acts"><button type="button" class="btn primary hq-big" id="' + o.go + '">Continue with Stripe</button>' + check + '</div>' +
+    restart
   );
+};
+
+/* Who takes the money, asked before Stripe's pages so Stripe asks for the
+ * right things: themselves (most organisers), a registered company or a
+ * registered charity. DayliStripeType.value(root) is the one ticked. */
+window.DayliStripeType = function (name, intro) {
+  'use strict';
+  var opts = [
+    ['individual', 'Myself', 'An individual or sole trader. Most organisers, and anyone not registered as a company.'],
+    ['company', 'A registered company', 'Listed at Companies House: Ltd, LLP or plc.'],
+    ['non_profit', 'A registered charity', 'With a charity number.'],
+  ];
+  return (
+    '<fieldset class="pay-type"><legend>' +
+    (intro || 'Who’s taking the money?') +
+    '</legend>' +
+    opts
+      .map(function (o, i) {
+        return '<label><input type="radio" name="' + name + '" value="' + o[0] + '"' + (i === 0 ? ' checked' : '') + ' /><span><b>' + o[1] + '</b><small>' + o[2] + '</small></span></label>';
+      })
+      .join('') +
+    '</fieldset>'
+  );
+};
+window.DayliStripeType.value = function (root, name) {
+  var x = root.querySelector('input[name="' + name + '"]:checked');
+  return x ? x.value : 'individual';
 };

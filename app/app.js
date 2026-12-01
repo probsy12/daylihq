@@ -219,6 +219,7 @@
       refund_first: 'Some players paid by card. Refund them in Social games first, then call the game off.',
       bad_amount: 'Type a price between £1 and £100.',
       stripe_failed: 'Stripe didn’t answer. Try again in a moment.',
+      account_ready: 'Your Stripe account already takes payments, so there’s no need to start again.',
       stripe_not_configured: 'Card payments aren’t set up on Dayli yet.',
       has_paid_tickets:
         'People have paid for tickets. Cancel the event first so everyone is refunded, then you can delete it.',
