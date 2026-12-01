@@ -36,6 +36,7 @@ window.DayliDesigns = function (ctx) {
     failed: 'Something went wrong on Dayli’s side.',
     no_pictures: 'Painted artwork isn’t switched on just now.',
     bad_picture: 'The poster couldn’t be checked. Please try again.',
+    bad_svg: 'That didn’t save: the words couldn’t be read. Please try again.',
     ai_failed: 'Dayli Designer didn’t answer that time. Please try again.',
     stripe_not_configured: 'Payments aren’t set up yet. Please try again later.',
     bad_size: 'That size doesn’t work. Custom sizes are 50 to 5000 mm each way.',
@@ -2747,11 +2748,11 @@ window.DayliDesigns = function (ctx) {
    * dropped it), the words may still have been set: look for them, and ask
    * once more if they weren't.
    */
-  function wordsFor(id) {
+  function wordsFor(id, redo) {
     var entry = view.project && view.project.id === id ? view.project.poster : null;
     return measuredAreas(entry)
       .then(function (areas) {
-        var ask = { action: 'poster_words', project_id: id, areas: areas };
+        var ask = { action: 'poster_words', project_id: id, areas: areas, redo: Boolean(redo) };
         return invoke(ask).catch(function (err) {
           if (!lostReply(err)) throw err;
           pill('Checking whether the words were set…');
@@ -2881,6 +2882,7 @@ window.DayliDesigns = function (ctx) {
         if (paidOnes().length) drawDownloads(paidOnes());
         if (view.query.bought) creditsArrived(view.query.bought);
         if (p.art && !p.svg) setWords();
+        else if (p.art && brokenWords(p)) setWords(true);
         else if (p.rounds < 2) runCheck(false);
         if (view.query.paid) waitForPayment(view.query.paid);
       },
@@ -2904,12 +2906,17 @@ window.DayliDesigns = function (ctx) {
     if (paid.length) drawDownloads(paid);
   }
 
-  /** Sets the words on new artwork (if that step didn't finish before). */
-  function setWords() {
+  /** The words saved on a poster can't be shown (so they'd seem to vanish). */
+  function brokenWords(entry) {
+    return Boolean(entry && entry.svg && (/parsererror/i.test(entry.svg) || !P.clean(entry.svg)));
+  }
+  /** Sets the words on new artwork (if that step didn't finish before, or what was saved can't be shown). */
+  function setWords(redo) {
     var id = view.project.id;
     view.busy = true;
     pill('Setting the words…');
-    wordsFor(id).then(
+    if (redo) ai('Your poster’s words didn’t come out right, so I’m setting them again.');
+    wordsFor(id, redo).then(
       function (res) {
         if (!view || !view.project || view.project.id !== id) return;
         view.project = res.project;
@@ -3292,6 +3299,10 @@ window.DayliDesigns = function (ctx) {
   function editByHand(pick) {
     var entry = current();
     if (!entry || !entry.svg || view.busy) return;
+    if (brokenWords(entry)) {
+      if (entry.art && entry === view.project.poster) return setWords(true);
+      return ai('These words couldn’t be read, so they can’t be edited. Ask me to set them again.');
+    }
     var key = selKey();
     var id = view.project.id;
     var main = mainEntry();

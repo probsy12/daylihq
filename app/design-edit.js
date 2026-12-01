@@ -329,7 +329,9 @@ window.DayliPosterEditor = (function () {
     var defs = null;
 
     function load(text) {
-      var doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+      var doc = new DOMParser().parseFromString(text || '', 'image/svg+xml');
+      // Words it can't read are never loaded (saving would put the browser's error over them).
+      if (doc.getElementsByTagName('parsererror').length || !doc.documentElement || doc.documentElement.localName !== 'svg') throw new Error('The words couldn’t be read, so they can’t be edited. Ask Dayli Designer to set them again.');
       var src = doc.documentElement;
       layer.innerHTML = '';
       each(Array.prototype.slice.call(src.childNodes), function (n) {

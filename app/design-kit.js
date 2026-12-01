@@ -26,6 +26,8 @@ exports.wordsPlan = wordsPlan;
 exports.posterBrief = posterBrief;
 exports.svgFrom = svgFrom;
 exports.cleanSvg = cleanSvg;
+exports.xmlSafe = xmlSafe;
+exports.brokenSvg = brokenSvg;
 exports.uploadsIn = uploadsIn;
 exports.keepUploads = keepUploads;
 exports.svgWords = svgWords;
@@ -475,6 +477,55 @@ function cleanSvg(svg) {
         .replace(/@import[^;]*;?/gi, '')
         .replace(/url\(\s*['"]?(?!#)[^)]*\)/gi, 'none')
         .replace(/javascript:/gi, '');
+}
+/**
+ * An SVG HQ's browser can read (well-formed XML: tags closed in order, quoted
+ * attributes, none twice, "&" only as an entity), with a stray "&" (as in
+ * "Ales & Ciders", the usual slip) made "&amp;". null if it still isn't:
+ * HQ won't draw it, so the words would vanish.
+ */
+function xmlSafe(svg) {
+    const fixed = svg.replace(/&(?!(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g, '&amp;');
+    return wellFormed(fixed) ? fixed : null;
+}
+function wellFormed(svg) {
+    const s = svg.replace(/<!--[\s\S]*?-->/g, '').replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
+    const stack = [];
+    let roots = 0;
+    let at = 0;
+    const tag = /<([^<>]*)>/g;
+    for (let m = tag.exec(s); m; m = tag.exec(s)) {
+        // Between tags: no stray "<" (a ">" is allowed in XML text).
+        if (s.slice(at, m.index).includes('<'))
+            return false;
+        at = m.index + m[0].length;
+        const inner = m[1];
+        if (inner.startsWith('?') || inner.startsWith('!'))
+            continue;
+        const close = /^\/\s*([A-Za-z_][\w:.-]*)\s*$/.exec(inner);
+        if (close) {
+            if (stack.pop() !== close[1])
+                return false;
+            continue;
+        }
+        const open = /^([A-Za-z_][\w:.-]*)((?:\s+[A-Za-z_][\w:.-]*\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)$/.exec(inner);
+        if (!open)
+            return false;
+        const names = [...open[2].matchAll(/([A-Za-z_][\w:.-]*)\s*=/g)].map((a) => a[1]);
+        if (new Set(names).size !== names.length)
+            return false;
+        if (!stack.length)
+            roots++;
+        if (!open[3])
+            stack.push(open[1]);
+    }
+    if (s.slice(at).includes('<'))
+        return false;
+    return stack.length === 0 && roots === 1;
+}
+/** A saved poster's words HQ can't show (not well-formed, or a browser's parse error saved into it). */
+function brokenSvg(svg) {
+    return Boolean(svg) && (/parsererror/i.test(svg) || xmlSafe(svg) === null);
 }
 /** The organiser's own pictures in a poster (their storage paths). */
 function uploadsIn(svg) {
