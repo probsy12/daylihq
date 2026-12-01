@@ -14,7 +14,7 @@ window.DayliStripeNeeds = function (st, o) {
   var check = '<button type="button" class="linkish" id="' + o.check + '">Check again</button>';
   // Set up as the wrong type (a company when they're not one, say): a fresh account.
   var restart = o.restart
-    ? '<details class="pay-restart"><summary>Set up as the wrong type, like a company when you’re not one? Start again</summary>' +
+    ? '<details class="pay-restart"><summary>Set up as the wrong type? <u>Start again</u></summary>' +
       window.DayliStripeType(o.restart + '-type', 'Start again as:') +
       '<p class="muted small">You’ll get a new Stripe account of this type, and Dayli will use it from now on. The old one won’t be used.</p>' +
       '<button type="button" class="btn" id="' + o.restart + '">Start again with Stripe</button></details>'
@@ -26,6 +26,17 @@ window.DayliStripeNeeds = function (st, o) {
       '<div class="pay-acts">' + dash + '</div>'
     );
   }
+  // An account made as a company that Stripe wants company papers for: often someone selling as themselves.
+  var asCompany =
+    st.business_type === 'company' &&
+    needs.concat(problems).some(function (t) {
+      return /compan|government records/i.test(t);
+    });
+  var wrong =
+    asCompany && o.restart
+      ? '<div class="pay-wrong"><b>Not a registered company?</b><p>Your Stripe account was set up as a company, so Stripe is asking for company documents. If you’re selling as yourself (an individual or sole trader), start again as yourself: Stripe will just need your own details and maybe a photo ID.</p>' +
+        '<button type="button" class="btn primary" id="' + o.restart + '-me">Start again as myself</button></div>'
+      : '';
   if (problems.length || needs.length) {
     return (
       '<span class="pl-pill warn">Almost there</span><' + h + '>Stripe needs something from you</' + h + '>' +
@@ -47,8 +58,9 @@ window.DayliStripeNeeds = function (st, o) {
             .join('') +
           '</ul></div>'
         : '') +
+      wrong +
       '<p class="muted small">Stripe checks these by law, so it can pay you. Dayli never sees them.</p>' +
-      '<div class="pay-acts"><button type="button" class="btn primary hq-big" id="' + o.go + '">Fix this with Stripe</button>' + dash + check + '</div>' +
+      '<div class="pay-acts"><button type="button" class="btn primary hq-big" id="' + o.go + '">' + (wrong ? 'I am a company: fix this with Stripe' : 'Fix this with Stripe') + '</button>' + dash + check + '</div>' +
       restart
     );
   }

@@ -3358,7 +3358,7 @@
       function start(button, again) {
         setBusy(button, true, 'Opening Stripe…');
         var ask = again
-          ? { action: 'restart', business_type: window.DayliStripeType.value(document, 'pay-restart-type') }
+          ? { action: 'restart', business_type: typeof again === 'string' ? again : window.DayliStripeType.value(document, 'pay-restart-type') }
           : { action: 'start', business_type: $('input[name="pay-biz"]') ? window.DayliStripeType.value(document, 'pay-biz') : undefined };
         invoke('payout-setup', ask).then(
           function (d) {
@@ -3386,6 +3386,11 @@
         $('#pay-restart').onclick = function () {
           if (!window.confirm('Start again with a new Stripe account? Dayli will use the new one from now on.')) return;
           start(this, true);
+        };
+      if ($('#pay-restart-me'))
+        $('#pay-restart-me').onclick = function () {
+          if (!window.confirm('Start again as yourself, with a new Stripe account? Dayli will use the new one from now on.')) return;
+          start(this, 'individual');
         };
       if ($('#pay-dash'))
         $('#pay-dash').onclick = function () {

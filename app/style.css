@@ -8294,6 +8294,17 @@ button.sg-pp {
 .pay-type small {
   color: var(--muted);
 }
+.pay-wrong {
+  width: 100%;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 4px 0;
+  border: 1.5px solid var(--accent);
+  background: var(--accent-soft);
+}
+.pay-wrong p {
+  margin: 4px 0 10px;
+}
 .pay-restart {
   width: 100%;
   margin-top: 8px;

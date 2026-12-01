@@ -148,20 +148,28 @@ window.DayliTickets = function (ctx) {
               },
             );
           };
+        var restart = function (button, type, ask) {
+          if (!window.confirm(ask)) return;
+          ctx.setBusy(button, true, 'Opening Stripe…');
+          invoke('stripe-connect', { action: 'restart', business_type: type }).then(
+            function (d) {
+              location.href = d.url;
+            },
+            function (err) {
+              ctx.setBusy(button, false);
+              toast(/account_ready/.test(String((err && err.message) || '')) ? 'Your Stripe account already takes payments, so there’s no need to start again.' : stripeError(err));
+            },
+          );
+        };
         var again = $('#tk-restart');
         if (again)
           again.onclick = function () {
-            if (!window.confirm('Start again with a new Stripe account? Dayli will use the new one from now on.')) return;
-            ctx.setBusy(again, true, 'Opening Stripe…');
-            invoke('stripe-connect', { action: 'restart', business_type: window.DayliStripeType.value(document, 'tk-restart-type') }).then(
-              function (d) {
-                location.href = d.url;
-              },
-              function (err) {
-                ctx.setBusy(again, false);
-                toast(/account_ready/.test(String((err && err.message) || '')) ? 'Your Stripe account already takes payments, so there’s no need to start again.' : stripeError(err));
-              },
-            );
+            restart(again, window.DayliStripeType.value(document, 'tk-restart-type'), 'Start again with a new Stripe account? Dayli will use the new one from now on.');
+          };
+        var me = $('#tk-restart-me');
+        if (me)
+          me.onclick = function () {
+            restart(me, 'individual', 'Start again as yourself, with a new Stripe account? Dayli will use the new one from now on.');
           };
         var k = $('#tk-check');
         if (k)
