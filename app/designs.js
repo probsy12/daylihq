@@ -656,7 +656,7 @@ window.DayliDesigns = function (ctx) {
       '<div class="dzc"><div class="dzc-head"><a href="#/designs" class="dzc-back" aria-label="Your designs">‹</a><b id="dzc-title">' +
       esc(title) +
       '</b><button type="button" class="dzc-del" id="dzc-del" hidden>Delete</button><a class="cr-chip" href="#/credits" id="dzc-bal">Dayli credits</a></div>' +
-      '<div class="dzc-main"><section class="dzc-stage" id="dzc-stage"><div class="dzc-pill" id="dzc-pill" hidden></div><div class="dzc-paperbox" id="dzc-paperbox"></div><div class="dzc-cap" id="dzc-cap"></div><div class="dzc-sizes" id="dzc-sizes"></div><div class="dzc-tools" id="dzc-tools"></div><div id="dz-downloads"></div></section>' +
+      '<div class="dzc-main"><section class="dzc-stage" id="dzc-stage"><div class="dzc-pill" id="dzc-pill" hidden></div><div class="dzc-paperbox" id="dzc-paperbox"></div><div class="dzc-cap" id="dzc-cap"></div><p class="dzc-print" id="dzc-print" hidden></p><div class="dzc-sizes" id="dzc-sizes"></div><div class="dzc-tools" id="dzc-tools"></div><div id="dz-downloads"></div></section>' +
       '<section class="dzc-chat"><div class="dzc-msgs" id="dzc-msgs" aria-live="polite"></div><div class="dzc-left" id="dzc-left"></div>' +
       '<form class="dzc-say" id="dzc-say"><label class="dzc-clip" id="dzc-clip" title="Add a picture" aria-label="Add a picture">+<input type="file" id="dzc-file" accept="image/*" multiple hidden /></label><textarea id="dzc-in" rows="1" maxlength="600" autocomplete="off" placeholder="Message Dayli Designer…" aria-label="Message Dayli Designer"></textarea><button class="dzc-send" type="submit" aria-label="Send">↑</button></form></section></div></div>'
     );
@@ -786,6 +786,48 @@ window.DayliDesigns = function (ctx) {
     followChat();
     scrollDown(true);
     return el;
+  }
+  /** Remembers where a step's card is in the chat (so they can go back to it). */
+  function stepAt(step, bubble) {
+    var f = view.form;
+    (f.stepEls = f.stepEls || {})[step] = bubble.parentNode;
+  }
+  /**
+   * Back to a step (the feel, or the colours): its card and everything after
+   * it go, and it's asked again, then the steps after it.
+   */
+  function goBack(step) {
+    var f = view.form;
+    if (view.busy || view.mode !== 'new') return;
+    var order = ['taste', 'colours', 'design'];
+    var from = order.indexOf(step);
+    var el = (f.stepEls || {})[step];
+    if (el && el.parentNode) {
+      while (el.nextSibling) el.parentNode.removeChild(el.nextSibling);
+      el.parentNode.removeChild(el);
+    }
+    if (from <= 0) {
+      f.tasteDone = false;
+      f.tasteBox = null;
+      f.taste = null;
+      f.feel = '';
+      if (f.lookFromTaste) {
+        f.look = '';
+        f.lookFromTaste = false;
+      }
+    }
+    if (from <= 1) {
+      f.coloursDone = false;
+      f.coloursBox = null;
+      f.palette = [];
+      f.colourWords = '';
+    }
+    f.designDone = false;
+    f.designBox = null;
+    f.layoutId = null;
+    f.planShown = false;
+    f.makeBtn = null;
+    nextStep();
   }
   /** Before the poster is made, their answers can be changed. */
   function lockAnswers() {
@@ -1433,6 +1475,14 @@ window.DayliDesigns = function (ctx) {
         f.chat.push({ role: 'assistant', text: reply });
         var b = ai(said(reply));
         if (waiting.length) return consultTurn(waiting.join(' '), true);
+        // Every picture they added is answered: the branding is done (more can be added with + any time).
+        if (f.picturesAsked && !f.brandingDone && (f.pics || []).length && brandingAnswered()) {
+          f.brandingDone = true;
+          if (f.brandBox)
+            $$('[data-brand-done], [data-brand-skip]', f.brandBox).forEach(function (x) {
+              x.disabled = true;
+            });
+        }
         if (res.make && f.planShown && f.sizes.length && f.infoDone && !needDetails()) return makeIt(f.makeBtn || b);
         nextStep(res);
       },
@@ -1802,7 +1852,7 @@ window.DayliDesigns = function (ctx) {
   function pictureButton() {
     var f = view.form;
     var b = ai(
-      'Got any branding? Your logo, sponsors’ logos, a past poster or photos. I’ll take your colours from them and put each one where you say.' +
+      'Got any branding? Your logo, sponsors’ logos, a past poster or photos. I’ll take your colours from them and put each one where you say. Once each one’s set, I’ll move on (you can add more with + any time).' +
         '<button type="button" class="dzc-drop" data-pic aria-label="Add your branding"><span class="dzc-drop-plus" aria-hidden="true">+</span><b>Add your branding</b><small>A logo, a sponsor, a past poster or a photo. Tap here or drop it in.</small></button>' +
         '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px"><button type="button" class="btn primary small" data-brand-done>Done</button><button type="button" class="btn small" data-brand-skip>Skip: I don’t have any</button></div>',
     );
@@ -1959,6 +2009,7 @@ window.DayliDesigns = function (ctx) {
         '<button type="button" class="dzc-more" data-taste-skip>Skip this</button>',
     );
     f.tasteBox = b;
+    stepAt('taste', b);
     var box = b.querySelector('[data-taste]');
     var skip = b.querySelector('[data-taste-skip]');
     var feelLabel = function (k) {
@@ -1974,7 +2025,10 @@ window.DayliDesigns = function (ctx) {
       if (skip.parentNode) skip.remove();
       if (taste && taste.summary) {
         f.taste = taste;
-        if (!f.look && taste.look) f.look = taste.look;
+        if (!f.look && taste.look) {
+          f.look = taste.look;
+          f.lookFromTaste = true;
+        }
         ai(said(taste.summary) + ' I’ll suggest colours and designs to match, and paint your poster with that feel.');
       } else if (taste) ai('I couldn’t work out what your picks have in common just now, so I’ll go by the event.');
       nextStep();
@@ -1996,7 +2050,10 @@ window.DayliDesigns = function (ctx) {
           var game = T().start(list, { feel: feel, category: (f.event && f.event.category) || '' });
           var show = function () {
             var two = T().next(game);
-            box.innerHTML = '<div class="dzc-taste-n">' + (game.round + 1) + ' of ' + T().ROUNDS + '</div>' + (two.length > 2 ? '<div class="dzc-taste-h">Which one feels most like your event?</div>' : '') + '<div class="dzc-pair">' + two.map(exampleCard).join('') + '</div>';
+            box.innerHTML = '<div class="dzc-taste-n">' + (game.round + 1) + ' of ' + T().ROUNDS + ' · <button type="button" class="dzc-back" data-feel-back>Change the feel</button></div>' + (two.length > 2 ? '<div class="dzc-taste-h">Which one feels most like your event?</div>' : '') + '<div class="dzc-pair">' + two.map(exampleCard).join('') + '</div>';
+            box.querySelector('[data-feel-back]').onclick = function () {
+              goBack('taste');
+            };
             $$('[data-pick]', box).forEach(function (btn) {
               btn.onclick = function () {
                 if (f.tasteDone) return;
@@ -2041,7 +2098,12 @@ window.DayliDesigns = function (ctx) {
       chip.onclick = function () {
         if (f.tasteDone) return;
         var feel = chip.dataset.feel;
-        me(feel ? feelLabel(feel) : 'Not sure');
+        me(feel ? esc(feelLabel(feel)) : 'Not sure', {
+          label: 'Change',
+          run: function () {
+            goBack('taste');
+          },
+        });
         f.feel = feel;
         play(feel);
       };
@@ -2094,6 +2156,7 @@ window.DayliDesigns = function (ctx) {
         '</div><button type="button" class="btn primary small" data-colours>Use these colours</button>',
     );
     f.coloursBox = b;
+    stepAt('colours', b);
     var choose = function (k) {
       pick = k;
       $$('.dzc-opt', b).forEach(function (x) {
@@ -2131,7 +2194,12 @@ window.DayliDesigns = function (ctx) {
       $$('button, input', b).forEach(function (x) {
         x.disabled = true;
       });
-      me(esc(o.name) + (f.palette.length ? ' ' + swatchRow(f.palette) : ''));
+      me(esc(o.name) + (f.palette.length ? ' ' + swatchRow(f.palette) : ''), {
+        label: 'Change',
+        run: function () {
+          goBack('colours');
+        },
+      });
       nextStep();
     };
   }
@@ -2158,6 +2226,7 @@ window.DayliDesigns = function (ctx) {
         '<div class="dzc-designs" data-designs></div>',
     );
     f.designBox = b;
+    stepAt('design', b);
     var box = b.querySelector('[data-designs]');
     var state = {
       event: f.event ? eventLabel(f.event) + (f.event.category ? ' (' + String(f.event.category).replace(/_/g, ' ') + ')' : '') : '',
@@ -2931,6 +3000,12 @@ window.DayliDesigns = function (ctx) {
       hint.querySelector('span').textContent = touch ? 'Tap to edit' : 'Click to edit';
     }
     if (zoom) zoom.hidden = !on;
+    var print = $('#dzc-print');
+    if (print) {
+      print.hidden = !on;
+      var tap = window.matchMedia && window.matchMedia('(hover: none)').matches ? 'Tap' : 'Click';
+      print.textContent = tap + ' the poster to change the words, colours or pictures yourself. If there’s something you can’t change, just ask Dayli Designer in the chat and it’ll do it for you.';
+    }
   }
   /**
    * Tapping the poster: the editor, with the words they tapped already picked
