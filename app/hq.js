@@ -300,6 +300,7 @@
       coin: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/>',
       globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
       ticket: '<path d="M4 8h16v3a2 2 0 000 4v3H4v-3a2 2 0 000-4z"/>',
+      scan: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M7 12h10"/>',
       person: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
       ball: '<circle cx="12" cy="12" r="9"/><path d="M12 7l4 3-1.5 4.5h-5L8 10z"/>',
       gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
@@ -386,7 +387,8 @@
           link('#/overview', 'home', 'Overview', h === '#/overview') +
           link('#/events', 'fixtures', 'Events', /^#\/events/.test(h)) +
           link('#/analytics', 'chart', 'Analytics', /^#\/analytics/.test(h)) +
-          link('#/payouts', 'ticket', 'Tickets & payouts', /^#\/(payouts|tickets|checkin)/.test(h)) +
+          link('#/payouts', 'ticket', 'Tickets & payouts', /^#\/(payouts|tickets)/.test(h)) +
+          link('#/scan', 'scan', 'Scan tickets', /^#\/(scan|checkin)/.test(h)) +
           link('#/designs', 'brush', 'Posters & banners', /^#\/designs/.test(h)) +
           link('#/credits', 'coin', 'Dayli credits', /^#\/credits/.test(h)) +
           link('#/profile', 'person', 'Profile', h === '#/profile');
@@ -669,6 +671,7 @@
           '<div class="hq-mo-lb">' +
           esc(hereDef ? 'DAYLI ' + hereDef.name.toUpperCase() : 'HQ') +
           '</div><div class="hq-mo-list hq-mo-cal">' +
+          (here === 'events' ? row('#/scan', 'scan', 'Scan tickets', 'Check people in at the door') : '') +
           row('#/calendar', 'calendar', 'Calendar', 'Everything you run, by date') +
           (hq.paymentsOn ? row('#/payments', 'money', 'Card payments', 'Set up Stripe once, for everything') : '') +
           (c && c.indexOf('team:') === 0

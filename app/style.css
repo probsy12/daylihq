@@ -1365,6 +1365,108 @@ tr.bad-row td {
 }
 
 /* Check-in at the door (tickets.js) */
+.door-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.door-count b {
+  font-size: 28px;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+.door-count span {
+  color: var(--muted);
+}
+.door-net {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.door-net.off,
+.door-net.wait {
+  background: color-mix(in srgb, #e0a100 18%, transparent);
+  color: #a06f00;
+}
+.door-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--alt);
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+.door-bar i {
+  display: block;
+  height: 6px;
+  background: var(--accent);
+  border-radius: 3px;
+  transition: width 0.3s;
+}
+.door-type {
+  margin-top: 12px;
+}
+.door-type input {
+  flex: 1;
+  letter-spacing: 2px;
+}
+.door-cam {
+  margin-top: 12px;
+}
+.door-video {
+  width: 100%;
+  border-radius: 14px;
+  margin-top: 12px;
+}
+.door-local {
+  margin-top: 6px;
+  opacity: 0.85;
+}
+.door-saved {
+  margin: 12px 0 0;
+}
+.door-links {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+.door-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.door-link b,
+.door-link span {
+  display: block;
+}
+.door-link .row {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.door-link-form input {
+  flex: 1;
+  min-width: 0;
+}
+.door-pick {
+  text-decoration: none;
+  color: inherit;
+}
+.door-pick b,
+.door-pick .small {
+  display: block;
+}
+.door-pick-n {
+  font-weight: 700;
+  white-space: nowrap;
+}
 .ci-result {
   padding: 22px 18px;
   border-radius: 14px;

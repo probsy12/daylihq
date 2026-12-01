@@ -108,7 +108,9 @@ window.DayliTickets = function (ctx) {
             '<h3>Ready to sell tickets <span class="tag ok">connected</span></h3><p class="sub">Ticket money is paid into your Stripe account, and from there into your bank.</p><button class="btn" id="tk-dash">Open your Stripe dashboard</button>';
         }
         render(
-          '<div class="page-head"><div><h1>Tickets & payouts</h1><p class="muted">Sell tickets on your events through Dayli</p></div></div>' +
+          '<div class="page-head"><div><h1>Tickets & payouts</h1><p class="muted">Sell tickets on your events through Dayli</p></div>' +
+            (o.can_sell_tickets ? '<div class="controls"><a class="btn primary" href="#/scan">Scan tickets</a></div>' : '') +
+            '</div>' +
             '<div class="card">' +
             status +
             '</div>' +
@@ -1505,16 +1507,17 @@ window.DayliTickets = function (ctx) {
 
   // --- Check-in at the door ------------------------------------------------------------------------
 
-  var stream = null;
+  // The scanner (door-scan.js): camera or typed codes, how many are in, and the
+  // guest list kept on the phone so it carries on without signal.
+  var scanner = null;
   function stopCamera() {
-    if (stream) {
-      stream.getTracks().forEach(function (t) {
-        t.stop();
-      });
-      stream = null;
+    if (scanner) {
+      scanner.stop();
+      scanner = null;
     }
   }
 
+  var DOOR_SITE = 'https://daylihq.co.uk/door/#';
   function checkin(id) {
     stopCamera();
     eventTitle(id).then(function (ev) {
@@ -1524,110 +1527,131 @@ window.DayliTickets = function (ctx) {
           '</p></div><div class="controls"><a class="btn" href="#/tickets/' +
           esc(id) +
           '">Back to tickets</a></div></div>' +
-          '<div class="card"><div id="ci-result" class="ci-result">Scan a ticket’s code, or type it.</div>' +
-          '<form id="ci-form" class="row" style="margin-top: 12px"><input type="text" name="code" placeholder="Ticket code" autocomplete="off" autocapitalize="characters" style="flex: 1; letter-spacing: 2px" /><button class="btn primary" type="submit">Check</button></form>' +
-          '<button class="btn block" id="ci-camera" style="margin-top: 12px">Scan with the camera</button>' +
-          '<video id="ci-video" playsinline muted style="width: 100%; border-radius: 14px; margin-top: 12px; display: none"></video></div>',
+          '<div class="card door-card" id="ci-door"></div>' +
+          '<div class="card"><h3>Helpers at the door</h3><p class="muted small">Send a helper a door link: they scan tickets for this event on their own phone, with no Dayli login. It works until a day after the event, or until you turn it off.</p>' +
+          '<div id="ci-links" class="door-links"></div>' +
+          '<form id="ci-link-form" class="row door-link-form"><input type="text" name="label" maxlength="40" placeholder="Who’s it for? e.g. Front door or Sam" /><button class="btn" type="submit">Make a door link</button></form></div>',
       );
-      var busy = false;
-      var last = '';
-      function show(r, code) {
-        var box = $('#ci-result');
-        var who = r.name ? esc(r.name) + (r.type ? ' · ' + esc(r.type) : '') : '';
-        var map = {
-          ok: ['ok', '✓ Valid — welcome in', who],
-          used: ['bad', 'Already checked in', who + (r.at ? ' · at ' + new Date(r.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '')],
-          refunded: ['bad', 'Refunded — not valid', who],
-          wrong_event: ['bad', 'This ticket is for another event', ''],
-          not_found: ['bad', 'No ticket with that code', esc(code)],
-        };
-        var m = map[r.result] || ['bad', 'Couldn’t check that', ''];
-        box.className = 'ci-result ' + m[0];
-        box.innerHTML = '<b>' + m[1] + '</b>' + (m[2] ? '<div class="small">' + m[2] + '</div>' : '');
-        if (navigator.vibrate) navigator.vibrate(m[0] === 'ok' ? 80 : [60, 60, 60]);
-      }
-      function check(code) {
-        code = String(code || '').trim().toUpperCase();
-        if (!code || busy) return;
-        busy = true;
-        rpc('organiser_check_in', { p_event: id, p_code: code })
-          .then(function (r) {
-            show(r, code);
-          })
-          .catch(function (err) {
-            toast(friendly(err));
-          })
-          .then(function () {
-            busy = false;
-          });
-      }
-      $('#ci-form').onsubmit = function (e) {
-        e.preventDefault();
-        check(this.code.value);
-        this.code.value = '';
-      };
-      $('#ci-camera').onclick = function () {
-        var video = $('#ci-video');
-        navigator.mediaDevices
-          .getUserMedia({ video: { facingMode: 'environment' } })
-          .then(function (s) {
-            stream = s;
-            video.srcObject = s;
-            video.style.display = 'block';
-            return video.play();
-          })
-          .then(function () {
-            return 'BarcodeDetector' in window ? new window.BarcodeDetector({ formats: ['qr_code'] }) : loadJsQr();
-          })
-          .then(function (detector) {
-            var canvas = document.createElement('canvas');
-            var g = canvas.getContext('2d', { willReadFrequently: true });
-            function tick() {
-              if (!stream || !document.getElementById('ci-video')) return stopCamera();
-              var found;
-              if (detector && detector.detect) {
-                found = detector.detect(video).then(function (codes) {
-                  return codes[0] && codes[0].rawValue;
-                });
-              } else {
-                canvas.width = video.videoWidth;
-                canvas.height = video.videoHeight;
-                g.drawImage(video, 0, 0);
-                var img = g.getImageData(0, 0, canvas.width, canvas.height);
-                var r = window.jsQR(img.data, img.width, img.height);
-                found = Promise.resolve(r && r.data);
-              }
-              found.then(function (code) {
-                // The same code in front of the camera counts once.
-                if (code && code !== last) {
-                  last = code;
-                  check(code);
-                  setTimeout(function () {
-                    last = '';
-                  }, 3000);
-                }
-                setTimeout(tick, 250);
-              });
-            }
-            tick();
-          })
-          .catch(function () {
-            toast('The camera isn’t available. Type the code instead.');
-          });
-      };
+      scanner = window.DayliDoor.mount($('#ci-door'), {
+        list: function () {
+          return rpc('ticket_door_list', { p_event: id, p_token: null });
+        },
+        check: function (code) {
+          return rpc('organiser_check_in', { p_event: id, p_code: code });
+        },
+        sync: function (scans) {
+          return rpc('ticket_door_sync', { p_event: id, p_token: null, p_scans: scans });
+        },
+      }, { key: id, esc: esc, toast: toast, jsqr: 'vendor/jsQR.js' });
+      doorLinks(id, ev.title);
     });
   }
-  function loadJsQr() {
-    if (window.jsQR) return Promise.resolve(null);
-    return new Promise(function (resolve, reject) {
-      var s = document.createElement('script');
-      s.src = 'vendor/jsQR.js';
-      s.onload = function () {
-        resolve(null);
-      };
-      s.onerror = reject;
-      document.head.appendChild(s);
-    });
+
+  // Door links for helpers: make one, share it (copy, WhatsApp), turn it off.
+  function doorLinks(id, title) {
+    var box = $('#ci-links');
+    var form = $('#ci-link-form');
+    if (!box || !form) return;
+    function draw() {
+      rpc('door_links', { p_event: id }).then(
+        function (list) {
+          list = list || [];
+          box.innerHTML = list.length
+            ? list
+                .map(function (l) {
+                  var url = DOOR_SITE + l.token;
+                  var text = 'You’re helping at the door for ' + title + '. Open this to scan tickets (no login needed): ' + url;
+                  return (
+                    '<div class="door-link" data-id="' + esc(l.id) + '"><div><b>' + esc(l.label || 'Door link') + '</b><span class="muted small">Works until ' +
+                    esc(new Date(l.expires_at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) +
+                    '</span></div><div class="row"><a class="btn small primary" href="https://wa.me/?text=' + encodeURIComponent(text) + '" target="_blank" rel="noopener">WhatsApp</a>' +
+                    '<button class="btn small" type="button" data-copy="' + esc(url) + '">Copy link</button>' +
+                    '<button class="btn small" type="button" data-off>Turn off</button></div></div>'
+                  );
+                })
+                .join('')
+            : '<p class="muted small">No door links yet.</p>';
+          $$('[data-copy]', box).forEach(function (b) {
+            b.onclick = function () {
+              var url = b.dataset.copy;
+              (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(
+                function () {
+                  toast('Link copied');
+                },
+                function () {
+                  window.prompt('Copy the door link:', url);
+                },
+              );
+            };
+          });
+          $$('[data-off]', box).forEach(function (b) {
+            b.onclick = function () {
+              if (!window.confirm('Turn this door link off? Anyone using it won’t be able to scan any more.')) return;
+              rpc('door_link_revoke', { p_id: b.closest('[data-id]').dataset.id }).then(draw, function (err) {
+                toast(friendly(err));
+              });
+            };
+          });
+        },
+        function () {
+          box.innerHTML = '';
+        },
+      );
+    }
+    form.onsubmit = function (e) {
+      e.preventDefault();
+      var btn = form.querySelector('button');
+      ctx.setBusy(btn, true, 'Making…');
+      rpc('door_link_create', { p_event: id, p_label: form.label.value.trim() }).then(
+        function () {
+          ctx.setBusy(btn, false);
+          form.label.value = '';
+          draw();
+        },
+        function (err) {
+          ctx.setBusy(btn, false);
+          toast(/too_many/.test(String((err && err.message) || '')) ? 'That’s 20 door links for this event. Turn some off first.' : friendly(err));
+        },
+      );
+    };
+    draw();
+  }
+
+  // "Scan tickets" in the menu: straight to the event on now (or soon); a
+  // choice when there are several; the next one when there's none.
+  function scanNow() {
+    stopCamera();
+    ctx.loading();
+    rpc('door_events_now', {}).then(
+      function (list) {
+        list = list || [];
+        var on = list.filter(function (e) {
+          return e.now;
+        });
+        if (on.length === 1) return location.replace('#/checkin/' + on[0].id);
+        render(
+          '<div class="page-head"><div><h1>Scan tickets</h1><p class="muted">' +
+            (on.length ? 'Which event are you checking people in for?' : list.length ? 'Nothing on today. Your next event with tickets:' : '') +
+            '</p></div></div>' +
+            (list.length
+              ? '<div class="card">' +
+                list
+                  .map(function (e) {
+                    var when = new Date(e.starts_at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+                    return (
+                      '<a class="hrow door-pick" href="#/checkin/' + esc(e.id) + '"><span><b>' + esc(e.title) + '</b><span class="muted small">' + esc(when) + (e.venue ? ' · ' + esc(e.venue) : '') +
+                      '</span></span><span class="door-pick-n">' + (e.checked || 0) + ' of ' + (e.total || 0) + ' in</span></a>'
+                    );
+                  })
+                  .join('') +
+                '</div>'
+              : notice('info', 'No events with Dayli tickets coming up. Once people have tickets for an event, you can scan them here.')),
+        );
+      },
+      function (err) {
+        render(notice('error', esc(friendly(err))));
+      },
+    );
   }
 
   // --- Admin: who may sell, the fee, the takings ---------------------------------------------------
@@ -1963,6 +1987,7 @@ window.DayliTickets = function (ctx) {
     payouts: payouts,
     eventScreen: eventScreen,
     checkin: checkin,
+    scanNow: scanNow,
     stopCamera: stopCamera,
     adminMount: adminMount,
     refundAll: refundAll,

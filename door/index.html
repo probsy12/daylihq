@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Scan tickets · Dayli HQ</title>
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#2f6b4f" />
+    <link rel="icon" href="/img/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/app/style.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--bg);
+      }
+      .door-page {
+        max-width: 520px;
+        margin: 0 auto;
+        padding: 18px 16px calc(40px + env(safe-area-inset-bottom));
+      }
+      .door-brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-family: Georgia, 'Times New Roman', serif;
+        font-weight: 700;
+        font-size: 20px;
+        margin-bottom: 14px;
+      }
+      .door-brand img {
+        width: 26px;
+        height: 26px;
+      }
+      .door-brand small {
+        font-family: inherit;
+        color: var(--accent);
+      }
+      .door-head h1 {
+        margin: 2px 0 4px;
+        font-size: 26px;
+      }
+      .door-head .kicker {
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.6px;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .door-foot {
+        text-align: center;
+        margin-top: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="door-page">
+      <div class="door-brand"><img src="/img/icon.svg" alt="" />Dayli <small>HQ</small></div>
+      <div id="door">
+        <div class="card"><p class="muted">Opening the door…</p></div>
+      </div>
+      <p class="muted small door-foot">
+        Only people with this link can scan tickets for this event. Keep it to your helpers.
+      </p>
+    </main>
+    <script src="/config.js"></script>
+    <script src="/app/door-scan.js"></script>
+    <script>
+      // A helper at the door: daylihq.co.uk/door/#<door link>. No account: the
+      // link (from the organiser) is the key, for one event, until it's turned
+      // off or a day after the event.
+      (function () {
+        'use strict';
+        var cfg = window.DAYLI_CONFIG || {};
+        var token = decodeURIComponent((location.hash || '').replace(/^#/, '')).replace(
+          /[^A-Za-z0-9_-]/g,
+          '',
+        );
+        var root = document.getElementById('door');
+        var esc = function (s) {
+          return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+          });
+        };
+        var toast = function (t) {
+          var n = document.createElement('div');
+          n.className = 'toast';
+          n.textContent = t;
+          n.setAttribute('role', 'status');
+          n.style.cssText =
+            'position:fixed;left:16px;right:16px;bottom:calc(20px + env(safe-area-inset-bottom));z-index:50;background:var(--ink,#222);color:var(--bg,#fff);padding:12px 14px;border-radius:12px;text-align:center;max-width:480px;margin:0 auto';
+          document.body.appendChild(n);
+          setTimeout(function () {
+            n.remove();
+          }, 4500);
+        };
+        function rpc(name, body) {
+          return fetch(cfg.supabaseUrl + '/rest/v1/rpc/' + name, {
+            method: 'POST',
+            headers: {
+              apikey: cfg.supabaseAnonKey,
+              Authorization: 'Bearer ' + cfg.supabaseAnonKey,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(body),
+          }).then(function (r) {
+            return r.text().then(function (text) {
+              var data = text ? JSON.parse(text) : null;
+              if (!r.ok) throw new Error((data && data.message) || 'failed');
+              return data;
+            });
+          });
+        }
+        function closed() {
+          root.innerHTML =
+            '<div class="card"><h2>This door link has ended</h2><p class="muted">It’s been turned off, or the event is over. Ask the organiser for a new link.</p></div>';
+        }
+        function open(info) {
+          var when =
+            info && info.starts_at
+              ? new Date(info.starts_at).toLocaleString('en-GB', {
+                  weekday: 'short',
+                  day: 'numeric',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : '';
+          root.innerHTML =
+            '<div class="door-head"><div class="kicker">' +
+            esc(info && info.label ? 'Door · ' + info.label : 'Scanning tickets') +
+            '</div><h1>' +
+            esc((info && info.title) || 'Your event') +
+            '</h1><p class="muted">' +
+            esc(when + (info && info.venue ? ' · ' + info.venue : '')) +
+            '</p></div><div class="card door-card" id="door-scan"></div>';
+          var scanner = null;
+          // Turned off while open: the door closes (nothing more is scanned).
+          var watch = function (p) {
+            return p.catch(function (err) {
+              if (/door_closed/.test(String(err && err.message))) {
+                if (scanner) scanner.stop();
+                closed();
+              }
+              throw err;
+            });
+          };
+          scanner = window.DayliDoor.mount(
+            document.getElementById('door-scan'),
+            {
+              list: function () {
+                return watch(rpc('ticket_door_list', { p_event: null, p_token: token }));
+              },
+              check: function (code) {
+                return watch(rpc('door_check_in', { p_token: token, p_code: code }));
+              },
+              sync: function (scans) {
+                return watch(
+                  rpc('ticket_door_sync', { p_event: null, p_token: token, p_scans: scans }),
+                );
+              },
+            },
+            {
+              key: 'link-' + token.slice(0, 24),
+              esc: esc,
+              toast: toast,
+              jsqr: '/app/vendor/jsQR.js',
+            },
+          );
+        }
+        // Kept on the phone, so the page opens again without signal.
+        if ('serviceWorker' in navigator)
+          navigator.serviceWorker
+            .register('/door/sw.js', { scope: '/door/' })
+            .catch(function () {});
+        if (token.length < 32) return closed();
+        // The event it's for, kept on the phone so the door opens without signal too.
+        var keep = 'dayli-door-info-' + token.slice(0, 24);
+        rpc('door_info', { p_token: token }).then(
+          function (info) {
+            try {
+              localStorage.setItem(keep, JSON.stringify(info));
+            } catch (e) {}
+            open(info);
+          },
+          function (err) {
+            if (/door_closed/.test(String(err && err.message))) return closed();
+            var saved = null;
+            try {
+              saved = JSON.parse(localStorage.getItem(keep) || 'null');
+            } catch (e) {}
+            if (saved) return open(saved);
+            root.innerHTML =
+              '<div class="card"><h2>No signal</h2><p class="muted">Open this link once with signal to download the guest list, then it works offline.</p></div>';
+          },
+        );
+      })();
+    </script>
+  </body>
+</html>

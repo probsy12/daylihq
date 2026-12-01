@@ -492,7 +492,7 @@
       query[decodeURIComponent(i < 0 ? kv : kv.slice(0, i))] = decodeURIComponent(i < 0 ? '' : kv.slice(i + 1));
     });
     var signedIn = !!state.session;
-    if (parts[0] !== 'checkin') tickets.stopCamera();
+    if (parts[0] !== 'checkin' && parts[0] !== 'scan') tickets.stopCamera();
     setShell(signedIn && state.organiser !== undefined, parts[0]);
 
     if (parts[0] === 'reset') return screenReset();
@@ -624,6 +624,10 @@
         if (!state.organiser) return screenProfile(true);
         setShell(true, 'payouts');
         return tickets.payouts(query);
+      case 'scan':
+        if (!state.organiser) return screenProfile(true);
+        setShell(true, 'payouts');
+        return tickets.scanNow();
       case 'tickets':
       case 'checkin':
         if (!state.organiser) return screenProfile(true);
