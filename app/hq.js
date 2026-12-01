@@ -3306,6 +3306,9 @@
     }
     function drawPayments(st, query) {
       var step = !st.connected ? 0 : !st.ready ? 1 : 2;
+      // Each step done as it really is: details sent, a bank added, payments on.
+      var asked = (st.problems || []).length + (st.needs || []).length > 0;
+      var done = [Boolean(st.connected && st.submitted && !asked), Boolean(st.bank), Boolean(st.ready)];
       var steps = [
         ['Tell Stripe who you are', 'Your name, date of birth and address. Stripe may ask for photo ID.'],
         ['Add your bank account', 'Where your money goes. Payouts arrive a few days after each payment.'],
@@ -3315,9 +3318,7 @@
         step === 0
           ? '<div class="pay-state"><span class="pl-pill">Not set up</span><h2>Set up card payments</h2><p class="muted">One Stripe account for all your games, team subs and tickets. It takes about 5 minutes.</p><button class="btn primary hq-big" id="pay-go">Set up card payments</button></div>'
           : step === 1
-            ? '<div class="pay-state"><span class="pl-pill warn">Almost there</span><h2>Stripe needs a few more details</h2><p class="muted">' +
-              (st.due ? st.due + ' thing' + (st.due === 1 ? '' : 's') + ' left to fill in.' : 'Stripe is checking what you sent; this usually takes a few minutes.') +
-              '</p><button class="btn primary hq-big" id="pay-go">Continue with Stripe</button><button class="linkish" id="pay-check">Check again</button></div>'
+            ? '<div class="pay-state">' + window.DayliStripeNeeds(st, { esc: esc, go: 'pay-go', check: 'pay-check', dash: 'pay-dash' }) + '</div>'
             : '<div class="pay-state"><span class="pl-pill ok">✓ Card payments are on</span><h2>You’re ready</h2><p class="muted">' +
               (st.payouts
                 ? 'Payouts to your bank' + (st.bank && st.bank.last4 ? ' ending ' + esc(st.bank.last4) : '') + ' are on.'
@@ -3330,7 +3331,7 @@
           '</div><div class="card pay-steps">' +
           steps
             .map(function (s, i) {
-              var cls = i < step || step === 2 ? 'done' : i === step ? 'on' : '';
+              var cls = done[i] ? 'done' : done.indexOf(false) === i ? 'on' : '';
               return (
                 '<div class="pay-step ' +
                 cls +

@@ -65,8 +65,15 @@ window.DayliTickets = function (ctx) {
 
   function payouts(query) {
     ctx.loading();
-    var check = query && (query.back || query.retry) ? invoke('stripe-connect', { action: 'status' }).catch(function () {}) : Promise.resolve();
-    check
+    // Stripe's latest (and what it still needs, if anything).
+    var stripeNow = null;
+    invoke('stripe-connect', { action: 'status' })
+      .then(
+        function (st) {
+          stripeNow = st || null;
+        },
+        function () {},
+      )
       .then(function () {
         return Promise.all([
           sb.from('organisers').select('can_sell_tickets, stripe_account_id, stripe_ready').eq('user_id', ctx.uid()).maybeSingle(),
@@ -93,8 +100,7 @@ window.DayliTickets = function (ctx) {
           status =
             '<h3>Connect Stripe to get paid</h3><p class="sub">Free tickets work already. For paid ones, ticket money goes straight to your own Stripe account, and Stripe pays it into your bank. Setting up takes about five minutes: your details, your bank account, and a check of who you are.</p><button class="btn primary" id="tk-connect">Connect with Stripe</button>';
         } else if (!o.stripe_ready) {
-          status =
-            '<h3>Stripe needs a few more details</h3><p class="sub">Finish setting up your Stripe account, then come back here.</p><div class="row"><button class="btn primary" id="tk-connect">Continue with Stripe</button><button class="btn" id="tk-check">Check again</button></div>';
+          status = '<div class="pay-state">' + window.DayliStripeNeeds(stripeNow || {}, { esc: esc, go: 'tk-connect', check: 'tk-check', dash: 'tk-dash', small: true }) + '</div>';
         } else {
           status =
             '<h3>Ready to sell tickets <span class="tag ok">connected</span></h3><p class="sub">Ticket money is paid into your Stripe account, and from there into your bank.</p><button class="btn" id="tk-dash">Open your Stripe dashboard</button>';
