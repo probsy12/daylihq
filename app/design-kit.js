@@ -13,7 +13,7 @@ window.DayliDesignKit = (function () {
  * and Dayli HQ (drawing the kit, cleaning what the AI wrote): pure, no Deno.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.IDEAS_PROMPT = exports.EXAMPLE_STYLE_PROMPT = exports.TASTE_PROMPT = exports.DESIGN_PICK_PROMPT = exports.LAYOUT_PICK_PROMPT = exports.LAYOUT_LEVELS = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
+exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.IDEAS_PROMPT = exports.EXAMPLE_STYLE_PROMPT = exports.TASTE_PROMPT = exports.TASTE_LOOK_PROMPT = exports.FEELS = exports.DESIGN_PICK_PROMPT = exports.LAYOUT_PICK_PROMPT = exports.LAYOUT_LEVELS = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
 exports.posterFrame = posterFrame;
 exports.posterSystem = posterSystem;
 exports.posterWords = posterWords;
@@ -788,6 +788,39 @@ function fiveDesigns(candidates, picks, ranked, top) {
             out.push({ layout: l, why: '' });
     return { layouts: out, top: out.some((o) => o.layout.id === top) ? top : ((_b = (_a = out[0]) === null || _a === void 0 ? void 0 : _a.layout.id) !== null && _b !== void 0 ? _b : '') };
 }
+/**
+ * The feels an organiser can tap ("How should it feel?"), and what each
+ * means: the example posters are tagged with these (style.vibes), so the
+ * pairs can show posters with the feel they want.
+ */
+exports.FEELS = {
+    family: { label: 'Playful', means: 'bright, playful, cartoon-like and friendly' },
+    punk: { label: 'Gritty', means: 'dark, gritty, loud and rebellious' },
+    wine: { label: 'Elegant', means: 'elegant, classy, calm and minimal' },
+    disco: { label: 'Retro', means: 'retro, groovy, fun, with warm 70s colours' },
+    modern: { label: 'Clean', means: 'clean, modern, bold typography with lots of space' },
+    fete: { label: 'Cosy', means: 'cosy, hand-drawn, warm and homely' },
+    techno: { label: 'Neon', means: 'neon, high-energy, futuristic' },
+    vintage: { label: 'Vintage', means: 'vintage, old-fashioned, letterpress and heritage' },
+};
+/**
+ * What they like, from the example posters they chose over others ("Which do
+ * you prefer?"), looking at the posters themselves (shown above the text,
+ * picked first, then passed over): the vibe first.
+ */
+const TASTE_LOOK_PROMPT = (info, feel, picked, passed) => `An organiser is making a poster. What they have told Dayli:
+${info}
+${feel ? `They said it should feel: ${feel}.\n` : ''}
+To find the look they like, they were shown pairs of real posters and picked one from each pair. Above are the ${picked} posters they PICKED, then the ${passed} they passed over.
+Look at the pictures. Work out the VIBE their picks share that the others don't: the feeling (for example playful, gritty, elegant, cosy, retro-fun, high-energy, calm), then the colours, the kind of artwork and lettering, how busy it is and the era. Where their picks disagree, say it doesn't matter to them.${feel ? ' Keep to the feel they asked for, refined by their picks.' : ''} Describe the look and feel only, never the words, names or subjects on the posters.
+Reply with JSON only:
+{"summary": "one or two short, friendly sentences said to them, starting 'You like', in plain words, leading with the vibe",
+ "vibe": "the vibe in 3 to 6 words",
+ "look": "the style in 2 to 4 words",
+ "style": "one or two sentences for the designer painting their poster: the vibe first, then technique, colours, lettering and composition, for THIS event",
+ "colour": "bright" | "muted" | "dark" | "any",
+ "amount": "little" | "some" | "lots" | "any"}`;
+exports.TASTE_LOOK_PROMPT = TASTE_LOOK_PROMPT;
 /** What someone likes, from the example posters they chose over others ("Which do you prefer?"). */
 const TASTE_PROMPT = (info, chosen, passed) => `An organiser is making a poster. What they have told Dayli:
 ${info}
@@ -821,6 +854,7 @@ function tasteFrom(reply) {
             style: text(v.style, 400),
             colour: one(v.colour, ['bright', 'muted', 'dark']),
             amount: one(v.amount, ['little', 'some', 'lots']),
+            vibe: text(v.vibe, 60),
         };
     }
     catch {
@@ -831,7 +865,7 @@ function tasteFrom(reply) {
  * What they like, worked out from the styles of the posters they picked
  * (when Haiku's answer couldn't be read): what most of their picks share.
  */
-function tasteFallback(chosen) {
+function tasteFallback(chosen, feel = '') {
     var _a;
     const most = (key) => {
         var _a;
@@ -850,10 +884,13 @@ function tasteFallback(chosen) {
     const STYLE = { illustration: 'illustrated', photo: 'photo-led', type: 'lettering-led', graphic: 'bold graphic', collage: 'collage-style' };
     const LEAD = { picture: 'with one big picture first', lettering: 'where the words lead' };
     const AMOUNT = { little: 'not much text', some: 'a fair bit of information', lots: 'lots of information' };
-    if (!colour && !style && !lead)
+    const felt = exports.FEELS[feel];
+    if (!colour && !style && !lead && !felt)
         return { summary: '', look: '', style: '', colour: 'any', amount: 'any' };
     const what = [COLOUR[colour], STYLE[style]].filter(Boolean).join(' ');
-    const summary = `You like ${what || 'eye-catching'} posters${lead ? ' ' + LEAD[lead] : ''}${amount ? `, with ${AMOUNT[amount]}` : ''}.`;
+    const summary = felt
+        ? `You like posters that feel ${felt.means}${what ? `, ${what}` : ''}${lead ? ' ' + LEAD[lead] : ''}.`
+        : `You like ${what || 'eye-catching'} posters${lead ? ' ' + LEAD[lead] : ''}${amount ? `, with ${AMOUNT[amount]}` : ''}.`;
     const looks = chosen
         .filter((c) => (!colour || c.colour === colour) && (!style || c.style === style) && c.look)
         .slice(0, 2)
@@ -864,6 +901,7 @@ function tasteFallback(chosen) {
         style: [summary.replace(/^You like /, 'They like '), ...looks].join(' ').slice(0, 400),
         colour: colour || 'any',
         amount: amount || 'any',
+        vibe: felt ? felt.means : '',
     };
 }
 /** Haiku notes an example poster's style once (an organiser's own, when Dayli is allowed to show it). */
@@ -876,7 +914,11 @@ Reply with JSON only:
  "era": "modern" | "retro" | "vintage",
  "mood": ["2 or 3 words"],
  "colours": ["#rrggbb", "its 3 or 4 main colours"],
- "look": "one sentence on its style for a designer: technique, colours, lettering, composition"}
+ "look": "one sentence on its style for a designer: technique, colours, lettering, composition",
+ "vibe": "its vibe in 3 to 6 words",
+ "vibes": ["up to 2 of these feels it suits, best first, or none: ${Object.entries(exports.FEELS)
+    .map(([k, f]) => `${k} (${f.means})`)
+    .join('; ')}"]}
 colour: bright = saturated and cheerful; muted = soft, pale or earthy; dark = mostly dark. style: graphic = flat shapes or patterns; type = lettering is the design. lead: what grabs attention first. amount: how much writing it carries.`;
 /** Haiku's reply to EXAMPLE_STYLE_PROMPT, made safe (null when it couldn't be read). */
 function exampleStyleFrom(reply) {
@@ -903,6 +945,10 @@ function exampleStyleFrom(reply) {
             mood: words(v.mood, 3, 30),
             colours: words(v.colours, 4, 7).filter((c) => /^#[0-9a-f]{6}$/i.test(c)),
             look: typeof v.look === 'string' ? v.look.replace(/\s+/g, ' ').trim().slice(0, 300) : '',
+            vibe: typeof v.vibe === 'string' ? v.vibe.replace(/\s+/g, ' ').trim().slice(0, 60) : '',
+            vibes: words(v.vibes, 6, 20)
+                .filter((k) => k in exports.FEELS)
+                .slice(0, 2),
         };
         return style.colour && style.style ? style : null;
     }

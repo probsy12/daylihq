@@ -1911,21 +1911,9 @@ window.DayliDesigns = function (ctx) {
 
   // --- "Which do you prefer?": real posters in pairs --------------------------------
 
-  // The kinds of example poster closest to each kind of event (shown first when there are enough).
-  var NEAR_KINDS = {
-    food_drink: ['food_drink', 'festival', 'market'],
-    music: ['gig', 'festival'],
-    nightlife: ['gig', 'other', 'festival'],
-    comedy: ['comedy', 'theatre'],
-    arts_theatre: ['theatre', 'festival'],
-    family: ['family', 'community', 'festival'],
-    community: ['community', 'family', 'market'],
-    market: ['market', 'food_drink', 'community'],
-    quiz: ['quiz', 'gig', 'comedy'],
-    sport_fitness: ['sport', 'community'],
-    classes: ['other', 'community'],
+  var T = function () {
+    return window.DayliTaste;
   };
-  var ROUNDS = 5;
   var examplesP = null;
   function examplesList() {
     if (!examplesP) {
@@ -1950,22 +1938,35 @@ window.DayliDesigns = function (ctx) {
     );
   }
   /**
-   * Which do you prefer? Two real posters at a time (free to show, with their
-   * credit), five times: each pair differs in one way (bright or muted, the
-   * kind of artwork, picture or lettering first, how busy, the era), the
-   * rest like what they've picked so far. Then Dayli Designer sums up what
-   * their picks have in common, for the colours, the design and the painter.
+   * How should it feel, then which do you prefer? They tap a feel (playful,
+   * gritty, elegant…) or "Not sure", then pick their favourite of two real
+   * posters (free to show, with their credit), five times: the pairs come
+   * from design-taste.js. Dayli Designer then looks at the posters they
+   * picked and says the vibe they share, for the colours, the design and
+   * the painter.
    */
   function tasteCard() {
     var f = view.form;
     var b = ai(
-      'Which poster do you prefer? Tap your favourite of each pair (' + ROUNDS + ' quick picks) so I can see the style you like.' +
-        '<div class="dzc-taste" data-taste><span class="muted small">Finding posters…</span></div>' +
+      'How should your poster feel? Tap one, then pick your favourite of a few real posters so I can see the look you like.' +
+        '<div class="dzc-taste" data-taste><div class="dzc-feels">' +
+        T()
+          .FEELS.map(function (x) {
+            return '<button type="button" class="dzc-feel" data-feel="' + x[0] + '">' + esc(x[1]) + '</button>';
+          })
+          .join('') +
+        '<button type="button" class="dzc-feel" data-feel="">Not sure: show me</button></div></div>' +
         '<button type="button" class="dzc-more" data-taste-skip>Skip this</button>',
     );
     f.tasteBox = b;
     var box = b.querySelector('[data-taste]');
     var skip = b.querySelector('[data-taste-skip]');
+    var feelLabel = function (k) {
+      var x = T().FEELS.filter(function (y) {
+        return y[0] === k;
+      })[0];
+      return x ? x[1] : '';
+    };
     var finish = function (taste) {
       if (f.tasteDone) return;
       f.tasteDone = true;
@@ -1974,7 +1975,7 @@ window.DayliDesigns = function (ctx) {
       if (taste && taste.summary) {
         f.taste = taste;
         if (!f.look && taste.look) f.look = taste.look;
-        ai(said(taste.summary) + ' I’ll suggest colours and designs to match, and paint your poster in that style.');
+        ai(said(taste.summary) + ' I’ll suggest colours and designs to match, and paint your poster with that feel.');
       } else if (taste) ai('I couldn’t work out what your picks have in common just now, so I’ll go by the event.');
       nextStep();
     };
@@ -1983,87 +1984,68 @@ window.DayliDesigns = function (ctx) {
       me('Skip');
       finish(null);
     };
-    examplesList().then(
-      function (list) {
-        if (f.tasteDone) return;
-        if (list.length < ROUNDS * 2) return finish(null);
-        var round = 0;
-        var chosen = [];
-        var passed = [];
-        var shown = {};
-        var liked = {};
-        var dims = ['colour', 'style', 'lead', 'amount', 'era'];
-        var near = NEAR_KINDS[(f.event && f.event.category) || ''] || [];
-        var anyOf = function (arr) {
-          return arr[Math.floor(Math.random() * Math.min(arr.length, 8))];
-        };
-        var pair = function () {
-          var dim = dims[round % dims.length];
-          var pool = list.filter(function (e) {
-            return !shown[e.id];
-          });
-          var close = pool.filter(function (e) {
-            return near.indexOf(e.kind) >= 0;
-          });
-          var from = close.length >= 6 ? close : pool;
-          var fits = function (e) {
-            return Object.keys(liked).every(function (k) {
-              return k === dim || !e.style[k] || e.style[k] === liked[k];
+    var play = function (feel) {
+      box.innerHTML = '<span class="muted small">Finding posters…</span>';
+      examplesList().then(
+        function (list) {
+          if (f.tasteDone) return;
+          if (list.length < T().ROUNDS * 2) {
+            var word = feelLabel(feel).toLowerCase();
+            return finish(feel ? { summary: 'You want it to feel ' + word + '.', vibe: word, look: '', style: '', colour: 'any', amount: 'any' } : null);
+          }
+          var game = T().start(list, { feel: feel, category: (f.event && f.event.category) || '' });
+          var show = function () {
+            var two = T().next(game);
+            box.innerHTML = '<div class="dzc-taste-n">' + (game.round + 1) + ' of ' + T().ROUNDS + '</div>' + (two.length > 2 ? '<div class="dzc-taste-h">Which one feels most like your event?</div>' : '') + '<div class="dzc-pair">' + two.map(exampleCard).join('') + '</div>';
+            $$('[data-pick]', box).forEach(function (btn) {
+              btn.onclick = function () {
+                if (f.tasteDone) return;
+                var win = two.filter(function (e) {
+                  return e.id === btn.dataset.pick;
+                })[0];
+                if (!win) return;
+                if (
+                  !T().pick(
+                    game,
+                    win,
+                    two.filter(function (e) {
+                      return e !== win;
+                    }),
+                  )
+                )
+                  return show();
+                box.innerHTML = '<span class="muted small">Looking at the posters you picked…</span>';
+                if (skip.parentNode) skip.remove();
+                invoke({ action: 'poster_taste', chosen: game.chosen, passed: game.passed, feel: game.feel, state: { event: f.event ? eventLabel(f.event) : '', details: f.details } }).then(
+                  function (taste) {
+                    box.innerHTML = '';
+                    finish(taste);
+                  },
+                  function () {
+                    box.innerHTML = '';
+                    finish({});
+                  },
+                );
+              };
             });
           };
-          var first = anyOf(from.filter(fits).length ? from.filter(fits) : from);
-          var other = from.filter(function (e) {
-            return e.id !== first.id && e.style[dim] && e.style[dim] !== first.style[dim];
-          });
-          if (!other.length)
-            other = pool.filter(function (e) {
-              return e.id !== first.id;
-            });
-          var second = anyOf(other.filter(fits).length ? other.filter(fits) : other);
-          return Math.random() < 0.5 ? [first, second] : [second, first];
-        };
-        var show = function () {
-          var two = pair();
-          two.forEach(function (e) {
-            shown[e.id] = true;
-          });
-          box.innerHTML = '<div class="dzc-taste-n">' + (round + 1) + ' of ' + ROUNDS + '</div><div class="dzc-pair">' + two.map(exampleCard).join('') + '</div>';
-          $$('[data-pick]', box).forEach(function (btn) {
-            btn.onclick = function () {
-              if (f.tasteDone) return;
-              var win = two.filter(function (e) {
-                return e.id === btn.dataset.pick;
-              })[0];
-              var lose = two.filter(function (e) {
-                return e.id !== btn.dataset.pick;
-              })[0];
-              chosen.push(win.id);
-              passed.push(lose.id);
-              var dim = dims[round % dims.length];
-              if (win.style[dim] && win.style[dim] !== lose.style[dim]) liked[dim] = win.style[dim];
-              round++;
-              if (round < ROUNDS) return show();
-              box.innerHTML = '<span class="muted small">Seeing what your picks have in common…</span>';
-              if (skip.parentNode) skip.remove();
-              invoke({ action: 'poster_taste', chosen: chosen, passed: passed, state: { event: f.event ? eventLabel(f.event) : '', details: f.details } }).then(
-                function (taste) {
-                  box.innerHTML = '';
-                  finish(taste);
-                },
-                function () {
-                  box.innerHTML = '';
-                  finish({});
-                },
-              );
-            };
-          });
-        };
-        show();
-      },
-      function () {
-        finish(null);
-      },
-    );
+          show();
+        },
+        function () {
+          box.innerHTML = '';
+          finish(null);
+        },
+      );
+    };
+    $$('[data-feel]', box).forEach(function (chip) {
+      chip.onclick = function () {
+        if (f.tasteDone) return;
+        var feel = chip.dataset.feel;
+        me(feel ? feelLabel(feel) : 'Not sure');
+        f.feel = feel;
+        play(feel);
+      };
+    });
   }
 
   // Palettes for when Dayli Designer's own ideas aren't there.
@@ -2184,7 +2166,7 @@ window.DayliDesigns = function (ctx) {
       notes: f.notes,
       level: f.level || 'medium',
       colours: f.colourWords || '',
-      taste: f.taste ? (f.taste.summary + ' ' + f.taste.style).trim() : '',
+      taste: f.taste ? ((f.taste.vibe ? 'The feel: ' + f.taste.vibe + '. ' : '') + f.taste.summary + ' ' + f.taste.style).trim() : '',
       photo: pics.some(function (x) { return x.use === 'subject'; }),
       logo: pics.some(function (x) { return x.use === 'asis' && x.place && x.place.role === 'logo'; }),
     };
@@ -2584,6 +2566,7 @@ window.DayliDesigns = function (ctx) {
         look: f.look,
         notes: f.notes
           .concat(f.colourWords ? ['Colours: ' + f.colourWords] : [])
+          .concat(f.taste && f.taste.vibe ? ['The feel: ' + f.taste.vibe] : [])
           .concat(f.taste && f.taste.style ? ['The style they like: ' + f.taste.style] : [])
           .join('. '),
         palette: f.palette,

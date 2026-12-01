@@ -9991,6 +9991,30 @@ html.hq .hq-sec-add {
   gap: 6px;
   margin: 8px 0 4px;
 }
+.dzc-feels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dzc-feel {
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  font-size: 14px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.dzc-feel:hover,
+.dzc-feel:focus-visible {
+  border-color: var(--accent);
+}
+.dzc-taste-h {
+  font-weight: 700;
+  font-size: 14px;
+}
 .dzc-taste-n {
   color: var(--muted);
   font-size: 12px;
