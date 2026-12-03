@@ -12205,3 +12205,57 @@ body.pe-open {
     grid-template-columns: repeat(5, 1fr);
   }
 }
+
+/* Claiming a venue (claim.js) */
+.cl-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0 0 6px;
+}
+.cl-events {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.cl-events li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+}
+.cl-events li:first-child {
+  border-top: 0;
+}
+.cl-events li span {
+  white-space: nowrap;
+}
+.cl-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.cl-bar input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.cl-table td {
+  vertical-align: top;
+}
+.pill.ok {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.pill.warn {
+  border-color: #d9741c;
+  color: #b45a0f;
+}

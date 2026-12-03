@@ -37,6 +37,7 @@ window.DayliAdmin = function (ctx, ui) {
     ['costs', 'Costs'],
     ['premium', 'Premium'],
     ['tickets', 'Tickets & promoted'],
+    ['claims', 'Claims'],
   ];
   var RANGES = [
     ['1', '1 day'],
@@ -406,6 +407,15 @@ window.DayliAdmin = function (ctx, ui) {
       promotedMount($('#promoted'));
       ctx.tickets.adminMount($('#tickets'));
       ticketLinksMount($('#ticket-links'));
+      return;
+    }
+    if (tab === 'claims') {
+      render(
+        '<div class="page-head"><div><h1>Dayli admin</h1><p class="muted">Venues claiming the events Dayli’s guides list for them</p></div></div>' +
+          tabsHtml(tab, days) +
+          '<div id="claims"></div>',
+      );
+      ctx.claim.adminMount($('#claims'));
       return;
     }
     if (tab === 'costs') {

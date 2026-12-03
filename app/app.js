@@ -425,6 +425,9 @@
   // Where a signed-in person should be: profile first, then a confirmed
   // email, then their events.
   function homeHash() {
+    // Part-way through claiming a venue (signed up from its claim link).
+    var claiming = claim.pending();
+    if (claiming) return '#/claim/' + claiming;
     if (HQ) return hq.homeHash();
     if (!state.organiser) return state.admin ? '#/admin' : '#/profile';
     if (!isVerified()) return '#/verify';
@@ -501,6 +504,7 @@
         return screenSignIn(parts[0] === 'create-account' ? 'create' : 'signin');
       }
       if (parts[0] === 'verify' && state.pendingEmail) return screenVerify();
+      if (parts[0] === 'claim') return claim.screenOut(parts[1] || '');
       if (HQ && parts[0] === 'join') return hq.screenJoinOut(parts[1] || '');
       if (HQ && (parts[0] === 'game' || parts[0] === 'pg')) return hq.screenGameOut(parts[1] || '', query.want);
       return screenSignIn('signin');
@@ -520,6 +524,7 @@
         };
       });
     }
+    if (parts[0] === 'claim') return claim.screen(parts[1] || '');
     document.body.classList.remove('hq-bare');
     if (HQ) {
       if (!hq.ready()) {
@@ -733,9 +738,52 @@
       return Boolean(state.admin);
     },
   });
+  var claim = window.DayliClaim({
+    esc: esc,
+    $: $,
+    rpc: rpc,
+    render: render,
+    loading: loading,
+    notice: notice,
+    toast: toast,
+    toastError: function (ex) {
+      toast(friendly(ex));
+    },
+    go: go,
+    friendly: friendly,
+    setBusy: setBusy,
+    signOut: function () {
+      signOut();
+    },
+    email: function () {
+      return email();
+    },
+    passwordAuth: function (mode, address, password, button, err) {
+      return passwordAuth(mode, address, password, button, err);
+    },
+    // A confirmed email is needed: the code screen, which comes back here.
+    verify: function () {
+      state.pendingEmail = email();
+      state.codeSent = false;
+      state.signupCode = false;
+      go('#/verify');
+    },
+    // After a claim: their organiser profile and HQ's choices again.
+    reload: function () {
+      state.organiser = undefined;
+      if (HQ) hq.reset();
+      return loadOrganiser()
+        .catch(function () {})
+        .then(function () {
+          return HQ ? hq.load(true).catch(function () {}) : null;
+        });
+    },
+  });
+
   var admin = window.DayliAdmin(
     {
       tickets: tickets,
+      claim: claim,
       sb: sb,
       esc: esc,
       $: $,
@@ -1251,7 +1299,7 @@
         .then(function () {
           setBusy(button, false);
           // HQ: straight on to what you run (an organiser profile is only for events).
-          if (HQ) return go(homeHash());
+          if (HQ || claim.pending()) return go(homeHash());
           if (!state.organiser) {
             toast('Email confirmed. Now tell people who you are.');
             return go('#/profile');
