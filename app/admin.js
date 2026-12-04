@@ -38,6 +38,7 @@ window.DayliAdmin = function (ctx, ui) {
     ['premium', 'Premium'],
     ['tickets', 'Tickets & promoted'],
     ['claims', 'Claims'],
+    ['outreach', 'Outreach'],
   ];
   var RANGES = [
     ['1', '1 day'],
@@ -418,6 +419,15 @@ window.DayliAdmin = function (ctx, ui) {
       ctx.claim.adminMount($('#claims'));
       return;
     }
+    if (tab === 'outreach') {
+      render(
+        '<div class="page-head"><div><h1>Dayli admin</h1><p class="muted">Emails to venues about their listings: sent, replies, and claims</p></div></div>' +
+          tabsHtml(tab, days) +
+          '<div id="outreach"></div>',
+      );
+      outreachMount($('#outreach'));
+      return;
+    }
     if (tab === 'costs') {
       render(
         '<div class="page-head"><div><h1>Dayli admin</h1><p class="muted">What Dayli costs to run: your monthly bills and the AI it uses, in pounds</p></div></div>' +
@@ -442,6 +452,139 @@ window.DayliAdmin = function (ctx, ui) {
         $('#retry').onclick = function () {
           screen(tab, days);
         };
+      });
+  }
+
+  // Outreach: counts the daily outreach check sends in (no addresses or
+  // names), plus claim links from venue_claims. admin_outreach_stats().
+  function outreachMount(el) {
+    var REPLY = [
+      ['reply_yes', 'Yes, send the link'],
+      ['reply_question', 'A question'],
+      ['reply_not_now', 'Not now'],
+      ['reply_remove', 'Take it down'],
+      ['reply_auto', 'Auto-reply'],
+    ];
+    var TIER = { micro: 'Micro', small: 'Small', medium: 'Medium', large: 'Large', '': 'Size not known' };
+    function rate(a, b) {
+      return n(b) ? pct(a, b) + '%' : '—';
+    }
+    function dayText(iso) {
+      return new Date(iso + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    }
+    function draw(d, key) {
+      var t = d.totals || {};
+      var c = d.claims || {};
+      var emailed = n(t.emailed);
+      var replied = n(t.replied);
+      var pers = { true: { emailed: 0, replied: 0 }, false: { emailed: 0, replied: 0 } };
+      (d.personal || []).forEach(function (p) {
+        pers[p.personal_line ? 'true' : 'false'] = p;
+      });
+      var keyBox = key
+        ? '<div class="notice info"><b>The new key (shown once):</b><div style="margin: 8px 0"><code id="out-key" style="word-break: break-all">' +
+          esc(key) +
+          '</code></div><button type="button" class="btn small" id="out-copy">Copy</button>' +
+          '<p class="small" style="margin-top: 8px">Paste it into the secure form Claude shows you for the daily check. Don’t send it in chat. Making another key stops this one working.</p></div>'
+        : '';
+      var pushText = d.last_push_at
+        ? 'Counts last updated ' + esc(timeText(d.last_push_at)) + '.'
+        : d.has_key
+          ? 'No counts sent in yet: they arrive after the next weekday check (about 11am).'
+          : 'No counts yet. Make a key below so the daily check can send them in.';
+      el.innerHTML =
+        '<p class="muted small" style="margin-bottom: 12px">' + pushText + '</p>' +
+        '<div class="grid g5">' +
+        kpi('Emailed', fmtN(emailed), t.followed_up ? '<span class="tag plain">' + fmtN(t.followed_up) + ' follow-ups</span>' : '') +
+        kpi('Replied', fmtN(replied), '<span class="tag plain">' + rate(replied, emailed) + ' reply rate</span>') +
+        kpi('Said yes', fmtN(t.reply_yes), '<span class="tag plain">' + rate(t.reply_yes, emailed) + ' of emailed</span>') +
+        kpi('Claim links made', fmtN(c.links), '<span class="tag plain">' + fmtN(c.pending) + ' waiting for a check</span>') +
+        kpi('Claimed', fmtN(c.done), '<span class="tag plain">' + fmtN(c.moved) + ' listings moved over</span>') +
+        '</div>' +
+        '<div class="grid g2">' +
+        card(
+          'What the replies said',
+          fmtN(replied) + ' replies' + (t.bounce ? ' · ' + fmtN(t.bounce) + ' bounced' : '') + (t.drafted ? ' · ' + fmtN(t.drafted) + ' drafts waiting' : ''),
+          hbars(
+            REPLY.map(function (r) {
+              return { label: r[1], v: n(t[r[0]]), text: fmtN(t[r[0]]) };
+            }),
+            replied,
+          ),
+        ) +
+        card(
+          'The personal line',
+          'Emails that opened with a line about their last event, against those that didn’t',
+          table(
+            ['', 'Emailed', 'Replied', 'Reply rate'],
+            [
+              ['With the line', fmtN(pers['true'].emailed), fmtN(pers['true'].replied), rate(pers['true'].replied, pers['true'].emailed)],
+              ['Without', fmtN(pers['false'].emailed), fmtN(pers['false'].replied), rate(pers['false'].replied, pers['false'].emailed)],
+            ],
+          ) +
+            '<p class="muted small" style="margin-top: 8px">Small numbers swing a lot: wait for 50 or more of each before reading much into it.</p>',
+        ) +
+        '</div>' +
+        card(
+          'By venue size',
+          'Micro is under 100 people, small 100 to 300, medium 300 to 1,000. Smallest are emailed first',
+          (d.tiers || []).length
+            ? table(
+                ['Size', 'Emailed', 'Replied', 'Reply rate', 'Signed up'],
+                d.tiers.map(function (r) {
+                  return [esc(TIER[r.size_tier] || r.size_tier), fmtN(r.emailed), fmtN(r.replied), rate(r.replied, r.emailed), fmtN(r.signed_up)];
+                }),
+              )
+            : '<p class="muted small">Nothing yet.</p>',
+        ) +
+        card(
+          'By week',
+          'The last 12 weeks, weeks starting Monday',
+          (d.weeks || []).length
+            ? '<div class="scroll-x">' +
+              table(
+                ['Week of', 'Emailed', 'Follow-ups', 'Replied', 'Said yes', 'Signed up'],
+                d.weeks.map(function (w) {
+                  return [esc(dayText(w.week)), fmtN(w.emailed), fmtN(w.followed_up), fmtN(w.replied), fmtN(w.reply_yes), fmtN(w.signed_up)];
+                }),
+              ) +
+              '</div>'
+            : '<p class="muted small">Nothing yet.</p>',
+        ) +
+        card(
+          'Key for the daily check',
+          d.has_key ? 'A key was made ' + esc(timeText(d.key_made_at)) + '.' : 'No key yet.',
+          keyBox + '<button type="button" class="btn small" id="out-key-make">' + (d.has_key ? 'Make a new key' : 'Make the key') + '</button>',
+        );
+      var mk = $('#out-key-make');
+      if (mk)
+        mk.onclick = function () {
+          if (d.has_key && !window.confirm('Make a new key? The daily check stops sending counts until it has the new one.')) return;
+          mk.disabled = true;
+          rpc('admin_outreach_key_make')
+            .then(function (k) {
+              return rpc('admin_outreach_stats').then(function (fresh) {
+                draw(fresh || {}, k);
+              });
+            })
+            .catch(function (err) {
+              mk.disabled = false;
+              window.alert(friendly(err));
+            });
+        };
+      var cp = $('#out-copy');
+      if (cp)
+        cp.onclick = function () {
+          if (navigator.clipboard) navigator.clipboard.writeText(key).then(function () { cp.textContent = 'Copied'; });
+        };
+    }
+    el.innerHTML = '<p class="muted">Loading…</p>';
+    rpc('admin_outreach_stats')
+      .then(function (d) {
+        draw(d || {}, null);
+      })
+      .catch(function (err) {
+        el.innerHTML = notice('error', esc(friendly(err)));
       });
   }
 
