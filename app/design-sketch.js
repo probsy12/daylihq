@@ -139,7 +139,7 @@ window.DayliLayoutSketch = (function () {
         return '<polygon points="' + pts.join(' ') + '" fill="' + c + '"/>';
       }
       case 'logos': {
-        var n = Math.max(2, Math.min(6, Math.round(w / 8)));
+        var n = p.count ? Math.max(1, Math.min(6, Math.round(p.count))) : Math.max(2, Math.min(6, Math.round(w / 8)));
         var out = '';
         for (var j = 0; j < n; j++) out += '<circle cx="' + r1(x + (w / n) * (j + 0.5)) + '" cy="' + r1(cy) + '" r="' + r1(Math.min(h / 2, w / n / 2.6)) + '" fill="#9a958b" opacity=".75"/>';
         return out;

@@ -13,7 +13,7 @@ window.DayliDesignKit = (function () {
  * and Dayli HQ (drawing the kit, cleaning what the AI wrote): pure, no Deno.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.IDEAS_PROMPT = exports.EXAMPLE_STYLE_PROMPT = exports.TASTE_PROMPT = exports.TASTE_LOOK_PROMPT = exports.FEELS = exports.DESIGN_PICK_PROMPT = exports.LAYOUT_PICK_PROMPT = exports.LAYOUT_LEVELS = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
+exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.IDEAS_PROMPT = exports.EXAMPLE_STYLE_PROMPT = exports.TASTE_PROMPT = exports.TASTE_LOOK_PROMPT = exports.FEELS = exports.DESIGNS_SHOWN = exports.MAX_POINT_BOXES = exports.DESIGN_PICK_PROMPT = exports.LAYOUT_PICK_PROMPT = exports.LAYOUT_LEVELS = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
 exports.posterFrame = posterFrame;
 exports.posterSystem = posterSystem;
 exports.posterWords = posterWords;
@@ -45,8 +45,15 @@ exports.layoutLoad = layoutLoad;
 exports.layoutLevel = layoutLevel;
 exports.layoutLine = layoutLine;
 exports.levelForWords = levelForWords;
-exports.layoutsForLevel = layoutsForLevel;
-exports.fiveDesigns = fiveDesigns;
+exports.pointUnits = pointUnits;
+exports.freeSpot = freeSpot;
+exports.fitLayout = fitLayout;
+exports.logoSpot = logoSpot;
+exports.wantItems = wantItems;
+exports.fitScore = fitScore;
+exports.layoutsByFit = layoutsByFit;
+exports.eightDesigns = eightDesigns;
+exports.moreLike = moreLike;
 exports.tasteFrom = tasteFrom;
 exports.tasteFallback = tasteFallback;
 exports.exampleStyleFrom = exampleStyleFrom;
@@ -733,6 +740,7 @@ function libraryLayout(l, points, offer, listLines = 0) {
                 : 'Leave out any boxes or badges meant for selling points.'
             : '',
         offer ? 'Include one bold starburst, badge or ribbon, empty, for a special offer.' : 'No starburst or offer badge.',
+        logoSpot(l.parts) ? `Keep a calm, plain strip for their logos ${partPlace(logoSpot(l.parts))} (${box(logoSpot(l.parts))}), empty.` : '',
         listLines ? `Keep one tall, calm, plain panel or column (about ${Math.min(45, 10 + listLines * 3)}% of the poster's height) for a list of ${listLines} lines.` : '',
         "Only paint the areas this poster's words will fill: the title area, a calm area for the date, place and price, the selling-point boxes and the offer badge as said. Leave out everything else the original had for words this poster doesn't need (rows of pills or tabs, lists, extra panels or boxes, sponsor logos): use that space for the background, the main picture or decoration, never for empty shapes.",
         'Every area for words is EMPTY plain colour: nothing written anywhere. The colours may change to suit this event.',
@@ -749,8 +757,11 @@ function libraryLayout(l, points, offer, listLines = 0) {
     const words = [
         `It follows the "${l.name}" layout.`,
         ...Array.from(groups, ([k, ps]) => `${k === 'highlight' ? 'Selling points' : k === 'small print' ? 'Small print' : k[0].toUpperCase() + k.slice(1)}: ${ps.map((p) => `${partPlace(p)} (${box(p)})`).join(' and ')}.`),
+        logoSpot(l.parts) ? `Their logos (and any sponsors' logos): side by side in the logo strip ${partPlace(logoSpot(l.parts))} (${box(logoSpot(l.parts))}).` : '',
         'Positions are percent of the poster: match them to where the artwork actually put each area, and fill every empty box, banner and badge.',
-    ].join(' ');
+    ]
+        .filter(Boolean)
+        .join(' ');
     return { key: `lib:${l.id}`, art, words };
 }
 exports.LAYOUT_LEVELS = ['light', 'medium', 'busy'];
@@ -794,14 +805,14 @@ ${lines.join('\n')}
 
 Reply with JSON only: {"picks": [{"id": "the id", "why": "why it suits their event, under 12 words, said to them"}], "top": "the id of your choice"}`;
 exports.LAYOUT_PICK_PROMPT = LAYOUT_PICK_PROMPT;
-/** Dayli Designer picks five designs that suit the event, all with room for what goes on it. */
+/** Dayli Designer picks eight designs that suit the event, from those that fit what goes on it (best fit first). */
 const DESIGN_PICK_PROMPT = (info, lines) => `An organiser is making a poster for their event. What they have told Dayli:
 ${info}
 
-Choose the 5 layouts below that would make the best poster for THIS event, best first:
+The layouts below already fit what goes on their poster (best fit first): each will get exactly one box per selling point, their list, offer and logos. Choose the 8 that would make the best poster for THIS event, best first:
 - they suit the kind of event, its audience and its feel (and any look and colours they chose);
-- they have room for what goes on it: selling-point boxes for their highlights, an offer badge if they have an offer, a line-up list if they gave a list to set, a photo-led layout if their own photo will be the artwork;
-- the five are different from each other (different families and arrangements), so it is a real choice.
+- a photo-led layout if their own photo will be the artwork;
+- the eight are different from each other: no more than 2 from one family, and different arrangements, so it is a real choice.
 Then say which ONE you would choose for them ("top").
 
 The layouts (id | level | family | name | mood | suits | room for):
@@ -813,31 +824,368 @@ exports.DESIGN_PICK_PROMPT = DESIGN_PICK_PROMPT;
 function levelForWords(n) {
     return n <= 5 ? 'light' : n <= 8 ? 'medium' : 'busy';
 }
-/** The library layouts for a level (with the next level's added when there are few), for Dayli Designer to choose from. */
-function layoutsForLevel(library, level) {
-    const own = library.filter((l) => layoutLevel(l) === level);
-    if (own.length >= 10)
-        return own;
-    const near = level === 'medium' ? ['light', 'busy'] : ['medium'];
-    return [...own, ...library.filter((l) => near.includes(layoutLevel(l)))];
+/** Boxes for selling points, at most; past this they're one list. */
+exports.MAX_POINT_BOXES = 6;
+const HOLDER_KINDS = new Set(['box', 'badge', 'banner', 'burst', 'shape']);
+const inside = (r, x, y) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+const centre = (r) => ({ cx: r.x + r.w / 2, cy: r.y + r.h / 2 });
+const area = (r) => r.w * r.h;
+const overlaps = (a, b, m = 0) => a.x < b.x + b.w + m && a.x + a.w + m > b.x && a.y < b.y + b.h + m && a.y + a.h + m > b.y;
+const clampPct = (n) => Math.round(Math.max(0, Math.min(100, n)) * 10) / 10;
+/** A part's plain backing (a box or badge with no words of its own) behind `r`, not much bigger than it. */
+function holderOf(parts, r, skip) {
+    const { cx, cy } = centre(r);
+    return parts.find((p) => !skip.has(p) && HOLDER_KINDS.has(p.kind) && (!p.words || p.words === 'none') && inside(p, cx, cy) && area(p) <= area(r) * 5 && area(p) < 1500);
 }
-/** Five designs from the candidates: Dayli Designer's picks, topped up from `ranked` (different families first), and its choice. */
-function fiveDesigns(candidates, picks, ranked, top) {
+/** The layout's places for selling points, in reading order (top to bottom, left to right). */
+function pointUnits(parts) {
+    const marked = parts.filter((p) => p.words === 'highlight' && p.kind !== 'logos');
+    const holders = marked.filter((p) => HOLDER_KINDS.has(p.kind));
+    const used = new Set();
+    const units = [];
+    for (const h of holders) {
+        used.add(h);
+        units.push({ parts: [h], rect: h });
+    }
+    for (const t of marked.filter((p) => !HOLDER_KINDS.has(p.kind))) {
+        const { cx, cy } = centre(t);
+        const mine = units.find((u) => inside(u.rect, cx, cy));
+        if (mine) {
+            mine.parts.push(t);
+            continue;
+        }
+        const h = holderOf(parts, t, used);
+        if (h)
+            used.add(h);
+        units.push({ parts: h ? [h, t] : [t], rect: h !== null && h !== void 0 ? h : t });
+    }
+    return units.sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x);
+}
+/** Units side by side (the same height on the poster): rows, each left to right. */
+function rowsOf(units) {
+    const rows = [];
+    for (const u of units) {
+        const cy = centre(u.rect).cy;
+        const row = rows.find((r) => Math.abs(centre(r[0].rect).cy - cy) < Math.max(3, u.rect.h / 2));
+        if (row)
+            row.push(u);
+        else
+            rows.push([u]);
+    }
+    for (const r of rows)
+        r.sort((a, b) => a.rect.x - b.rect.x);
+    return rows;
+}
+/** A unit moved and sized to `to` (its words keep their place inside its box). */
+function moveUnit(u, to) {
+    const from = u.rect;
+    const sx = from.w ? to.w / from.w : 1;
+    const sy = from.h ? to.h / from.h : 1;
+    return u.parts.map((p) => ({
+        ...p,
+        x: clampPct(to.x + (p.x - from.x) * sx),
+        y: clampPct(to.y + (p.y - from.y) * sy),
+        w: clampPct(p.w * sx),
+        h: clampPct(p.h * sy),
+    }));
+}
+/** `n` places across a row's width, the same gap between them as before. */
+function spread(row, n) {
+    const left = Math.min(...row.map((u) => u.rect.x));
+    const right = Math.max(...row.map((u) => u.rect.x + u.rect.w));
+    const gaps = row.slice(1).map((u, i) => u.rect.x - (row[i].rect.x + row[i].rect.w));
+    const gap = gaps.length ? Math.max(1, gaps.reduce((a, b) => a + b, 0) / gaps.length) : 2;
+    const y = Math.min(...row.map((u) => u.rect.y));
+    const h = Math.max(...row.map((u) => u.rect.h));
+    const w = (right - left - gap * (n - 1)) / n;
+    return Array.from({ length: n }, (_, i) => ({ x: left + i * (w + gap), y, w, h }));
+}
+/** The parts words or pictures sit in: what new boxes must keep clear of (not the background shapes). */
+function obstacles(parts) {
+    const words = parts.filter((p) => p.kind === 'title' || p.kind === 'text');
+    return parts.filter((p) => {
+        if (p.kind === 'title' || p.kind === 'text' || p.kind === 'logos')
+            return true;
+        if (p.kind === 'picture')
+            return area(p) < 4500;
+        if (!['box', 'badge', 'burst', 'ring', 'banner'].includes(p.kind))
+            return false;
+        // A panel with nothing written in it is room for words; a small badge is in the way.
+        return area(p) < 600 || (area(p) < 2500 && words.some((t) => inside(p, centre(t).cx, centre(t).cy)));
+    });
+}
+/** A clear place `w` × `h` on the poster (inside its margins), near the bottom, top or anywhere. */
+function freeSpot(parts, w, h, prefer = 'bottom') {
+    const busy = obstacles(parts);
+    const ys = [];
+    for (let y = 4; y <= 96 - h; y += 1)
+        ys.push(y);
+    if (prefer === 'bottom')
+        ys.reverse();
+    const xs = prefer === 'right' ? [94 - w, 50 - w / 2, 6] : [50 - w / 2, 6, 94 - w];
+    for (const y of ys)
+        for (const x of xs) {
+            const r = { x, y, w, h };
+            if (x >= 3 && !busy.some((b) => overlaps(r, b, 1)))
+                return r;
+        }
+    return null;
+}
+/** A colour from the layout's own boxes (else its background), for parts it didn't have. */
+function accentOf(l) {
+    var _a, _b, _c, _d, _e;
+    const shape = l.parts.find((p) => HOLDER_KINDS.has(p.kind) && p.colour && area(p) < 2500);
+    return (_e = (_c = (_a = shape === null || shape === void 0 ? void 0 : shape.colour) !== null && _a !== void 0 ? _a : (_b = l.background.colours) === null || _b === void 0 ? void 0 : _b[1]) !== null && _c !== void 0 ? _c : (_d = l.background.colours) === null || _d === void 0 ? void 0 : _d[0]) !== null && _e !== void 0 ? _e : '#c8862f';
+}
+/** Its plain logo strips (not a row of band logos for a line-up). */
+const logoStrips = (parts) => parts.filter((p) => p.kind === 'logos' && (!p.words || p.words === 'none'));
+const offerParts = (parts) => parts.filter((p) => p.words === 'offer' || (p.kind === 'burst' && (!p.words || p.words === 'none')));
+/**
+ * The layout made to fit this poster: one box for each selling point (spare
+ * boxes taken out and the rest spread across the space; more added in the
+ * same style when they have more), no line-up, offer or logo strip it won't
+ * use, and those added where there's room when it has none. Pure: the same
+ * fitted layout is sketched in HQ and followed by the art brief and lettering.
+ */
+function fitLayout(l, want) {
+    var _a, _b, _c, _d;
+    let parts = l.parts.map((p) => ({ ...p }));
+    const points = want.points > exports.MAX_POINT_BOXES ? 0 : want.points;
+    const listLines = want.lineup + (want.points > exports.MAX_POINT_BOXES ? want.points : 0);
+    const accent = accentOf(l);
+    const drop = (gone) => {
+        parts = parts.filter((p) => !gone.has(p));
+    };
+    const place = (u, to) => {
+        const moved = moveUnit(u, to);
+        parts = parts.map((p) => { var _a; return (_a = moved[u.parts.indexOf(p)]) !== null && _a !== void 0 ? _a : p; });
+    };
+    // First take out what this poster won't use, so its space is free for what it will.
+    const units = pointUnits(parts);
+    if (points < units.length) {
+        const keep = units.slice(0, points);
+        drop(new Set(units.slice(points).flatMap((u) => u.parts)));
+        // In a row that lost some, the rest share its width.
+        for (const row of rowsOf(units)) {
+            const kept = row.filter((u) => keep.includes(u));
+            if (!kept.length || kept.length === row.length)
+                continue;
+            const to = spread(row, kept.length);
+            kept.forEach((u, i) => place(u, to[i]));
+        }
+    }
+    const lists = parts.filter((p) => p.words === 'lineup');
+    if (!listLines)
+        drop(new Set(lists));
+    const offers = offerParts(parts);
+    if (!want.offer) {
+        const gone = new Set(offers);
+        for (const o of offers.filter((p) => p.kind === 'text')) {
+            const h = holderOf(parts, o, gone);
+            if (h)
+                gone.add(h);
+        }
+        drop(gone);
+    }
+    const strips = logoStrips(parts);
+    if (!want.logos)
+        drop(new Set(strips));
+    else if (strips.length > 1) {
+        const keep = strips.reduce((a, b) => (b.y + b.h / 2 > a.y + a.h / 2 ? b : a));
+        drop(new Set(strips.filter((p) => p !== keep)));
+    }
+    // Then add what it needs. Selling points: more places in the layout's own rows (up to four across), then new rows like them.
+    if (points > units.length && units.length) {
+        let extra = points - units.length;
+        const rows = rowsOf(units);
+        for (const row of [...rows].reverse()) {
+            if (!extra)
+                break;
+            const width = Math.max(...row.map((u) => u.rect.x + u.rect.w)) - Math.min(...row.map((u) => u.rect.x));
+            const most = Math.max(row.length, Math.min(4, Math.floor(width / 18)));
+            const across = Math.min(most, row.length + extra);
+            if (across <= row.length)
+                continue;
+            const to = spread(row, across);
+            const model = row[row.length - 1];
+            row.forEach((u, i) => place(u, to[i]));
+            for (let i = row.length; i < across; i++)
+                parts.push(...moveUnit(model, to[i]));
+            extra -= across - row.length;
+        }
+        const last = rows[rows.length - 1];
+        const model = last[last.length - 1];
+        const rowW = Math.max(...last.map((u) => u.rect.x + u.rect.w)) - Math.min(...last.map((u) => u.rect.x));
+        const perRow = Math.max(1, Math.min(4, Math.floor(rowW / 18)));
+        while (extra > 0) {
+            const n = Math.min(extra, perRow);
+            const spot = freeSpot(parts, Math.min(88, rowW), model.rect.h, 'bottom');
+            if (!spot)
+                break;
+            const bw = (spot.w - 2 * (n - 1)) / n;
+            for (let i = 0; i < n; i++)
+                parts.push(...moveUnit(model, { x: spot.x + i * (bw + 2), y: spot.y, w: bw, h: model.rect.h }));
+            extra -= n;
+        }
+    }
+    else if (points > units.length) {
+        // No boxes at all: a row (or two) of them where there's room.
+        const across = points <= 3 ? points : Math.ceil(points / 2);
+        const rows = Math.ceil(points / across);
+        const spot = (_a = freeSpot(parts, 84, rows * 8 + (rows - 1) * 2, 'bottom')) !== null && _a !== void 0 ? _a : freeSpot(parts, 84, rows * 6.5 + (rows - 1) * 1.5, 'top');
+        if (spot) {
+            const bh = (spot.h - (rows - 1) * 1.5) / rows;
+            const bw = (spot.w - (across - 1) * 2) / across;
+            for (let i = 0; i < points; i++) {
+                const r = Math.floor(i / across);
+                const inRow = Math.min(across, points - r * across);
+                const x = spot.x + (spot.w - (inRow * bw + (inRow - 1) * 2)) / 2 + (i % across) * (bw + 2);
+                const y = spot.y + r * (bh + 1.5);
+                parts.push({ kind: 'box', x: clampPct(x), y: clampPct(y), w: clampPct(bw), h: clampPct(bh), shape: 'rounded', colour: accent, words: 'none', lines: 1 });
+                parts.push({ kind: 'text', x: clampPct(x + bw * 0.1), y: clampPct(y + bh * 0.2), w: clampPct(bw * 0.8), h: clampPct(bh * 0.6), shape: 'rect', words: 'highlight', lines: 2 });
+            }
+        }
+    }
+    // A list to set (a line-up): its lines, in the layout's list or a panel added.
+    if (listLines && lists.length) {
+        const main = lists.reduce((a, b) => (area(b) > area(a) ? b : a));
+        main.lines = Math.min(8, Math.max((_b = main.lines) !== null && _b !== void 0 ? _b : 1, listLines));
+    }
+    else if (listLines) {
+        const h = Math.min(36, 4 + listLines * 3);
+        const spot = (_c = freeSpot(parts, 70, h, 'bottom')) !== null && _c !== void 0 ? _c : freeSpot(parts, 70, Math.min(h, 18), 'top');
+        if (spot)
+            parts.push({ kind: 'text', ...spot, shape: 'rect', words: 'lineup', lines: Math.min(8, listLines) });
+    }
+    // The offer: a starburst where there's room, if the layout had none.
+    if (want.offer && !offers.length) {
+        const spot = freeSpot(parts, 22, 15, 'right');
+        if (spot) {
+            parts.push({ kind: 'burst', ...spot, shape: 'star', colour: accent, words: 'none', lines: 1 });
+            parts.push({ kind: 'text', x: clampPct(spot.x + 4), y: clampPct(spot.y + 4), w: 14, h: 7, shape: 'rect', words: 'offer', lines: 2 });
+        }
+    }
+    // Their logos: in the layout's logo strip, or a strip added.
+    if (want.logos) {
+        const strip = logoStrips(parts)[0];
+        if (strip)
+            strip.count = Math.min(6, want.logos);
+        else {
+            const w = Math.min(70, 14 + want.logos * 12);
+            const spot = (_d = freeSpot(parts, w, 6, 'bottom')) !== null && _d !== void 0 ? _d : freeSpot(parts, w, 6, 'top');
+            if (spot)
+                parts.push({ kind: 'logos', ...spot, shape: 'rect', words: 'none', lines: 1, count: Math.min(6, want.logos) });
+        }
+    }
+    return { ...l, parts };
+}
+/** Their logo strip on a fitted layout, if it has one. */
+function logoSpot(parts) {
+    return logoStrips(parts)[0];
+}
+const LEVEL_INDEX = { light: 0, medium: 1, busy: 2 };
+/** How many things go on the poster: the title, when and where, each selling point, the offer, the extra line and the list (two lines count as one). */
+function wantItems(want) {
+    return 3 + Math.min(want.points, exports.MAX_POINT_BOXES) + (want.offer ? 1 : 0) + (want.extra ? 1 : 0) + Math.ceil((want.lineup + (want.points > exports.MAX_POINT_BOXES ? want.points : 0)) / 2);
+}
+/**
+ * How far a layout is from what goes on this poster (0 is a perfect fit):
+ * boxes to take out or add for the selling points, a list with nowhere to go
+ * (or a list it won't use), an offer, their photo and logos, and whether it
+ * carries about as much information as they have.
+ */
+function fitScore(l, want) {
+    const units = pointUnits(l.parts).length;
+    const points = want.points > exports.MAX_POINT_BOXES ? 0 : want.points;
+    const listLines = want.lineup + (want.points > exports.MAX_POINT_BOXES ? want.points : 0);
+    let s = 0;
+    // Changes to make: boxes out or in, a list or offer it won't use.
+    s += units > points ? (units - points) * 0.6 : (points - units) * (units ? 0.6 : 0.8);
+    const lists = l.parts.some((p) => p.words === 'lineup');
+    if (!listLines && lists)
+        s += 1.2;
+    const offer = offerParts(l.parts).length > 0;
+    if (!want.offer && offer)
+        s += 0.4;
+    const strips = logoStrips(l.parts).length > 0;
+    if (want.logos && strips)
+        s -= 0.3;
+    else if (!want.logos && strips)
+        s += 0.3;
+    if (want.photo && !l.fits.photo)
+        s += 2;
+    // What there was no room for, even after fitting.
+    const fitted = fitLayout(l, want).parts;
+    if (pointUnits(fitted).length < points)
+        s += 3;
+    if (listLines && !fitted.some((p) => p.words === 'lineup'))
+        s += 3;
+    if (want.offer && !offerParts(fitted).length)
+        s += 1;
+    if (want.logos && !logoStrips(fitted).length)
+        s += 1;
+    s += Math.abs(LEVEL_INDEX[levelForWords(wantItems(want))] - LEVEL_INDEX[layoutLevel(l)]);
+    return Math.round(s * 10) / 10;
+}
+/** The words two lists share (four letters or more). */
+function shared(a, b) {
+    var _a;
+    let n = 0;
+    for (const t of new Set((_a = a.toLowerCase().match(/[a-z]{4,}/g)) !== null && _a !== void 0 ? _a : []))
+        if (b.has(t))
+            n++;
+    return n;
+}
+/** The library, best fit first: what goes on the poster, then how well it suits the event (its words). */
+function layoutsByFit(ls, info, want) {
+    var _a;
+    const words = new Set((_a = info.toLowerCase().match(/[a-z]{4,}/g)) !== null && _a !== void 0 ? _a : []);
+    return ls
+        .map((l) => ({ l, s: fitScore(l, want) - Math.min(3, shared(l.suits.join(' '), words)) * 0.5 }))
+        .sort((a, b) => a.s - b.s || a.l.id.localeCompare(b.l.id))
+        .map((x) => x.l);
+}
+/** Designs to show at once. */
+exports.DESIGNS_SHOWN = 8;
+/**
+ * Eight designs: Dayli Designer's picks first, topped up from `ranked`, no
+ * more than two from one family so it's a real choice, and its choice.
+ */
+function eightDesigns(candidates, picks, ranked, top) {
     var _a, _b;
     const out = [];
+    const room = (l, most) => out.length < exports.DESIGNS_SHOWN && !out.some((o) => o.layout.id === l.id) && out.filter((o) => o.layout.family === l.family).length < most;
     for (const p of picks) {
         const l = candidates.find((x) => x.id === p.id);
-        if (l && out.length < 5 && !out.some((o) => o.layout.id === l.id))
+        if (l && room(l, 2))
             out.push({ layout: l, why: p.why });
     }
-    const rest = ranked.filter((l) => candidates.includes(l) && !out.some((o) => o.layout.id === l.id));
-    for (const l of rest)
-        if (out.length < 5 && !out.some((o) => o.layout.family === l.family))
-            out.push({ layout: l, why: '' });
-    for (const l of rest)
-        if (out.length < 5 && !out.some((o) => o.layout.id === l.id))
-            out.push({ layout: l, why: '' });
+    const rest = ranked.filter((l) => candidates.includes(l));
+    for (const most of [1, 2, exports.DESIGNS_SHOWN])
+        for (const l of rest)
+            if (room(l, most))
+                out.push({ layout: l, why: '' });
     return { layouts: out, top: out.some((o) => o.layout.id === top) ? top : ((_b = (_a = out[0]) === null || _a === void 0 ? void 0 : _a.layout.id) !== null && _b !== void 0 ? _b : '') };
+}
+/**
+ * "More like this": the layouts closest to `like` (its family, mood, background
+ * and the events it suits) that still fit what goes on the poster, leaving out
+ * those already shown. Free and instant (no AI).
+ */
+function moreLike(library, like, want, shown, n = exports.DESIGNS_SHOWN - 1) {
+    var _a;
+    const suits = new Set((_a = like.suits.join(' ').toLowerCase().match(/[a-z]{4,}/g)) !== null && _a !== void 0 ? _a : []);
+    const score = (l) => (l.family === like.family ? 3 : 0) +
+        l.mood.filter((m) => like.mood.includes(m)).length +
+        (l.background.kind && l.background.kind === like.background.kind ? 1 : 0) +
+        Math.min(3, shared(l.suits.join(' '), suits)) * 0.5 -
+        fitScore(l, want) * 0.7;
+    return library
+        .filter((l) => l.id !== like.id && !shown.includes(l.id))
+        .map((l) => ({ l, s: score(l) }))
+        .sort((a, b) => b.s - a.s || a.l.id.localeCompare(b.l.id))
+        .slice(0, n)
+        .map((x) => x.l);
 }
 /**
  * The feels an organiser can tap ("How should it feel?"), and what each
@@ -1060,7 +1408,7 @@ function ideasFrom(reply) {
         return none;
     }
 }
-/** The picks in Haiku's reply that are real layouts (at most six), and its choice among them. */
+/** The picks in Haiku's reply that are real layouts (at most eight), and its choice among them. */
 function layoutPicks(reply, ids) {
     var _a, _b;
     const start = reply.indexOf('{');
@@ -1078,7 +1426,7 @@ function layoutPicks(reply, ids) {
             if (!known.has(id) || picks.some((y) => y.id === id))
                 continue;
             picks.push({ id, why: typeof x.why === 'string' ? x.why.replace(/\s+/g, ' ').trim().slice(0, 90) : '' });
-            if (picks.length === 6)
+            if (picks.length === 8)
                 break;
         }
         const said = typeof o.top === 'string' ? o.top.trim() : '';

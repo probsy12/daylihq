@@ -10737,7 +10737,13 @@ html.hq .hq-sec-add {
   background: none;
 }
 .dzc-designs .dzc-lay-g {
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
   margin: 8px 0;
+}
+.dzc-des-act {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .dzc-lay-img {
   display: block;

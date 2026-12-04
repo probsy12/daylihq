@@ -2208,10 +2208,12 @@ window.DayliDesigns = function (ctx) {
   }
 
   /**
-   * A design: five from the layout library with room for what goes on the
-   * poster (its level), picked by Dayli Designer for the event and drawn in
-   * their colours, its choice first. Copying a sample's style follows the
-   * sample's own layout, so there's no choice then.
+   * A design: eight from the layout library that fit what goes on the poster
+   * (each drawn as it will be for it: a box per selling point, their logos in
+   * its logo strip), picked by Dayli Designer for the event and drawn in their
+   * colours, its choice first. "More like this" swaps in the closest ones to
+   * the design they've tapped. Copying a sample's style follows the sample's
+   * own layout, so that's a choice too.
    */
   function designsCard() {
     var f = view.form;
@@ -2224,8 +2226,8 @@ window.DayliDesigns = function (ctx) {
     })[0];
     var b = ai(
       (sample
-        ? 'Keep your poster’s layout, or pick one of these 5 designs in its style.'
-        : 'Here are 5 designs with room for everything on your poster, in your colours' + (f.taste ? ', picked to suit the style you like.' : '.')) +
+        ? 'Keep your poster’s layout, or pick one of these 8 designs in its style.'
+        : 'Here are 8 designs with room for everything on your poster, in your colours' + (f.taste ? ', picked to suit the style you like.' : '.')) +
         '<div class="dzc-designs" data-designs></div>',
     );
     f.designBox = b;
@@ -2241,11 +2243,15 @@ window.DayliDesigns = function (ctx) {
       taste: f.taste ? ((f.taste.vibe ? 'The feel: ' + f.taste.vibe + '. ' : '') + f.taste.summary + ' ' + f.taste.style).trim() : '',
       photo: pics.some(function (x) { return x.use === 'subject'; }),
       logo: pics.some(function (x) { return x.use === 'asis' && x.place && x.place.role === 'logo'; }),
+      logos: pics.filter(function (x) { return x.use === 'asis' && x.place && (x.place.role === 'logo' || x.place.role === 'sponsor'); }).length,
     };
-    var waiting = '';
-    for (var i = 0; i < 5; i++) waiting += '<span class="dzc-lay-t wait"></span>';
-    box.innerHTML = '<div class="dzc-lay-g">' + waiting + '</div>';
-    var done = function (list, top) {
+    var waiting = function () {
+      var w = '';
+      for (var i = 0; i < 8; i++) w += '<span class="dzc-lay-t wait"></span>';
+      return '<div class="dzc-lay-g">' + w + '</div>';
+    };
+    box.innerHTML = waiting();
+    var done = function (list) {
       f.designDone = true;
       f.designBox = null;
       if (!list.length) {
@@ -2255,53 +2261,89 @@ window.DayliDesigns = function (ctx) {
       }
       showPlan();
     };
+    var seen = [];
+    var top = '';
+    var draw = window.DayliLayoutSketch;
+    var line = function (l) {
+      if (!l) return '';
+      return (l.id === 'sample' ? 'Like your poster' : l.id === top ? 'I’d go with this one' : esc(l.name)) + (l.why ? ': ' + esc(l.why) : '') + '.';
+    };
+    var show = function (list) {
+      list.forEach(function (l) {
+        if (seen.indexOf(l.id) < 0) seen.push(l.id);
+      });
+      var pick = function (id) {
+        return list.filter(function (l) { return l.id === id; })[0];
+      };
+      box.innerHTML =
+        '<p class="dzc-why" data-why>' + line(pick(f.layoutId) || list[0]) + '</p>' +
+        '<div class="dzc-lay-g">' +
+        list
+          .map(function (l) {
+            var on = l.id === f.layoutId;
+            return (
+              '<button type="button" class="dzc-lay-t' + (on ? ' on' : '') + '" data-id="' + esc(l.id) + '" aria-pressed="' + on + '" title="' + esc(l.name) + '">' +
+              (l.url ? '<img class="dzc-lay-img" src="' + esc(l.url) + '" alt="" />' : draw.sketch(f.palette && f.palette.length ? draw.recolour(l, f.palette) : l, 'des' + l.id)) +
+              '<b>' + esc(l.name) + '</b>' +
+              (l.id === 'sample' ? '<i>Your poster</i>' : l.id === top && !sample ? '<i>Suggested</i>' : '') +
+              '</button>'
+            );
+          })
+          .join('') +
+        '</div><div class="dzc-des-act"><button type="button" class="btn primary small" data-use>Use this design</button>' +
+        '<button type="button" class="btn small" data-more' + (f.layoutId === 'sample' ? ' disabled' : '') + '>More like this</button></div>';
+      var more = box.querySelector('[data-more]');
+      $$('.dzc-lay-t', box).forEach(function (t) {
+        t.onclick = function () {
+          if (f.designDone || view.busy) return;
+          f.layoutId = t.dataset.id;
+          $$('.dzc-lay-t', box).forEach(function (x) {
+            x.classList.toggle('on', x === t);
+            x.setAttribute('aria-pressed', String(x === t));
+          });
+          box.querySelector('[data-why]').innerHTML = line(pick(t.dataset.id));
+          more.disabled = t.dataset.id === 'sample';
+        };
+      });
+      box.querySelector('[data-use]').onclick = function () {
+        var l = pick(f.layoutId);
+        f.designName = l ? l.name : '';
+        // Like their poster: the sample's own layout (no library design).
+        if (f.layoutId === 'sample') f.layoutId = null;
+        this.disabled = true;
+        more.disabled = true;
+        me('This design: ' + esc(f.designName));
+        done(list);
+      };
+      // The closest designs to the one they've tapped, that still fit; it stays first and chosen.
+      more.onclick = function () {
+        if (f.designDone || view.busy || !f.layoutId || f.layoutId === 'sample') return;
+        var liked = f.layoutId;
+        more.disabled = true;
+        invoke({ action: 'poster_layouts', state: state, like: liked, shown: seen }).then(
+          function (res) {
+            var next = (res && res.layouts) || [];
+            if (next.length < 2) {
+              more.disabled = false;
+              return ctx.toast('That’s all the designs like this one.');
+            }
+            show((sample ? [list[0]] : []).concat(next));
+          },
+          function () {
+            more.disabled = false;
+            ctx.toast('Couldn’t fetch more just now. Try again.');
+          },
+        );
+      };
+    };
     invoke({ action: 'poster_layouts', state: state }).then(
       function (res) {
         var list = (res && res.layouts) || [];
-        var top = (res && res.top) || (list[0] && list[0].id);
+        top = (res && res.top) || (list[0] && list[0].id);
         if (!list.length) return done([]);
         if (sample) list = [{ id: 'sample', name: 'Like your poster', why: 'its own layout, with your words', url: sample.url }].concat(list);
         f.layoutId = sample ? 'sample' : top;
-        var line = function (l) {
-          return (l.id === 'sample' ? 'Like your poster' : l.id === top ? 'I’d go with this one' : esc(l.name)) + (l.why ? ': ' + esc(l.why) : '') + '.';
-        };
-        var draw = window.DayliLayoutSketch;
-        box.innerHTML =
-          '<p class="dzc-why" data-why>' + line(list.filter(function (l) { return l.id === f.layoutId; })[0] || list[0]) + '</p>' +
-          '<div class="dzc-lay-g">' +
-          list
-            .map(function (l) {
-              var on = l.id === f.layoutId;
-              return (
-                '<button type="button" class="dzc-lay-t' + (on ? ' on' : '') + '" data-id="' + esc(l.id) + '" aria-pressed="' + on + '" title="' + esc(l.name) + '">' +
-                (l.url ? '<img class="dzc-lay-img" src="' + esc(l.url) + '" alt="" />' : draw.sketch(f.palette && f.palette.length ? draw.recolour(l, f.palette) : l, 'des' + l.id)) +
-                '<b>' + esc(l.name) + '</b>' +
-                (l.id === 'sample' ? '<i>Your poster</i>' : l.id === top && !sample ? '<i>Suggested</i>' : '') +
-                '</button>'
-              );
-            })
-            .join('') +
-          '</div><button type="button" class="btn primary small" data-use>Use this design</button>';
-        $$('.dzc-lay-t', box).forEach(function (t) {
-          t.onclick = function () {
-            if (f.designDone || view.busy) return;
-            f.layoutId = t.dataset.id;
-            $$('.dzc-lay-t', box).forEach(function (x) {
-              x.classList.toggle('on', x === t);
-              x.setAttribute('aria-pressed', String(x === t));
-            });
-            box.querySelector('[data-why]').innerHTML = line(list.filter(function (l) { return l.id === t.dataset.id; })[0]);
-          };
-        });
-        box.querySelector('[data-use]').onclick = function () {
-          var l = list.filter(function (x) { return x.id === f.layoutId; })[0];
-          f.designName = l ? l.name : '';
-          // Like their poster: the sample's own layout (no library design).
-          if (f.layoutId === 'sample') f.layoutId = null;
-          this.disabled = true;
-          me('This design: ' + esc(f.designName));
-          done(list, f.layoutId);
-        };
+        show(list);
       },
       function () {
         done([]);
