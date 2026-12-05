@@ -1,0 +1,1470 @@
+/* Dayli HQ: the Dayli assistant.
+ *   #/assistant                  From one link: paste an event's page, Dayli
+ *                                fills in the event, they check it and save.
+ *   #/assistant?tab=page         From your what's-on page: Dayli lists the
+ *                                events on it; the ticked ones become drafts.
+ *   #/assistant?tab=suggestions  What the morning check of that page found.
+ * The reading is done by the organiser-assistant Edge Function; the page to
+ * check and the suggestions are in supabase/migrations/20270105000100_assistant.sql.
+ * Nothing is ever saved or published from here without a button being pressed:
+ * events are saved with public_event_save, as the event form saves them, and
+ * the what's-on list only ever makes drafts.
+ * Opened from hq.js, which hands over the helpers. Plain browser JavaScript. */
+window.DayliAssistant = function (ctx) {
+  'use strict';
+  var esc = ctx.esc;
+  var $ = ctx.$;
+  var $$ = ctx.$$;
+  var TZ = 'Europe/London';
+
+  // Everything the screen holds, for whoever is signed in: going to another
+  // tab and back keeps what was found.
+  var st = blank();
+  function blank() {
+    return {
+      uid: ctx.uid(),
+      data: null, // { watch, suggestions } from my_assistant()
+      dataAt: 0,
+      failed: false,
+      asked: false,
+      loading: null,
+      tab: 'link',
+      link: { url: '', busy: false, error: null, found: null },
+      page: { url: null, busy: false, error: null, found: null, ticks: [], times: [], added: [], result: null, adding: false },
+      mine: null, // my_page(), for where their events usually are
+      spots: {}, // address -> { lat, lon }
+    };
+  }
+
+  // --- the function and its answers ------------------------------------------------
+
+  function ask(body) {
+    return ctx.sb.functions.invoke('organiser-assistant', { body: body }).then(function (res) {
+      if (!res.error) return res.data || {};
+      var c = res.error.context;
+      // The allowance (40 links an hour, 12 pages a day) is used up.
+      if (c && c.status === 429) throw new Error('rate_limited');
+      if (c && c.status === 403) throw new Error('not_organiser');
+      // No AI key on the server (503) or the function fell over (500).
+      if (c && c.status >= 500) throw new Error('assistant_unavailable');
+      if (c && typeof c.json === 'function') {
+        return c.json().then(
+          function (b) {
+            throw new Error((b && (b.error || b.reason)) || res.error.message || 'failed');
+          },
+          function () {
+            throw new Error(res.error.message || 'failed');
+          },
+        );
+      }
+      throw new Error(res.error.message || 'failed');
+    });
+  }
+  var WHY = {
+    blocked: 'That website doesn’t let Dayli read it.',
+    unreachable: 'Dayli couldn’t open that page. Check the link and try again.',
+    not_a_page: 'That link isn’t a web page Dayli can read. It may be a picture or a file: paste the link to the event’s own page.',
+    no_event: 'Dayli couldn’t find an event on that page. Paste the link to one event’s own page, or add the event by hand.',
+    past: 'That event has already happened, so there’s nothing to add.',
+    none_found: 'Dayli couldn’t find any dated events on that page. Try the page that lists what’s coming up, or add events one at a time from a link.',
+    ai_failed: 'Dayli couldn’t read that page just now. Try again in a minute, or add the event by hand.',
+  };
+  function why(reason) {
+    return WHY[reason] || 'Dayli couldn’t read that page. Try again, or add the event by hand.';
+  }
+  function say(ex) {
+    var m = String((ex && ex.message) || ex || '');
+    if (/rate_limited/.test(m)) return 'You’ve used the assistant a lot for now. Try again a bit later.';
+    if (/not_organiser|not_an_organiser/.test(m)) return 'Set up your organiser profile first.';
+    if (/bad_url/.test(m)) return 'That doesn’t look like a web address. Check the link and try again.';
+    if (/Failed to fetch|Load failed|NetworkError|not_authenticated|JWT expired/.test(m)) return ctx.friendly(ex);
+    return 'The assistant isn’t available right now. Please try again later.';
+  }
+  // A sentence from why() or say() as a notice, its way out made a link.
+  function told(text) {
+    return ctx.notice(
+      'warn',
+      esc(text)
+        .replace(/add (the event|it) by hand/, '<a href="#/events/new">$&</a>')
+        .replace(/add events one at a time from a link/, '<a href="#/assistant">$&</a>')
+        .replace(/Set up your organiser profile/, '<a href="#/profile">$&</a>'),
+    );
+  }
+
+  // --- small helpers ---------------------------------------------------------------
+
+  function day(iso, tz) {
+    return new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: tz || TZ }).replace(',', '');
+  }
+  function clock(iso, tz) {
+    return new Date(iso)
+      .toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: tz || TZ })
+      .replace(':00', '')
+      .replace(/\s/g, '')
+      .toLowerCase();
+  }
+  // 'YYYY-MM-DD' as "Thu 31 Dec".
+  function dayOf(date) {
+    var d = new Date(date + 'T12:00:00Z');
+    return isNaN(d.getTime()) ? '' : day(d.toISOString(), 'UTC');
+  }
+  function money(pence) {
+    var p = pence / 100;
+    return '£' + (p % 1 ? p.toFixed(2) : String(p));
+  }
+  function hhmm(v) {
+    var m = /^(\d{1,2}):(\d{2})/.exec(String(v || ''));
+    return m ? (m[1].length < 2 ? '0' : '') + m[1] + ':' + m[2] : '';
+  }
+  function plusHours(iso, n) {
+    return new Date(new Date(iso).getTime() + n * 3600000).toISOString();
+  }
+  function category(key) {
+    return ctx.categories.some(function (c) {
+      return c[0] === key;
+    })
+      ? key
+      : 'other';
+  }
+  function categoryName(key) {
+    var hit = ctx.categories.filter(function (c) {
+      return c[0] === key;
+    })[0];
+    return hit ? hit[1] : 'Other';
+  }
+  // A pasted address, with https:// put on if they left it off. '' if it isn't one.
+  function cleanUrl(value) {
+    var v = String(value || '').trim();
+    if (!v) return '';
+    if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
+    return /^https?:\/\/[^\s/.]+\.[^\s]+$/i.test(v) && v.length <= 2000 ? v : '';
+  }
+  function onTab(tab) {
+    return /^#\/assistant/.test(location.hash) && st.tab === tab && !!$('#as-body');
+  }
+  function verified() {
+    return !!(ctx.state.organiser && ctx.state.organiser.email_verified_at);
+  }
+  function canLink() {
+    return !!(ctx.state.organiser && ctx.state.organiser.ticket_links_ok);
+  }
+  function wait(title) {
+    return (
+      '<div class="card as-wait" role="status"><img class="spin-mark" src="../img/logo.svg" alt="" /><div><b>' +
+      esc(title) +
+      '</b><div class="hint">This can take 10 to 20 seconds.</div></div></div>'
+    );
+  }
+
+  // --- where their events are ------------------------------------------------------
+
+  // Their page (name, address, pin): the place for an event that names none.
+  function mine() {
+    if (!st.mine) {
+      var s = st;
+      st.mine = ctx.rpc('my_page').catch(function () {
+        s.mine = null;
+        return null;
+      });
+    }
+    return st.mine;
+  }
+  var COMMON = /^(the|and|club|bar|pub|hall|room|rooms|venue|theatre|centre|cafe|café|london)$/;
+  function words(name) {
+    return String(name || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter(function (w) {
+        return w.length > 2 && !COMMON.test(w);
+      });
+  }
+  // "The Vortex" and "Vortex Jazz Club" are the same place.
+  function sameVenue(a, b) {
+    var wa = words(a);
+    var wb = words(b);
+    return wa.some(function (w) {
+      return wb.indexOf(w) >= 0;
+    });
+  }
+  function spot(address, venue) {
+    var key = address.toLowerCase();
+    if (st.spots[key]) return Promise.resolve(st.spots[key]);
+    var s = st;
+    return ctx.geocode(address, venue || '').then(
+      function (found) {
+        if (found) s.spots[key] = found;
+        return found;
+      },
+      function () {
+        return null;
+      },
+    );
+  }
+  // { venue_name, address, lat, lon } for an event: its own address put on the
+  // map as the event form does it; with no address, their page's when the
+  // event is at their own place.
+  function place(venue, address) {
+    venue = String(venue || '').trim();
+    address = String(address || '').trim();
+    return mine().then(function (pg) {
+      var own = !!pg && (!venue || sameVenue(venue, pg.name));
+      var out = { venue_name: venue || (own ? pg.name : null) || null, address: address || null, lat: null, lon: null };
+      if (address) {
+        return spot(address, out.venue_name).then(function (xy) {
+          if (xy) {
+            out.lat = xy.lat;
+            out.lon = xy.lon;
+          }
+          return out;
+        });
+      }
+      if (!own) return out;
+      out.address = pg.address || null;
+      if (pg.lat != null && pg.lon != null) {
+        out.lat = pg.lat;
+        out.lon = pg.lon;
+        return out;
+      }
+      if (!pg.address) return out;
+      return spot(pg.address, pg.name).then(function (xy) {
+        if (xy) {
+          out.lat = xy.lat;
+          out.lon = xy.lon;
+        }
+        return out;
+      });
+    });
+  }
+
+  // --- the screen ------------------------------------------------------------------
+
+  function adopt(d) {
+    st.data = { watch: (d && d.watch) || null, suggestions: (d && d.suggestions) || [] };
+    st.dataAt = Date.now();
+    st.failed = false;
+    ctx.setCount(st.data.suggestions.length);
+  }
+  function load() {
+    if (st.loading) return st.loading;
+    var s = st;
+    st.asked = true;
+    st.loading = ctx
+      .rpc('my_assistant')
+      .then(
+        function (d) {
+          if (s === st) adopt(d);
+        },
+        function () {
+          if (!s.data) s.data = { watch: null, suggestions: [] };
+          s.failed = true;
+        },
+      )
+      .then(function () {
+        s.loading = null;
+      });
+    return st.loading;
+  }
+  // For the count on the menu: asks once, quietly.
+  function peek() {
+    if (st.uid !== ctx.uid()) st = blank();
+    if (st.asked || !ctx.uid()) return;
+    load();
+  }
+
+  var TABS = ['link', 'page', 'suggestions'];
+  var SUBS = {
+    link: 'Paste a link and Dayli fills in your event for you. Nothing goes live until you check it and press Publish.',
+    page: 'Add lots of events at once from your own what’s-on page, and let Dayli keep an eye on it for new ones.',
+    suggestions: 'New events and changed times Dayli found on your what’s-on page. Nothing is added until you say so.',
+  };
+  function screen(query) {
+    if (st.uid !== ctx.uid()) st = blank();
+    var tab = TABS.indexOf(query && query.tab) >= 0 ? query.tab : 'link';
+    st.tab = tab;
+    if (!st.data || st.failed) {
+      ctx.loading();
+      return load().then(function () {
+        if (/^#\/assistant/.test(location.hash) && st.tab === tab) draw(tab);
+      });
+    }
+    draw(tab);
+    // The suggestions may have moved on since they were last read.
+    if (tab !== 'link' && Date.now() - st.dataAt > 30000) {
+      load().then(function () {
+        if (onTab(tab)) side();
+      });
+    }
+  }
+  function tabLabel() {
+    var n = st.data.suggestions.length;
+    return 'Suggestions' + (n ? ' (' + n + ')' : '');
+  }
+  function draw(tab) {
+    var link = function (key, label) {
+      return (
+        '<a href="#/assistant' +
+        (key === 'link' ? '' : '?tab=' + key) +
+        '"' +
+        (key === tab ? ' class="on"' : '') +
+        (key === 'suggestions' ? ' id="as-tab-s"' : '') +
+        '>' +
+        esc(label) +
+        '</a>'
+      );
+    };
+    ctx.render(
+      '<div class="as"><div class="page-head"><div><h1>Dayli assistant</h1><p class="muted">' +
+        esc(SUBS[tab]) +
+        '</p></div></div><div class="as-tabs">' +
+        link('link', 'From one link') +
+        link('page', 'From your what’s-on page') +
+        link('suggestions', tabLabel()) +
+        '</div><div id="as-body"></div></div>',
+    );
+    if (tab === 'link') linkTab();
+    else if (tab === 'page') pageTab();
+    else suggestionsTab();
+  }
+
+  // --- From one link ---------------------------------------------------------------
+
+  function linkTab() {
+    var L = st.link;
+    $('#as-body').innerHTML =
+      '<div class="as-ai"><h3><span class="as-spark">D</span> Paste an event link</h3>' +
+      '<form class="as-paste" id="as-link" novalidate><input type="url" name="url" placeholder="https://" aria-label="Link to the event’s page" value="' +
+      esc(L.url) +
+      '" /><button class="btn primary" type="submit"' +
+      (L.busy ? ' disabled' : '') +
+      '>Fill in</button></form>' +
+      '<div class="hint">Works with your own website, Universe, Ticket Tailor, WeGotTickets, Eventbrite, Skiddle, Facebook events and most venue pages.</div></div>' +
+      '<div id="as-out"></div>';
+    $('#as-link').onsubmit = function (e) {
+      e.preventDefault();
+      if (L.busy) return;
+      var typed = $('#as-link [name=url]').value;
+      var url = cleanUrl(typed);
+      if (!url) {
+        L.url = typed.trim();
+        L.found = null;
+        L.error = 'Paste the link to the event’s page, like yourwebsite.co.uk/events/quiz-night';
+        return linkOut();
+      }
+      fill(url);
+    };
+    linkOut();
+  }
+  function linkOut() {
+    var L = st.link;
+    var out = $('#as-out');
+    if (!out) return;
+    if (L.busy) out.innerHTML = wait('Reading the page…');
+    else if (L.error) out.innerHTML = told(L.error);
+    else if (L.found) review(out, L.found);
+    else out.innerHTML = '';
+  }
+  function fill(url) {
+    var s = st;
+    var L = st.link;
+    L.url = url;
+    L.busy = true;
+    L.error = null;
+    L.found = null;
+    linkTab();
+    ask({ action: 'link', url: url })
+      .then(
+        function (res) {
+          if (res && res.ok && res.event) L.found = found(res.event, 'link', null);
+          else L.error = why(res && res.reason);
+        },
+        function (ex) {
+          L.error = say(ex);
+        },
+      )
+      .then(function () {
+        L.busy = false;
+        if (s === st && onTab('link')) linkTab();
+      });
+  }
+
+  // What was found, as the boxes of the "Check and publish" card hold it.
+  function found(ev, from, suggestion) {
+    var tz = ev.timezone || TZ;
+    var s = ctx.isoToZoned(ev.starts_at, tz);
+    var e = ctx.isoToZoned(ev.ends_at, tz);
+    var date = ev.date || s.date;
+    // Free only when the page says free; no price found is "not known", for them to say.
+    var priced = ev.price_from_pence != null && ev.is_free !== true;
+    var unknown = ev.is_free !== true && !priced;
+    return {
+      ev: ev,
+      from: from,
+      suggestion: suggestion,
+      unknown: unknown, // no price on the page: they say how tickets work
+      file: null, // a picture of their own, instead of the one found
+      cover: null, // { key, path } once a picture is uploaded
+      savedId: null,
+      f: {
+        title: ev.title || '',
+        date: date,
+        // With doors, Dayli's start is the doors time and "Starts" the other time, if the page gave one.
+        doors: hhmm(ev.doors_time),
+        start: hhmm(ev.start_time) || (ev.doors_time ? '' : s.time),
+        end: hhmm(ev.end_time) || e.time,
+        // An end on a later day (a festival): kept, and shown as its own box.
+        endDate: e.date && date && e.date > date ? e.date : '',
+        price: priced ? (ev.price_from_pence / 100).toFixed(2) : '',
+        category: category(ev.category),
+        venue: ev.venue_name || '',
+        address: ev.address || '',
+        description: ev.description || '',
+        mode: ev.is_free === true ? 'none' : canLink() && ev.ticket_url ? 'external' : unknown ? '' : 'dayli',
+        ticket: ev.ticket_url || '',
+        capacity: '',
+        tags: (ev.tags || []).join(', '),
+        useImage: !!ev.image_url,
+      },
+    };
+  }
+  var FROM = { page: 'from page', ticket_page: 'from ticket page', 'ticket page': 'from ticket page', tickets: 'from ticket page' };
+  function fromTag(source) {
+    if (!source) return '';
+    var label = FROM[String(source).toLowerCase()] || 'from ' + String(source).replace(/_/g, ' ');
+    return ' <span class="as-from">' + esc(label) + '</span>';
+  }
+
+  function review(out, F) {
+    var ev = F.ev;
+    var f = F.f;
+    var src = ev.sources || {};
+    var given = function (v) {
+      return v ? ' class="as-filled"' : '';
+    };
+    var field = function (label, input, extra) {
+      return '<label class="field"><span>' + label + '</span>' + input + (extra || '') + '</label>';
+    };
+    var modes = [
+      ['none', 'Free, just turn up'],
+      ['dayli', 'Tickets through Dayli'],
+    ];
+    if (canLink()) modes.push(['external', 'Tickets sold elsewhere']);
+    out.innerHTML =
+      '<form class="card as-check" id="as-check" novalidate>' +
+      '<h3 class="as-check-h">Check and publish <span class="pill as-pill-ok">' +
+      (F.from === 'suggestion' ? 'From your what’s-on page' : 'Filled in from your link') +
+      '</span></h3>' +
+      (ev.notes && ev.notes.length
+        ? '<div class="notice warn as-notes">' +
+          ev.notes
+            .map(function (n) {
+              return '<div>' + esc(n) + '</div>';
+            })
+            .join('') +
+          '</div>'
+        : '') +
+      '<div class="as-check-cols"><div class="as-imgcol"><div class="field-label">Image' +
+      (ev.image_url ? fromTag('page') : '') +
+      '</div><div class="as-pic" id="as-pic"></div>' +
+      '<label class="check as-use" id="as-use-row"><input type="checkbox" name="use_image" /> Use this image</label>' +
+      '<label class="btn small"><span id="as-own-label">Change image</span><input type="file" name="own" accept="image/*" hidden /></label></div>' +
+      '<div class="as-fields">' +
+      field('Title' + fromTag(src.title), '<input type="text" name="title" maxlength="120"' + given(f.title) + ' value="' + esc(f.title) + '" />') +
+      '<div class="three as-three">' +
+      field('Date' + fromTag(src.date), '<input type="date" name="date"' + given(f.date) + ' value="' + esc(f.date) + '" />') +
+      field('Doors', '<input type="time" name="doors"' + given(f.doors) + ' value="' + esc(f.doors) + '" />') +
+      field(
+        'Starts' + (f.doors || f.start ? '' : ' <span class="as-from as-need">add a time</span>'),
+        '<input type="time" name="start"' + given(f.start) + ' value="' + esc(f.start) + '" />',
+      ) +
+      '</div><div class="three as-three">' +
+      field('Ends', '<input type="time" name="end"' + given(f.end) + ' value="' + esc(f.end) + '" />') +
+      (f.endDate ? field('End date', '<input type="date" name="endDate" class="as-filled" value="' + esc(f.endDate) + '" />') : '') +
+      field(
+        'Ticket price (£)' + fromTag(src.price),
+        '<input type="text" name="price" inputmode="decimal" placeholder="' + (F.unknown ? 'Not on the page' : 'Free') + '"' + given(f.price) + ' value="' + esc(f.price) + '" />',
+      ) +
+      field(
+        'Category',
+        '<select name="category" class="as-filled">' +
+          ctx.categories
+            .map(function (c) {
+              return '<option value="' + c[0] + '"' + (c[0] === f.category ? ' selected' : '') + '>' + esc(c[1]) + '</option>';
+            })
+            .join('') +
+          '</select>',
+      ) +
+      '</div><div class="two as-two">' +
+      field('Venue', '<input type="text" name="venue" maxlength="120"' + given(f.venue) + ' value="' + esc(f.venue) + '" />') +
+      field(
+        'Address',
+        '<input type="text" name="address" maxlength="300" placeholder="Street, town and postcode"' + given(f.address) + ' value="' + esc(f.address) + '" />',
+      ) +
+      '</div></div></div>' +
+      field(
+        'Description' + (f.description ? fromTag('page') : ''),
+        '<textarea name="description" maxlength="4000"' + given(f.description) + '>' + esc(f.description) + '</textarea>',
+      ) +
+      '<div class="three as-three">' +
+      field(
+        'Tickets',
+        '<select name="mode">' +
+          (F.unknown ? '<option value="">Please choose</option>' : '') +
+          modes
+            .map(function (m) {
+              return '<option value="' + m[0] + '"' + (m[0] === f.mode ? ' selected' : '') + '>' + esc(m[1]) + '</option>';
+            })
+            .join('') +
+          '</select>',
+      ) +
+      field('Capacity', '<input type="number" name="capacity" min="1" step="1" placeholder="e.g. 90" value="' + esc(f.capacity) + '" />') +
+      field('Tags', '<input type="text" name="tags" placeholder="jazz, live" value="' + esc(f.tags) + '" />') +
+      '</div>' +
+      '<div id="as-ext" hidden>' +
+      field('Ticket link', '<input type="url" name="ticket" maxlength="500" placeholder="https://" value="' + esc(f.ticket) + '" />') +
+      '</div>' +
+      '<div class="hint" id="as-mode-hint"></div>' +
+      '<div class="notice error as-err" id="as-err" hidden></div>' +
+      '<div class="actions"><button class="btn primary" type="submit" data-go="publish" id="as-publish">Publish</button>' +
+      '<button class="btn" type="submit" data-go="draft">Save as draft</button>' +
+      '<button type="button" class="btn" id="as-again">Start again</button></div>' +
+      '<p class="hint">Nothing is saved until you press a button. With a doors time, Dayli shows doors as the start and puts the other time in the description. With no end time it ends two and a half hours after the start.</p>' +
+      '</form>';
+
+    var form = $('#as-check');
+    var err = $('#as-err');
+    function picture() {
+      var pic = $('#as-pic');
+      var url = F.file ? F.fileUrl : ev.image_url || '';
+      pic.innerHTML = url
+        ? '<img alt="" referrerpolicy="no-referrer" src="' + esc(url) + '" />'
+        : '<span>No picture found. You can add one.</span>';
+      var img = pic.querySelector('img');
+      if (img)
+        img.onerror = function () {
+          pic.innerHTML = '<span>The picture can’t be shown here, but Dayli will still try to fetch it.</span>';
+        };
+      $('#as-use-row').hidden = !url;
+      $('[name=use_image]', form).checked = f.useImage && !!url;
+      $('#as-own-label').textContent = url ? 'Change image' : 'Add a picture';
+      pic.classList.toggle('off', !!url && !f.useImage);
+    }
+    function sync() {
+      ['title', 'date', 'doors', 'start', 'end', 'price', 'category', 'venue', 'address', 'description', 'mode', 'capacity', 'tags', 'ticket'].forEach(
+        function (name) {
+          f[name] = $('[name=' + name + ']', form).value;
+        },
+      );
+      var endDate = $('[name=endDate]', form);
+      if (endDate) f.endDate = endDate.value;
+      f.useImage = $('[name=use_image]', form).checked;
+      $('#as-pic').classList.toggle('off', !f.useImage);
+      $('#as-ext').hidden = f.mode !== 'external';
+      $('[name=price]', form).disabled = f.mode === 'none';
+      var price = parseFloat(f.price);
+      var hint = !f.mode
+        ? 'Dayli couldn’t find a price on the page. Please check, and choose whether it’s free or ticketed.'
+        : f.mode === 'dayli'
+          ? 'After saving you’ll set up the tickets: prices, how many, an early bird.' +
+            (isNaN(price) ? '' : ' The page says ' + money(Math.round(price * 100)) + ', which you’ll type in there.')
+          : f.mode === 'none'
+            ? 'No tickets: people say they’re going in the app.' + (isNaN(price) ? '' : ' The price Dayli found won’t be shown.')
+            : 'People are sent to your own ticket page to buy.';
+      if (ev.price_note && f.mode !== 'none') hint += ' Price on the page: ' + ev.price_note;
+      $('#as-mode-hint').textContent = hint;
+      $('#as-publish').textContent = f.mode === 'dayli' ? 'Next: tickets' : 'Publish';
+    }
+    form.oninput = sync;
+    form.onchange = sync;
+    $('[name=own]', form).onchange = function () {
+      var file = this.files && this.files[0];
+      this.value = '';
+      if (!file) return;
+      if (!/^image\//.test(file.type)) return fail('Choose a picture (JPEG, PNG or WebP).');
+      if (file.size > 25 * 1024 * 1024) return fail('That picture is over 25 MB. Choose a smaller one.');
+      F.file = file;
+      F.fileUrl = URL.createObjectURL(file);
+      // A different picture from the one an earlier try uploaded.
+      if (F.cover && F.cover.key === 'own') F.cover.key = 'old';
+      f.useImage = true;
+      picture();
+    };
+    $('#as-again').onclick = function () {
+      st.link.found = null;
+      st.link.error = null;
+      st.link.url = '';
+      linkTab();
+      var box = $('#as-link [name=url]');
+      if (box) box.focus();
+    };
+    function fail(message) {
+      err.hidden = false;
+      err.textContent = message;
+      err.scrollIntoView({ block: 'center' });
+    }
+    form.onsubmit = function (e) {
+      e.preventDefault();
+      err.hidden = true;
+      sync();
+      var publish = !!(e.submitter && e.submitter.dataset.go === 'publish');
+      var button = e.submitter && e.submitter.form === form ? e.submitter : $('#as-publish');
+      saveEvent(F, publish, button, form, fail);
+    };
+    picture();
+    sync();
+    // An event that names no place is most likely at their own.
+    if (!f.venue && !f.address) {
+      mine().then(function (pg) {
+        if (!pg || !document.body.contains(form) || f.venue || f.address) return;
+        $('[name=venue]', form).value = pg.name || '';
+        $('[name=address]', form).value = pg.address || '';
+        sync();
+      });
+    }
+  }
+
+  // The picture Dayli found, fetched by the function (the browser can't read
+  // another site's pictures itself), as a file the event form's upload takes.
+  function fetchedPicture(url) {
+    return ask({ action: 'image', url: url }).then(function (res) {
+      if (!res || !res.ok || !res.base64) throw new Error('no_image');
+      var bytes = atob(res.base64);
+      var buf = new Uint8Array(bytes.length);
+      for (var i = 0; i < bytes.length; i++) buf[i] = bytes.charCodeAt(i);
+      var type = res.mediaType || 'image/jpeg';
+      var name = 'cover.' + (type.split('/')[1] || 'jpg').replace('jpeg', 'jpg').replace(/[^a-z0-9]/g, '');
+      try {
+        return new File([buf], name, { type: type });
+      } catch (e) {
+        var blob = new Blob([buf], { type: type });
+        blob.name = name;
+        return blob;
+      }
+    });
+  }
+  // The event's picture, uploaded as the event form uploads one (with its
+  // small copy). Resolves its path, or null with F.noPicture set when the
+  // picture Dayli found can't be fetched: the event is saved without one.
+  function coverFor(F) {
+    var key = !F.f.useImage ? null : F.file ? 'own' : F.ev.image_url ? 'found' : null;
+    F.noPicture = false;
+    if (F.cover && F.cover.key !== key) {
+      // A picture uploaded on an earlier try that isn't wanted any more.
+      ctx.sb.storage
+        .from('hero')
+        .remove([F.cover.path, ctx.thumbPath(F.cover.path)])
+        .catch(function () {});
+      F.cover = null;
+    }
+    if (!key) return Promise.resolve(null);
+    if (F.cover) return Promise.resolve(F.cover.path);
+    var file =
+      key === 'own'
+        ? Promise.resolve(F.file)
+        : fetchedPicture(F.ev.image_url).catch(function () {
+            return null;
+          });
+    return file.then(function (picked) {
+      if (!picked) {
+        F.noPicture = true;
+        return null;
+      }
+      return ctx.uploadCover(picked).then(
+        function (path) {
+          F.cover = { key: key, path: path };
+          return path;
+        },
+        function (ex) {
+          if (key === 'own') throw ex;
+          F.noPicture = true;
+          return null;
+        },
+      );
+    });
+  }
+
+  // Saves the checked event as the event form does: the picture, the link
+  // check, public_event_save, then how tickets work. Publishing is a second
+  // step, and only when they pressed Publish.
+  function saveEvent(F, publish, button, form, fail) {
+    var f = F.f;
+    var ev = F.ev;
+    var tz = ev.timezone || TZ;
+    var title = f.title.trim();
+    if (!title) return fail('Give the event a title.');
+    if (!f.date) return fail('Add the date.');
+    // It starts on Dayli at doors when there are doors, as the assistant reads pages.
+    var startTime = f.doors || f.start;
+    if (!startTime) return fail('Add the time it starts.');
+    var startsAt = ctx.zonedToIso(f.date, startTime, tz);
+    if (!startsAt) return fail('Check the date and the start time.');
+    var endsAt = f.end ? ctx.zonedToIso(f.endDate || f.date, f.end, tz) : plusHours(startsAt, 2.5);
+    // Past midnight: the end is the next day.
+    if (endsAt && new Date(endsAt) <= new Date(startsAt) && !f.endDate) endsAt = plusHours(endsAt, 24);
+    if (!endsAt || new Date(endsAt) <= new Date(startsAt)) return fail('The end has to come after the start.');
+    var tags = f.tags
+      .split(',')
+      .map(function (t) {
+        return t.trim().slice(0, 30);
+      })
+      .filter(Boolean);
+    if (tags.length > 8) return fail('Up to 8 tags, please.');
+    var mode = f.mode;
+    if (!mode) return fail('Choose how tickets work for this event: free, or ticketed.');
+    var pence = null;
+    var ticket = '';
+    if (mode === 'external') {
+      var amount = f.price.trim() === '' ? NaN : parseFloat(f.price);
+      if (f.price.trim() !== '' && (isNaN(amount) || amount < 0)) return fail('The ticket price doesn’t look right.');
+      pence = isNaN(amount) ? null : Math.round(amount * 100);
+      ticket = cleanUrl(f.ticket);
+      if (f.ticket.trim() && !ticket) return fail('The ticket link must start with http:// or https://.');
+    }
+    var capacity = f.capacity.trim() === '' ? null : parseInt(f.capacity, 10);
+    if (capacity !== null && (isNaN(capacity) || capacity < 1)) return fail('Capacity must be a whole number above 0.');
+    var description = f.description.trim();
+    // A start after doors has no box of its own on an event: it goes in the words.
+    if (f.doors && f.start && f.start !== f.doors) {
+      var later = clock(ctx.zonedToIso(f.date, f.start, tz), tz);
+      if (description.toLowerCase().replace(/\s|\./g, '').indexOf(later.replace(/\./g, '')) < 0)
+        description = (description ? description + '\n\n' : '') + 'Doors ' + clock(startsAt, tz) + ', starts ' + later + '.';
+    }
+
+    var buttons = $$('button', form);
+    var busy = function (on) {
+      buttons.forEach(function (b) {
+        b.disabled = on;
+      });
+      ctx.setBusy(button, on, mode === 'dayli' || !publish ? 'Saving…' : 'Publishing…');
+    };
+    busy(true);
+    var where = null;
+    var coverPath = null;
+    place(f.venue, f.address)
+      .then(function (pl) {
+        where = pl;
+        return coverFor(F);
+      })
+      .then(function (path) {
+        coverPath = path;
+        return ctx.checkLinks([title, description, where.venue_name, where.address, tags.join(' ')], path ? [path] : []);
+      })
+      .then(function () {
+        var payload = {
+          title: title,
+          category: category(f.category),
+          tags: tags,
+          description: description || null,
+          cover_image_path: coverPath,
+          starts_at: startsAt,
+          ends_at: endsAt,
+          timezone: tz,
+          venue_name: where.venue_name,
+          address: where.address,
+          lat: where.lat,
+          lon: where.lon,
+          capacity: capacity,
+        };
+        // With Dayli tickets the price comes from the tickets themselves.
+        if (mode !== 'dayli') {
+          payload.is_free = mode === 'none' || pence === null;
+          payload.price_from_pence = mode === 'none' ? null : pence;
+          payload.currency = 'GBP';
+          payload.ticket_url = mode === 'external' ? ticket || null : null;
+        }
+        // A second try after something failed half-way changes the same event.
+        if (F.savedId) payload.id = F.savedId;
+        return ctx.rpc('public_event_save', { p: payload });
+      })
+      .then(function (saved) {
+        F.savedId = (saved && saved.id) || F.savedId;
+        return ctx.rpc('public_event_ticketing_set', { p_id: F.savedId, p_mode: mode });
+      })
+      .then(function () {
+        var id = F.savedId;
+        ctx.state.events = null;
+        ctx.state.overview = null;
+        st.link.found = null;
+        st.link.url = '';
+        // A suggestion that became an event is dealt with.
+        var done = F.suggestion ? decide(F.suggestion, 'added').catch(function () {}) : Promise.resolve();
+        return done.then(function () {
+          var noPic = F.noPicture ? ' Dayli couldn’t fetch the picture, so add one there.' : '';
+          if (mode === 'dayli') {
+            ctx.toast('Saved as a draft. Now the tickets.' + noPic);
+            return ctx.go('#/tickets/' + id);
+          }
+          if (!publish) {
+            ctx.toast('Saved as a draft. Add anything else here, then publish.' + noPic);
+            return ctx.go('#/events/' + id);
+          }
+          if (!verified()) {
+            ctx.toast('Saved as a draft. Confirm your email to publish.');
+            return ctx.go('#/verify');
+          }
+          return ctx.rpc('public_event_set_status', { p_id: id, p_status: 'published' }).then(
+            function () {
+              if (F.noPicture) ctx.toast('Published. Dayli couldn’t fetch the picture, so add one from the event’s form.');
+              ctx.state.justPublished = id;
+              ctx.go('#/events');
+            },
+            function (ex) {
+              // Saved, but not published (something is missing): its form says what.
+              ctx.toast('Saved as a draft: ' + ctx.friendly(ex));
+              ctx.go('#/events/' + id);
+            },
+          );
+        });
+      })
+      .catch(function (ex) {
+        busy(false);
+        fail(ctx.friendly(ex));
+      });
+  }
+
+  // --- From your what's-on page ----------------------------------------------------
+
+  function pageTab() {
+    var P = st.page;
+    var w = st.data.watch;
+    if (P.url === null) P.url = w && w.url ? w.url : '';
+    $('#as-body').innerHTML =
+      '<div class="as-ai"><h3><span class="as-spark">D</span> Your what’s-on page</h3>' +
+      '<form class="as-paste" id="as-page" novalidate><input type="url" name="url" placeholder="https://yourwebsite.co.uk/whats-on" aria-label="Your what’s-on page" value="' +
+      esc(P.url) +
+      '" /><button class="btn primary" type="submit"' +
+      (P.busy ? ' disabled' : '') +
+      '>Find events</button></form>' +
+      '<label class="check as-watch"><input type="checkbox" id="as-watch"' +
+      (w && w.enabled ? ' checked' : '') +
+      ' /> Check this page every morning and suggest new events to me</label>' +
+      '<div class="notice error as-err" id="as-watch-err" hidden></div></div>' +
+      '<div class="as-cols"><div id="as-found"></div><div><div id="as-sugg-box" data-short="1"></div><div id="as-daily-box"></div></div></div>';
+    var input = $('#as-page [name=url]');
+    var box = $('#as-watch');
+    var err = $('#as-watch-err');
+    input.oninput = function () {
+      P.url = input.value;
+    };
+    $('#as-page').onsubmit = function (e) {
+      e.preventDefault();
+      if (P.busy) return;
+      err.hidden = true;
+      var url = cleanUrl(input.value);
+      if (!url) {
+        P.found = null;
+        P.error = 'Paste the address of the page on your website that lists your events, like yourwebsite.co.uk/whats-on';
+        return foundCard();
+      }
+      find(url);
+    };
+    box.onchange = function () {
+      err.hidden = true;
+      var now = st.data.watch;
+      var url = cleanUrl(input.value) || (now && now.url) || '';
+      if (!url) {
+        if (box.checked) {
+          box.checked = false;
+          err.hidden = false;
+          err.textContent = 'Paste the address of your what’s-on page first.';
+        }
+        return;
+      }
+      var want = box.checked;
+      box.disabled = true;
+      watch(url, want).then(
+        function () {
+          box.disabled = false;
+          ctx.toast(want ? 'Dayli will check that page each morning.' : 'The morning check is off.');
+        },
+        function (ex) {
+          box.disabled = false;
+          box.checked = !want;
+          err.hidden = false;
+          err.textContent = /bad_url/.test(String(ex && ex.message))
+            ? 'That doesn’t look like a web address. It should start with https://'
+            : /not_organiser/.test(String(ex && ex.message))
+              ? 'Set up your organiser profile first.'
+              : ctx.friendly(ex);
+        },
+      );
+    };
+    foundCard();
+    side();
+  }
+  function watch(url, on) {
+    return ctx.rpc('assistant_watch_set', { p_url: url, p_enabled: on }).then(function (d) {
+      adopt(d);
+      side();
+    });
+  }
+  function find(url) {
+    var s = st;
+    var P = st.page;
+    P.url = url;
+    P.busy = true;
+    P.error = null;
+    P.found = null;
+    P.result = null;
+    pageTab();
+    ask({ action: 'page', url: url })
+      .then(
+        function (res) {
+          if (res && res.ok && res.events && res.events.length) {
+            P.found = { events: res.events, total: typeof res.found === 'number' ? res.found : res.events.length, more: res.more === true };
+            P.ticks = res.events.map(function (ev) {
+              return !ev.already;
+            });
+            P.times = res.events.map(function () {
+              return '';
+            });
+            P.added = res.events.map(function () {
+              return null;
+            });
+          } else P.error = why((res && res.reason) || 'none_found');
+        },
+        function (ex) {
+          P.error = say(ex);
+        },
+      )
+      .then(function () {
+        P.busy = false;
+        if (s !== st) return;
+        // The page they asked for is the one checked each morning, if that's ticked.
+        var w = st.data.watch;
+        var box = $('#as-watch');
+        var follow = P.found && onTab('page') && box && box.checked && (!w || w.url !== url || !w.enabled) ? watch(url, true).catch(function () {}) : null;
+        if (onTab('page')) pageTab();
+        return follow;
+      });
+  }
+  function rowStart(i) {
+    var ev = st.page.found.events[i];
+    if (ev.starts_at) return ev.starts_at;
+    return ev.date && st.page.times[i] ? ctx.zonedToIso(ev.date, st.page.times[i], TZ) : null;
+  }
+  function rowEnd(i, start) {
+    var ev = st.page.found.events[i];
+    var end = ev.ends_at || (ev.date && ev.end_time ? ctx.zonedToIso(ev.date, hhmm(ev.end_time), TZ) : null);
+    if (end && new Date(end) <= new Date(start)) end = plusHours(end, 24);
+    return end && new Date(end) > new Date(start) ? end : plusHours(start, 2.5);
+  }
+  function foundCard() {
+    var P = st.page;
+    var box = $('#as-found');
+    if (!box) return;
+    if (P.busy) {
+      box.innerHTML = wait('Reading your what’s-on page…');
+      return;
+    }
+    if (P.error) {
+      box.innerHTML = told(P.error);
+      return;
+    }
+    if (!P.found) {
+      box.innerHTML =
+        '<div class="card"><h3>How it works</h3><p class="muted as-how">Paste the address of the page on your website that lists what’s coming up, then press Find events. Dayli shows what it found and you tick the ones to add. They’re added as drafts: nothing goes live until you publish it.</p></div>';
+      return;
+    }
+    var events = P.found.events;
+    var already = events.filter(function (ev) {
+      return ev.already;
+    }).length;
+    var result = '';
+    if (P.result) {
+      var r = P.result;
+      var lines = [];
+      if (r.added)
+        lines.push(
+          'Added ' +
+            r.added +
+            (r.added === 1 ? ' draft' : ' drafts') +
+            '. Drafts are only visible to you until you publish them. <a href="#/events">Go to your events</a>',
+        );
+      if (r.priced) lines.push('Dayli kept the prices it found. To sell tickets on Dayli, open a draft and choose Tickets through Dayli.');
+      if (r.noPrice) lines.push(r.noPrice + (r.noPrice === 1 ? ' has' : ' have') + ' no price on your page. Open ' + (r.noPrice === 1 ? 'it' : 'them') + ' to say whether it’s free or ticketed.');
+      if (r.noPlace) lines.push(r.noPlace + (r.noPlace === 1 ? ' draft needs' : ' drafts need') + ' the venue and address adding before publishing.');
+      if (r.noTime.length)
+        lines.push(
+          esc(r.noTime.slice(0, 3).join(', ')) +
+            (r.noTime.length > 3 ? ' and ' + (r.noTime.length - 3) + ' more' : '') +
+            (r.noTime.length === 1 ? ' needs' : ' need') +
+            ' a start time. Type one next to it and add it again.',
+        );
+      r.failed.slice(0, 3).forEach(function (x) {
+        lines.push('“' + esc(x.title) + '” wasn’t added: ' + esc(x.why));
+      });
+      result = ctx.notice(
+        r.failed.length || r.noTime.length ? 'warn' : 'info',
+        lines
+          .map(function (l) {
+            return '<div>' + l + '</div>';
+          })
+          .join(''),
+      );
+    }
+    box.innerHTML =
+      '<div class="card"><h3>Found ' +
+      P.found.total +
+      (P.found.total === 1 ? ' event' : ' events') +
+      (already ? ' · ' + already + ' already on Dayli' : '') +
+      '</h3>' +
+      (P.found.more ? '<p class="hint as-more">This page has more pages; Dayli read the first one.</p>' : '') +
+      '<div class="as-bulk"><button type="button" class="btn small" id="as-tick">Tick all new</button><button type="button" class="btn small" id="as-untick">Untick all</button></div>' +
+      '<div class="as-list">' +
+      events
+        .map(function (ev, i) {
+          var done = P.added[i];
+          var off = !!ev.already || !!done;
+          var start = rowStart(i);
+          var when = ev.starts_at
+            ? esc(day(ev.starts_at)) + '<br />' + esc(clock(ev.starts_at))
+            : esc(ev.date ? dayOf(ev.date) : 'No date') +
+              (ev.date && !off
+                ? '<input type="time" class="as-time" data-time="' + i + '" aria-label="Start time for ' + esc(ev.title) + '" value="' + esc(P.times[i]) + '" />'
+                : '');
+          var meta = [
+            ev.is_free ? 'Free' : ev.price_from_pence != null ? money(ev.price_from_pence) : 'Price not shown on page',
+            categoryName(category(ev.category)),
+          ].join(' · ');
+          var flags = ev.flags || [];
+          var pills = done
+            ? '<a class="pill as-pill-ok" href="#/events/' + esc(done) + '">Draft added</a>'
+            : ev.already
+              ? '<span class="pill as-pill-ok">Already listed</span>'
+              : (flags.indexOf('check_time') >= 0 || !ev.starts_at ? '<span class="pill as-pill-warn">' + (ev.starts_at ? 'Check time' : 'Add a time') + '</span>' : '') +
+                  (flags.indexOf('check_price') >= 0 ? '<span class="pill as-pill-warn">Check price</span>' : '') ||
+                '<span class="pill">New</span>';
+          return (
+            '<div class="as-it' +
+            (off ? ' off' : '') +
+            '"><input type="checkbox" id="as-c-' +
+            i +
+            '" data-tick="' +
+            i +
+            '"' +
+            (off ? ' disabled' : P.ticks[i] ? ' checked' : '') +
+            ' aria-label="Add ' +
+            esc(ev.title) +
+            '" /><div class="as-dt' +
+            (start || off ? '' : ' none') +
+            '">' +
+            when +
+            '</div><label class="as-what" for="as-c-' +
+            i +
+            '"><span class="as-t">' +
+            esc(ev.title) +
+            '</span><span class="as-m">' +
+            esc(meta) +
+            '</span></label><span class="as-pills">' +
+            pills +
+            '</span></div>'
+          );
+        })
+        .join('') +
+      '</div>' +
+      result +
+      '<div class="actions as-add-row"><button type="button" class="btn primary" id="as-add"></button><span class="hint">You’ll check each one before it goes live.</span></div></div>';
+    var count = function () {
+      var n = P.ticks.filter(function (t, i) {
+        return t && !events[i].already && !P.added[i];
+      }).length;
+      var add = $('#as-add');
+      add.textContent = n ? 'Add ' + n + ' as ' + (n === 1 ? 'a draft' : 'drafts') : 'Tick the events to add';
+      add.disabled = !n || P.adding;
+    };
+    $$('[data-tick]', box).forEach(function (c) {
+      c.onchange = function () {
+        P.ticks[Number(c.dataset.tick)] = c.checked;
+        count();
+      };
+    });
+    $$('[data-time]', box).forEach(function (t) {
+      t.onchange = function () {
+        P.times[Number(t.dataset.time)] = t.value;
+        t.closest('.as-dt').classList.toggle('none', !t.value);
+      };
+    });
+    var all = function (on) {
+      events.forEach(function (ev, i) {
+        P.ticks[i] = on && !ev.already && !P.added[i];
+      });
+      $$('[data-tick]', box).forEach(function (c) {
+        if (!c.disabled) c.checked = P.ticks[Number(c.dataset.tick)];
+      });
+      count();
+    };
+    $('#as-tick').onclick = function () {
+      all(true);
+    };
+    $('#as-untick').onclick = function () {
+      all(false);
+    };
+    $('#as-add').onclick = addDrafts;
+    count();
+  }
+  // Each ticked event becomes a draft (never published), one at a time.
+  function addDrafts() {
+    var s = st;
+    var P = st.page;
+    if (P.adding || !P.found) return;
+    var events = P.found.events;
+    var todo = [];
+    var result = { added: 0, priced: 0, noPrice: 0, noPlace: 0, noTime: [], failed: [] };
+    events.forEach(function (ev, i) {
+      if (!P.ticks[i] || ev.already || P.added[i]) return;
+      if (rowStart(i)) todo.push(i);
+      else result.noTime.push(ev.title);
+    });
+    var button = $('#as-add');
+    P.adding = true;
+    $$('#as-found input, #as-found button').forEach(function (el) {
+      el.disabled = true;
+    });
+    var stopped = false;
+    todo
+      .reduce(function (chain, i, n) {
+        return chain.then(function () {
+          if (stopped) return;
+          var ev = events[i];
+          if (button && document.body.contains(button)) button.textContent = 'Adding ' + (n + 1) + ' of ' + todo.length + '…';
+          var start = rowStart(i);
+          return place(ev.venue_name, ev.address)
+            .then(function (pl) {
+              var paid = !ev.is_free && ev.price_from_pence != null;
+              // No price on their page isn't "free": only what the page calls free is.
+              var free = ev.is_free === true;
+              var payload = {
+                title: String(ev.title || '').slice(0, 120),
+                category: category(ev.category),
+                starts_at: start,
+                ends_at: rowEnd(i, start),
+                timezone: TZ,
+                venue_name: pl.venue_name,
+                address: pl.address,
+                lat: pl.lat,
+                lon: pl.lon,
+                is_free: free,
+                price_from_pence: paid ? ev.price_from_pence : null,
+                currency: 'GBP',
+              };
+              return ctx.rpc('public_event_save', { p: payload }).then(function (saved) {
+                P.added[i] = (saved && saved.id) || true;
+                P.ticks[i] = false;
+                result.added++;
+                if (paid) result.priced++;
+                else if (!free) result.noPrice++;
+                if (pl.lat == null) result.noPlace++;
+              });
+            })
+            .catch(function (ex) {
+              result.failed.push({ title: ev.title, why: ctx.friendly(ex) });
+              // The day's allowance of new events, or signed out: the rest would fail the same way.
+              if (/rate_limit|not_authenticated|JWT expired|not_an_organiser/.test(String(ex && ex.message))) stopped = true;
+            });
+        });
+      }, Promise.resolve())
+      .then(function () {
+        P.adding = false;
+        P.result = result;
+        if (result.added) {
+          ctx.state.events = null;
+          ctx.state.overview = null;
+        }
+        if (s === st && onTab('page')) foundCard();
+      });
+  }
+
+  // --- Suggestions and the daily check ---------------------------------------------
+
+  function decide(id, status) {
+    return ctx.rpc('assistant_suggestion_decide', { p_id: id, p_status: status }).then(adopt);
+  }
+  function suggestionsTab() {
+    $('#as-body').innerHTML = '<div class="as-cols"><div id="as-sugg-box"></div><div id="as-daily-box"></div></div>';
+    side();
+  }
+  // The suggestions and the daily check, wherever they are on the screen.
+  function side() {
+    var tabLink = $('#as-tab-s');
+    if (tabLink) tabLink.textContent = tabLabel();
+    var box = $('#as-sugg-box');
+    if (box) suggestions(box, box.hasAttribute('data-short'));
+    var daily = $('#as-daily-box');
+    if (daily) dailyCard(daily);
+  }
+  function suggestions(box, short) {
+    var list = st.data.suggestions;
+    var w = st.data.watch;
+    var shown = short ? list.slice(0, 4) : list;
+    var today = new Date().toDateString();
+    var fresh =
+      list.length &&
+      list.every(function (s) {
+        return s.created_at && new Date(s.created_at).toDateString() === today;
+      });
+    var empty =
+      w && w.enabled
+        ? 'Nothing new. Dayli checks your what’s-on page each morning.'
+        : 'Nothing here yet. ' +
+          (short
+            ? 'Tick the box above and Dayli will check your what’s-on page each morning and suggest anything new.'
+            : 'Add your what’s-on page under “From your what’s-on page” and tick the morning check: anything new will show up here.');
+    box.innerHTML =
+      '<div class="card"><h3>Suggestions</h3>' +
+      (st.failed
+        ? '<p class="hint">Dayli couldn’t load your suggestions. <button type="button" class="linkish" id="as-reload">Try again</button></p>'
+        : !list.length
+          ? '<p class="hint as-none">' + esc(empty) + '</p>'
+          : '<p class="hint as-sugg-sub">Found on your what’s-on page' +
+            (fresh ? ' this morning' : '') +
+            '</p>' +
+            shown
+              .map(function (s) {
+                var p = s.payload || {};
+                var changed = s.kind === 'changed';
+                var start = p.starts_at || s.starts_at;
+                var title = p.title || s.title;
+                var sub = changed
+                  ? s.summary || (start ? 'Now starts ' + clock(start) + ' on your page' : 'The time has changed on your page')
+                  : s.summary || (start ? day(start) + ', ' + clock(start) : '');
+                var thumb = p.image_url
+                  ? '<img alt="" referrerpolicy="no-referrer" src="' + esc(p.image_url) + '" onerror="this.remove()" />'
+                  : '';
+                var tile = start
+                  ? '<b>' + esc(new Date(start).toLocaleDateString('en-GB', { day: 'numeric', timeZone: TZ })) + '</b>' +
+                    esc(new Date(start).toLocaleDateString('en-GB', { month: 'short', timeZone: TZ }))
+                  : '';
+                return (
+                  '<div class="as-sugg" data-sugg="' +
+                  esc(s.id) +
+                  '"><span class="as-thumb">' +
+                  tile +
+                  thumb +
+                  '</span><div class="as-sugg-what"><b>' +
+                  esc(title) +
+                  '</b><div class="hint">' +
+                  esc(sub) +
+                  '</div></div><div class="as-sugg-acts"><button type="button" class="btn small' +
+                  (changed ? '' : ' primary') +
+                  '" data-act="' +
+                  (changed ? 'update' : 'review') +
+                  '">' +
+                  (changed ? 'Update' : 'Review') +
+                  '</button><button type="button" class="linkish" data-act="dismiss">Dismiss</button></div></div>'
+                );
+              })
+              .join('') +
+            (short && list.length > shown.length ? '<a class="as-all" href="#/assistant?tab=suggestions">See all ' + list.length + '</a>' : '') +
+            (list.length > 1 ? '<button type="button" class="btn small block as-dismiss-all" id="as-dismiss-all">Dismiss all</button>' : '')) +
+      '</div>';
+    var reload = $('#as-reload');
+    if (reload)
+      reload.onclick = function () {
+        st.failed = false;
+        load().then(function () {
+          if ($('#as-sugg-box')) side();
+        });
+      };
+    var all = $('#as-dismiss-all');
+    if (all)
+      all.onclick = function () {
+        if (!confirm('Dismiss all ' + list.length + ' suggestions? They won’t be suggested again.')) return;
+        all.disabled = true;
+        decide(null, 'dismissed').then(
+          function () {
+            side();
+          },
+          function (ex) {
+            all.disabled = false;
+            ctx.toast(ctx.friendly(ex));
+          },
+        );
+      };
+    $$('[data-sugg]', box).forEach(function (row) {
+      var s = list.filter(function (x) {
+        return x.id === row.dataset.sugg;
+      })[0];
+      if (!s) return;
+      $$('[data-act]', row).forEach(function (b) {
+        b.onclick = function () {
+          var act = b.dataset.act;
+          if (act === 'review') return reviewSuggestion(s, b);
+          if (act === 'update') return updateFrom(s, b);
+          b.disabled = true;
+          decide(s.id, 'dismissed').then(
+            function () {
+              side();
+            },
+            function (ex) {
+              b.disabled = false;
+              ctx.toast(ctx.friendly(ex));
+            },
+          );
+        };
+      });
+    });
+  }
+  // A new event Dayli spotted: read its own page for the full details (what
+  // the what's-on page said if that fails), then the "Check and publish" card.
+  function reviewSuggestion(s, button) {
+    var p = s.payload || {};
+    var url = s.event_url || p.event_url || '';
+    var base = {
+      title: p.title || s.title,
+      date: p.date || null,
+      // With no time on their page the suggestion's own starts_at is only a day to sort by.
+      starts_at: ('starts_at' in p ? p.starts_at : s.starts_at) || null,
+      ends_at: p.ends_at || null,
+      category: p.category || null,
+      price_from_pence: p.price_from_pence == null ? null : p.price_from_pence,
+      is_free: p.is_free == null ? null : p.is_free,
+      venue_name: p.venue_name || null,
+      image_url: p.image_url || null,
+      source_url: url || null,
+    };
+    var mineSt = st;
+    ctx.setBusy(button, true, 'Reading…');
+    var got = url
+      ? ask({ action: 'link', url: url }).then(
+          function (res) {
+            return res && res.ok && res.event ? res.event : null;
+          },
+          function () {
+            return null;
+          },
+        )
+      : Promise.resolve(null);
+    got.then(function (full) {
+      ctx.setBusy(button, false);
+      if (mineSt !== st) return;
+      var ev = full || base;
+      if (full) {
+        // Anything the event's own page didn't say, from the what's-on page.
+        Object.keys(base).forEach(function (k) {
+          if (ev[k] == null || ev[k] === '') ev[k] = base[k];
+        });
+      } else if (url) {
+        ev.notes = ['Dayli couldn’t open the event’s own page just now, so this is what your what’s-on page says. Check it carefully.'];
+      }
+      st.link.found = found(ev, 'suggestion', s.id);
+      st.link.url = url;
+      st.link.error = null;
+      st.link.busy = false;
+      ctx.go('#/assistant');
+    });
+  }
+  // A time that changed on their page: the same change on their event, once they agree.
+  function updateFrom(s, button) {
+    var p = s.payload || {};
+    var start = p.starts_at || s.starts_at;
+    var title = p.title || s.title;
+    if (!s.event_id || !start) return ctx.toast('Dayli can’t tell which event this is about. Open the event and change it there.');
+    if (!confirm('Change the start time of ' + title + ' to ' + clock(start) + ' on ' + day(start) + '? If it’s published, everyone going will be told.')) return;
+    ctx.setBusy(button, true, 'Updating…');
+    // No new end given: the event keeps its length.
+    var end = p.ends_at
+      ? Promise.resolve(p.ends_at)
+      : ctx.sb
+          .from('public_events')
+          .select('starts_at,ends_at')
+          .eq('id', s.event_id)
+          .maybeSingle()
+          .then(
+            function (res) {
+              var row = res && res.data;
+              if (!row || !row.starts_at || !row.ends_at) return null;
+              return new Date(new Date(start).getTime() + (new Date(row.ends_at).getTime() - new Date(row.starts_at).getTime())).toISOString();
+            },
+            function () {
+              return null;
+            },
+          );
+    end
+      .then(function (endsAt) {
+        var change = { id: s.event_id, starts_at: start };
+        if (endsAt) change.ends_at = endsAt;
+        return ctx.rpc('public_event_save', { p: change });
+      })
+      .then(function () {
+        ctx.state.events = null;
+        ctx.state.overview = null;
+        return decide(s.id, 'added').catch(function () {});
+      })
+      .then(
+        function () {
+          ctx.toast('Start time changed.');
+          side();
+        },
+        function (ex) {
+          ctx.setBusy(button, false);
+          ctx.toast(ctx.friendly(ex));
+        },
+      );
+  }
+  function checkedWhen(iso) {
+    var d = new Date(iso);
+    var t = d.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s/g, '').toLowerCase();
+    var now = new Date();
+    var days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+    if (days === 0) return 'today at ' + t;
+    if (days === 1) return 'yesterday at ' + t;
+    return 'on ' + d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') + ' at ' + t;
+  }
+  function dailyCard(box) {
+    var w = st.data.watch;
+    if (!w) {
+      box.innerHTML =
+        '<div class="card"><h3>Daily check</h3><p class="hint as-daily-line">Off. Dayli isn’t checking a page for you yet.</p>' +
+        (st.tab === 'page' ? '' : '<a class="btn small" href="#/assistant?tab=page">Add your what’s-on page</a>') +
+        '</div>';
+      return;
+    }
+    var today = w.last_checked_at && new Date(w.last_checked_at).toDateString() === new Date().toDateString();
+    var last = today ? 'this morning' : 'last time';
+    var RESULT = {
+      unreachable: 'Dayli couldn’t open your page ' + last + '.',
+      none_found: 'No dated events found on that page.',
+      blocked: 'Your website didn’t let Dayli read the page ' + last + '.',
+      error: 'Something went wrong with the check ' + last + '. Dayli will try again tomorrow.',
+    };
+    var line = w.enabled ? 'On · ' + (w.last_checked_at ? 'last checked ' + checkedWhen(w.last_checked_at) : 'the first check is tomorrow morning') : 'Off';
+    box.innerHTML =
+      '<div class="card"><div class="as-daily-h"><h3>Daily check</h3><label class="switch"><input type="checkbox" id="as-daily"' +
+      (w.enabled ? ' checked' : '') +
+      ' /> <span id="as-daily-word">' +
+      (w.enabled ? 'On' : 'Off') +
+      '</span></label></div><p class="hint as-daily-line">' +
+      esc(line) +
+      '</p><p class="hint as-daily-url">Checking <a href="' +
+      esc(w.url) +
+      '" target="_blank" rel="noopener">' +
+      esc(w.url.replace(/^https?:\/\//, '')) +
+      '</a></p>' +
+      (w.enabled && w.last_checked_at && RESULT[w.last_result] ? '<div class="notice warn as-daily-res">' + esc(RESULT[w.last_result]) + '</div>' : '') +
+      (w.enabled && w.last_checked_at && w.last_result === 'ok' && typeof w.last_found === 'number'
+        ? '<p class="hint">It found ' + w.last_found + (w.last_found === 1 ? ' event' : ' events') + ' on the page.</p>'
+        : '') +
+      '</div>';
+    var sw = $('#as-daily');
+    sw.onchange = function () {
+      var want = sw.checked;
+      sw.disabled = true;
+      watch(w.url, want).then(
+        function () {
+          ctx.toast(want ? 'Dayli will check that page each morning.' : 'The morning check is off.');
+          // The tick box on the what's-on tab says the same.
+          var tick = $('#as-watch');
+          if (tick) tick.checked = want;
+        },
+        function (ex) {
+          sw.disabled = false;
+          sw.checked = !want;
+          ctx.toast(ctx.friendly(ex));
+        },
+      );
+    };
+  }
+
+  return { screen: screen, peek: peek };
+};

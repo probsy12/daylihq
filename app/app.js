@@ -146,6 +146,58 @@
   }
   // A cover never changes once uploaded (a new one gets a new name): kept a year.
   var COVER_CACHE = '31536000';
+  // An event's picture: 1600px at most (about 250 KB instead of a camera's few
+  // MB), with the small copy for lists next to it. If the browser can't shrink
+  // it, the original goes up. Resolves its path.
+  function uploadCover(file) {
+    var ext = (String(file.name || '').split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+    var base = uid() + '/public-events/' + Date.now();
+    return Promise.all([shrinkPicture(file, { edge: 1600 }, 0.82), shrinkPicture(file, { shortEdge: 480 }, 0.72)]).then(function (out) {
+      var full = out[0];
+      var thumb = out[1];
+      var path = base + (full ? '.jpg' : '.' + ext);
+      return sb.storage
+        .from('hero')
+        .upload(path, full || file, {
+          upsert: true,
+          contentType: full ? 'image/jpeg' : file.type,
+          cacheControl: COVER_CACHE,
+        })
+        .then(function (res) {
+          if (res.error) throw new Error('We couldn’t upload the picture: ' + (res.error.message || 'try again.'));
+          if (!thumb) return path;
+          return sb.storage
+            .from('hero')
+            .upload(thumbPath(path), thumb, { upsert: true, contentType: 'image/jpeg', cacheControl: COVER_CACHE })
+            .then(
+              function () { return path; },
+              function () { return path; },
+            );
+        });
+    });
+  }
+  // The organiser's logo file, uploaded. Resolves its path.
+  function uploadLogoFile(file) {
+    var path = uid() + '/logo-' + Date.now() + '.' + (file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg');
+    return sb.storage
+      .from('hero')
+      .upload(path, file, { upsert: true, contentType: file.type })
+      .then(function (res) {
+        if (res.error) throw new Error('We couldn’t upload the logo: ' + (res.error.message || 'try again.'));
+        return path;
+      });
+  }
+  // A new logo, saved at once (Your page).
+  function uploadLogo(file) {
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return Promise.reject(new Error('Choose a PNG, JPEG or WebP picture.'));
+    if (file.size > 5 * 1024 * 1024) return Promise.reject(new Error('That picture is over 5 MB. Choose a smaller one.'));
+    return uploadLogoFile(file).then(function (path) {
+      return rpc('organiser_logo_set', { p_path: path }).then(function () {
+        if (state.organiser) state.organiser.logo_path = path;
+        return path;
+      });
+    });
+  }
   /**
    * A picture shrunk in the browser before upload, as a JPEG: `edge` pixels on
    * its long side at most, or `shortEdge` on its short side (the small copy).
@@ -447,6 +499,7 @@
       if (a.dataset.route === 'admin') a.hidden = !state.admin;
     });
     if (HQ && signedIn && hq.ready()) hq.drawMenus();
+    else assistantBadge();
     var account = document.getElementById('account');
     if (signedIn && account) {
       account.innerHTML =
@@ -610,8 +663,14 @@
         setShell(true, 'analytics');
         return analytics.screenAnalytics(parts[1] || null, query.tab, query.days);
       case 'page':
+        // Your page: the organiser's public page at daylicalendar.co.uk/v/…
+        if (!parts[1]) {
+          if (!state.organiser) return screenProfile(true);
+          setShell(true, 'page');
+          return yourPage.screen();
+        }
         // From a team's public page ("Edit this page in Dayli HQ"): its editor, for its managers.
-        if (!HQ || !parts[1]) return go(homeHash());
+        if (!HQ) return go(homeHash());
         return sb
           .rpc('team_page_public', { p_slug: parts[1] })
           .then(function (r) {
@@ -647,6 +706,10 @@
         if (!state.organiser) return screenProfile(true);
         setShell(true, 'credits');
         return credits.screen(query);
+      case 'assistant':
+        if (!state.organiser) return screenProfile(true);
+        setShell(true, 'assistant');
+        return assistant.screen(query);
       case 'events':
         if (!state.organiser) return screenProfile(true);
         setShell(true, 'events');
@@ -817,6 +880,65 @@
     SITE: SITE,
   });
 
+  // Your page (page.js) and the Dayli assistant (assistant.js).
+  var suggestionCount = 0;
+  // How many suggestions are waiting, on the assistant's menu item.
+  function assistantBadge() {
+    if (!state.session || !state.organiser) return;
+    assistant.peek();
+    // The menus sit outside the screen itself, so the whole document is searched.
+    $$('.side-nav a[href="#/assistant"], .tabs-nav a[href="#/assistant"]', document).forEach(function (a) {
+      var badge = a.querySelector('.nav-badge');
+      if (!suggestionCount) {
+        if (badge) a.removeChild(badge);
+        return;
+      }
+      if (!badge) {
+        badge = document.createElement('i');
+        badge.className = 'nav-badge';
+        a.appendChild(badge);
+      }
+      badge.textContent = suggestionCount > 9 ? '9+' : String(suggestionCount);
+    });
+  }
+  var pagesCtx = {
+    sb: sb,
+    esc: esc,
+    $: $,
+    $$: $$,
+    rpc: rpc,
+    render: render,
+    loading: loading,
+    notice: notice,
+    toast: toast,
+    go: go,
+    friendly: friendly,
+    setBusy: setBusy,
+    state: state,
+    SITE: SITE,
+    uid: uid,
+    coverUrl: coverUrl,
+    thumbPath: thumbPath,
+    coverCache: COVER_CACHE,
+    shrinkPicture: shrinkPicture,
+    copyText: copyText,
+    checkLinks: checkLinks,
+    geocode: function (address, venue) {
+      return geocode(address, venue);
+    },
+    zonedToIso: zonedToIso,
+    isoToZoned: isoToZoned,
+    categories: CATEGORIES,
+    uploadCover: uploadCover,
+    uploadLogo: uploadLogo,
+    setCount: function (n) {
+      suggestionCount = n || 0;
+      assistantBadge();
+    },
+  };
+  var yourPage = window.DayliPage(pagesCtx);
+  var assistant = window.DayliAssistant(pagesCtx);
+
   var hq = window.DayliHQ({
     sb: sb,
     esc: esc,
@@ -846,6 +968,10 @@
     },
     codeSignIn: function (address, button, err, message) {
       return codeSignIn(address, button, err, message);
+    },
+    // The menus were redrawn: the assistant's count goes back on.
+    menusDrawn: function () {
+      assistantBadge();
     },
   });
 
@@ -1543,17 +1669,7 @@
           state.organiser = row || state.organiser || { name: name };
           if (!logoFile && logoPath === (o.logo_path || null)) return row;
           var up = Promise.resolve(logoPath);
-          if (logoFile) {
-            var ext = logoFile.type === 'image/png' ? 'png' : logoFile.type === 'image/webp' ? 'webp' : 'jpg';
-            var path = uid() + '/logo-' + Date.now() + '.' + ext;
-            up = sb.storage
-              .from('hero')
-              .upload(path, logoFile, { upsert: true, contentType: logoFile.type })
-              .then(function (res) {
-                if (res.error) throw new Error('We couldn’t upload the logo: ' + (res.error.message || 'try again.'));
-                return path;
-              });
-          }
+          if (logoFile) up = uploadLogoFile(logoFile);
           return up.then(function (p) {
             return rpc('organiser_logo_set', { p_path: p }).then(function () {
               state.organiser.logo_path = p;
@@ -1665,7 +1781,7 @@
     var html =
       '<div class="page-head"><div><div class="label">Events</div><h1>Your events</h1><p class="muted">' +
       (state.organiser ? 'Listed as <b>' + esc(state.organiser.name) + '</b>.' : '') +
-      '</p></div><a class="btn primary" href="#/events/new">+ New event</a></div>' +
+      '</p></div><a class="btn" href="#/assistant" data-from-link>Add from a link</a><a class="btn primary" href="#/events/new">+ New event</a></div>' +
       appNote +
       verifyNote;
     if (!rows.length) {
@@ -1967,11 +2083,11 @@
     }, function () {});
   }
 
-  function copyText(value) {
+  function copyText(value, said) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(value).then(
         function () {
-          toast('Link copied');
+          toast(said || 'Link copied');
         },
         function () {
           prompt('Copy this link', value);
@@ -2538,39 +2654,7 @@
       var button = e.submitter && e.submitter.form === form ? e.submitter : $('button[type=submit]', form);
       setBusy(button, true, publish ? 'Publishing…' : design ? 'Saving, then designing…' : 'Saving…');
       var upload = Promise.resolve($('[name=cover_image_path]').value || null);
-      if (coverFile) {
-        var ext = (coverFile.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-        var base = uid() + '/public-events/' + Date.now();
-        var file = coverFile;
-        // Shrunk here first: about 250 KB instead of a camera's few MB, plus a
-        // small copy for lists. If the browser can't, the original goes up.
-        upload = Promise.all([
-          shrinkPicture(file, { edge: 1600 }, 0.82),
-          shrinkPicture(file, { shortEdge: 480 }, 0.72),
-        ]).then(function (out) {
-          var full = out[0];
-          var thumb = out[1];
-          var path = base + (full ? '.jpg' : '.' + ext);
-          return sb.storage
-            .from('hero')
-            .upload(path, full || file, {
-              upsert: true,
-              contentType: full ? 'image/jpeg' : file.type,
-              cacheControl: COVER_CACHE,
-            })
-            .then(function (res) {
-              if (res.error) throw new Error('We couldn’t upload the picture: ' + (res.error.message || 'try again.'));
-              if (!thumb) return path;
-              return sb.storage
-                .from('hero')
-                .upload(thumbPath(path), thumb, { upsert: true, contentType: 'image/jpeg', cacheControl: COVER_CACHE })
-                .then(
-                  function () { return path; },
-                  function () { return path; },
-                );
-            });
-        });
-      }
+      if (coverFile) upload = uploadCover(coverFile);
       var savedCover = null;
       upload
         .then(function (coverPath) {

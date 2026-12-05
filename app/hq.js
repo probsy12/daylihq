@@ -207,7 +207,7 @@
       if (m) return 'team:' + m[1];
       var h = location.hash.split('?')[0];
       if (/^#\/games/.test(h)) return 'games';
-      if (/^#\/(overview|events|analytics|payouts|tickets|checkin|designs|credits|profile|settings\/events)/.test(h)) return 'events';
+      if (/^#\/(overview|events|analytics|payouts|tickets|checkin|designs|credits|profile|assistant|settings\/events)/.test(h) || h === '#/page') return 'events';
       if (h === '#/settings/social') return runs('games') ? 'games' : null;
       if (h === '#/settings/teams' && runs('teams')) {
         var home = spaceHome('teams').match(/^#\/teams\/([0-9a-f-]{36})/);
@@ -312,6 +312,7 @@
       phone: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>',
       help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/>',
       out: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
+      spark: '<path d="M11 4l1.7 4.8L17.5 10.5l-4.8 1.7L11 17l-1.7-4.8L4.5 10.5l4.8-1.7z"/><path d="M18.5 15v4M16.5 17h4"/>',
     };
     function link(href, icon, label, on) {
       return (
@@ -386,6 +387,8 @@
         out +=
           link('#/overview', 'home', 'Overview', h === '#/overview') +
           link('#/events', 'fixtures', 'Events', /^#\/events/.test(h)) +
+          link('#/page', 'globe', 'Your page', h === '#/page') +
+          link('#/assistant', 'spark', 'Dayli assistant', /^#\/assistant/.test(h)) +
           link('#/analytics', 'chart', 'Analytics', /^#\/analytics/.test(h)) +
           link('#/payouts', 'ticket', 'Tickets & payouts', /^#\/(payouts|tickets)/.test(h)) +
           link('#/scan', 'scan', 'Scan tickets', /^#\/(scan|checkin)/.test(h)) +
@@ -439,7 +442,7 @@
           item('#/payouts', 'ticket', 'Tickets', /^#\/(payouts|tickets|checkin)/.test(h)) +
           item('#/analytics', 'chart', 'Analytics', /^#\/analytics/.test(h));
       }
-      out += item('#/more', 'more', 'More', /^#\/(more|settings|admin|calendar|payments)/.test(h));
+      out += item('#/more', 'more', 'More', /^#\/(more|settings|admin|calendar|payments|assistant)/.test(h) || h === '#/page');
       return out;
     }
     function switcherItems(c) {
@@ -571,6 +574,7 @@
         document.body.appendChild(bar);
       }
       bar.innerHTML = bottomBar(c);
+      if (ctx.menusDrawn) ctx.menusDrawn();
       var up = document.getElementById('hq-upsell');
       if (!up) {
         up = document.createElement('div');
@@ -671,7 +675,11 @@
           '<div class="hq-mo-lb">' +
           esc(hereDef ? 'DAYLI ' + hereDef.name.toUpperCase() : 'HQ') +
           '</div><div class="hq-mo-list hq-mo-cal">' +
-          (here === 'events' ? row('#/scan', 'scan', 'Scan tickets', 'Check people in at the door') : '') +
+          (here === 'events'
+            ? row('#/page', 'globe', 'Your page', 'Photos, about and where to find you') +
+              row('#/assistant', 'spark', 'Dayli assistant', 'Add events from a link or your what’s-on page') +
+              row('#/scan', 'scan', 'Scan tickets', 'Check people in at the door')
+            : '') +
           row('#/calendar', 'calendar', 'Calendar', 'Everything you run, by date') +
           (hq.paymentsOn ? row('#/payments', 'money', 'Card payments', 'Set up Stripe once, for everything') : '') +
           (c && c.indexOf('team:') === 0

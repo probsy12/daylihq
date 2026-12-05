@@ -12265,3 +12265,641 @@ body.pe-open {
   border-color: #d9741c;
   color: #b45a0f;
 }
+
+/* ---------------------------------------------------------------------------
+   Your page (page.js) and the Dayli assistant (assistant.js)
+   --------------------------------------------------------------------------- */
+/* How many suggestions are waiting, on the assistant's menu item. */
+.nav-badge {
+  display: inline-block;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  font-style: normal;
+  line-height: 18px;
+  text-align: center;
+  vertical-align: 1px;
+}
+.hq-nav .nav-badge {
+  margin-left: auto;
+}
+
+/* Your page: the form, and the page in a phone next to it. */
+.yp-url {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.yp-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 24px;
+  align-items: start;
+}
+.yp-main {
+  min-width: 0;
+}
+.yp .card > h3 {
+  margin-bottom: 12px;
+}
+.yp-cover {
+  position: relative;
+  height: 150px;
+  border-radius: 14px;
+  background: var(--alt) center / cover no-repeat;
+  overflow: hidden;
+}
+.yp-cover.empty {
+  border: 2px dashed var(--border);
+}
+.yp-cover-note {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  max-width: calc(100% - 20px);
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.5);
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+.yp-cover.empty .yp-cover-note {
+  color: var(--muted);
+  background: none;
+}
+.yp-cover-note:empty {
+  display: none;
+}
+.yp-cover .ef-pbtn {
+  padding: 8px 14px;
+}
+.yp-gap {
+  margin-bottom: 14px;
+}
+.yp-logo-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.yp-logo {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: var(--ink) center / cover no-repeat;
+  color: var(--bg);
+  font: 700 18px Georgia, 'Times New Roman', serif;
+}
+.yp-logo-row .btn {
+  cursor: pointer;
+}
+.yp-logo-row .hint {
+  flex: 1 1 180px;
+  margin: 0;
+}
+.yp-count {
+  font-weight: 500;
+}
+.yp-gal {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.yp-ph,
+.yp-add {
+  height: 76px;
+  border-radius: 10px;
+}
+.yp-ph {
+  position: relative;
+  background: var(--alt) center / cover no-repeat;
+}
+.yp-x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+.yp-add {
+  border: 2px dashed var(--border);
+  background: var(--alt);
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.yp-two,
+.yp-three {
+  gap: 0 14px;
+}
+.yp-slug {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.yp-slug-pre {
+  flex: none;
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.yp-slug input {
+  flex: 1;
+  min-width: 0;
+}
+.yp-slug-hint {
+  margin: -8px 0 14px;
+}
+.yp-actions {
+  align-items: center;
+  margin: 4px 0 8px;
+}
+.yp-see {
+  display: none;
+}
+.yp-side {
+  position: sticky;
+  top: 20px;
+  min-width: 0;
+}
+.yp-phone {
+  width: 100%;
+  max-width: 340px;
+  border: 10px solid #1c1a17;
+  border-radius: 38px;
+  overflow: hidden;
+  background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  .yp-phone {
+    border-color: #3d3a31;
+  }
+}
+.yp-in {
+  padding: 14px;
+  font-size: 13px;
+}
+.yp-pv-cover {
+  height: 110px;
+  border-radius: 12px;
+  background: var(--alt) center / cover no-repeat;
+}
+.yp-pv-name {
+  margin-top: 10px;
+  font: 700 20px/1.2 Georgia, 'Times New Roman', serif;
+  overflow-wrap: anywhere;
+}
+.yp-pv-btns {
+  display: flex;
+  gap: 6px;
+  margin: 10px 0;
+}
+.yp-pv-btns .btn {
+  flex: 1;
+  border-radius: 999px;
+  cursor: default;
+}
+.yp-pv-h {
+  margin: 12px 0 6px;
+  font: 700 15px Georgia, 'Times New Roman', serif;
+}
+.yp-pv-list {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px 10px;
+}
+.yp-pv-ev {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.yp-pv-ev:first-child {
+  border-top: 0;
+}
+.yp-pv-ev b {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.yp-pv-ev span {
+  color: var(--muted);
+}
+@media (max-width: 1000px) {
+  .yp-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .yp-side {
+    position: static;
+  }
+  .yp-phone {
+    margin: 0 auto;
+  }
+  .yp-see {
+    display: inline-flex;
+  }
+}
+@media (max-width: 600px) {
+  .yp-two,
+  .yp-three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .yp-gal {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Dayli assistant: its three tabs, the box a link is pasted in, the card to
+   check what was found, the list from a what's-on page, the suggestions. */
+.as-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.as-tabs a {
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.as-tabs a.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+.as-ai {
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--accent-soft));
+  border-radius: 16px;
+  padding: 18px;
+  margin-bottom: 14px;
+}
+.as-ai h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.as-spark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: 700 13px Georgia, 'Times New Roman', serif;
+}
+.as-paste {
+  display: flex;
+  gap: 8px;
+}
+.as-paste input {
+  flex: 1;
+  min-width: 0;
+}
+.as-ai .hint {
+  margin-top: 8px;
+}
+.as-watch {
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+.as-err {
+  margin: 10px 0 0;
+}
+.as-wait {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.as-wait .spin-mark {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+.as-wait .hint {
+  margin: 0;
+}
+.as-check-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.as-pill-ok {
+  color: var(--accent);
+  text-decoration: none;
+}
+.as-pill-warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-bg);
+  color: var(--warn);
+}
+.as-notes div + div {
+  margin-top: 4px;
+}
+.as-check-cols {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 18px;
+}
+.as-imgcol {
+  margin-bottom: 14px;
+}
+.as-pic {
+  display: grid;
+  place-items: center;
+  height: 200px;
+  border-radius: 14px;
+  background: var(--alt);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  overflow: hidden;
+}
+.as-pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.as-pic span {
+  padding: 12px;
+}
+.as-pic.off img {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+.as-use {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+.as-imgcol .btn {
+  margin-top: 8px;
+  cursor: pointer;
+}
+.as-from {
+  display: inline-block;
+  white-space: nowrap;
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.as-from.as-need {
+  color: var(--warn);
+}
+.as-three,
+.as-two {
+  gap: 0 14px;
+}
+.as-check input.as-filled,
+.as-check select.as-filled,
+.as-check textarea.as-filled {
+  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+.as-check .actions {
+  margin-bottom: 10px;
+}
+.as-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 14px;
+  align-items: start;
+}
+.as-cols > div {
+  min-width: 0;
+}
+.as-how {
+  margin: 6px 0 0;
+}
+.as-bulk {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+.as-it {
+  display: grid;
+  grid-template-columns: 24px 96px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.as-it:first-child {
+  border-top: 0;
+}
+.as-it input[type='checkbox'] {
+  margin: 0;
+}
+.as-dt {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--accent);
+}
+.as-dt.none {
+  color: var(--warn);
+}
+input.as-time {
+  min-height: 32px;
+  margin-top: 4px;
+  padding: 3px 6px;
+  font-size: 13px;
+}
+.as-what {
+  min-width: 0;
+  cursor: pointer;
+}
+.as-it.off .as-what {
+  cursor: default;
+}
+.as-t {
+  display: block;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.as-m {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
+.as-pills {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.as-list + .notice {
+  margin: 6px 0 0;
+}
+.as-add-row {
+  align-items: center;
+}
+.as-add-row .hint {
+  margin: 0;
+}
+.as-sugg {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.as-sugg-sub {
+  margin: 0;
+}
+.as-sugg-sub + .as-sugg {
+  border-top: 0;
+}
+.as-thumb {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-transform: uppercase;
+  overflow: hidden;
+}
+.as-thumb b {
+  font-size: 17px;
+}
+.as-thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.as-sugg-what {
+  flex: 1;
+  min-width: 0;
+}
+.as-sugg-what b {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.as-sugg-what .hint {
+  margin: 0;
+}
+.as-sugg-acts {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+}
+.as-sugg-acts .linkish {
+  font-size: 12px;
+  color: var(--muted);
+}
+.as-all {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.as-dismiss-all {
+  margin-top: 10px;
+}
+.as-none {
+  margin: 6px 0 0;
+}
+.as-daily-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.as-daily-h h3 {
+  margin: 0;
+}
+.as-daily-line {
+  margin: 4px 0 8px;
+}
+.as-daily-url {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.as-daily-res {
+  margin: 10px 0 0;
+}
+@media (max-width: 1000px) {
+  .as-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 700px) {
+  .as-paste {
+    flex-direction: column;
+  }
+  .as-check-cols {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .as-pic {
+    height: 180px;
+  }
+  .as-three {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: end;
+  }
+  .as-three > :first-child {
+    grid-column: 1 / -1;
+  }
+  .as-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .as-it {
+    grid-template-columns: 24px 88px minmax(0, 1fr);
+  }
+  .as-pills {
+    grid-column: 3;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
