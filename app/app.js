@@ -1735,10 +1735,75 @@
   // --- events list -----------------------------------------------------------
 
   function loadEvents() {
-    return rpc('my_public_events').then(function (rows) {
-      state.events = rows || [];
+    return Promise.all([
+      rpc('my_public_events'),
+      rpc('my_event_series').then(null, function () {
+        return [];
+      }),
+    ]).then(function (out) {
+      state.series = {};
+      (out[1] || []).forEach(function (s) {
+        state.series[s.id] = s;
+      });
+      state.events = out[0] || [];
       return state.events;
     });
+  }
+
+  // --- repeating events --------------------------------------------------------
+
+  var DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  var DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  // Monday first, as a week reads in the UK.
+  var WEEK = [1, 2, 3, 4, 5, 6, 0];
+  // "Every Thursday", "Every Tue to Sat", "Every Mon, Wed and Fri".
+  function repeatLabel(days) {
+    var dows = WEEK.filter(function (d) {
+      return (days || []).some(function (x) {
+        return Number(x.dow) === d;
+      });
+    });
+    if (!dows.length) return '';
+    if (dows.length === 7) return 'Every day';
+    if (dows.length === 1) return 'Every ' + DAY_LONG[dows[0]];
+    var idx = dows.map(function (d) {
+      return WEEK.indexOf(d);
+    });
+    var run = idx.every(function (n, i) {
+      return i === 0 || n === idx[i - 1] + 1;
+    });
+    if (run && dows.length > 2) return 'Every ' + DAY_SHORT[dows[0]] + ' to ' + DAY_SHORT[dows[dows.length - 1]];
+    var names = dows.map(function (d) {
+      return DAY_SHORT[d];
+    });
+    return 'Every ' + names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+  }
+  // A weekly series shows as one card: its next date (or its last, when
+  // none is coming), with how many more dates follow.
+  function groupSeries(rows) {
+    var now = Date.now();
+    var pick = {};
+    var later = {};
+    rows.forEach(function (r) {
+      if (!r.series_id) return;
+      var upcoming = new Date(r.ends_at).getTime() > now;
+      var cur = pick[r.series_id];
+      if (upcoming) later[r.series_id] = (later[r.series_id] || 0) + 1;
+      if (!cur) return (pick[r.series_id] = r);
+      var curUp = new Date(cur.ends_at).getTime() > now;
+      if (upcoming && (!curUp || r.starts_at < cur.starts_at)) pick[r.series_id] = r;
+      else if (!upcoming && !curUp && r.starts_at > cur.starts_at) pick[r.series_id] = r;
+    });
+    return rows
+      .filter(function (r) {
+        return !r.series_id || pick[r.series_id] === r;
+      })
+      .map(function (r) {
+        if (!r.series_id) return r;
+        var s = (state.series || {})[r.series_id];
+        var more = Math.max(0, (later[r.series_id] || 0) - 1);
+        return Object.assign({}, r, { _repeat: s ? repeatLabel(s.days) : 'Every week', _more: more });
+      });
   }
 
   function screenEvents() {
@@ -1788,7 +1853,7 @@
       html +=
         '<div class="card empty"><h2>No events yet</h2><p class="muted">Make your first one: a title, a time and a place is enough to start.</p><a class="btn primary" href="#/events/new">New event</a></div>';
     }
-    if (rows.length) html += '<div class="evs">' + rows.map(eventCard).join('') + '</div>';
+    if (rows.length) html += '<div class="evs">' + groupSeries(rows).map(eventCard).join('') + '</div>';
     render(html);
     if (state.justPublished) {
       var fresh = state.justPublished;
@@ -1962,6 +2027,12 @@
       evIcon('cal') +
       esc(evWhen(ev)) +
       '</div>' +
+      (ev._repeat
+        ? '<div class="evc-line evc-repeat">' +
+          evIcon('cal') +
+          esc(ev._repeat + (ev._more ? ' · ' + ev._more + (ev._more === 1 ? ' more date' : ' more dates') : '')) +
+          '</div>'
+        : '') +
       (ev.venue_name ? '<div class="evc-line">' + evIcon('pin') + esc(ev.venue_name) + '</div>' : '') +
       '<div class="evc-line">' +
       evIcon('ticket') +
@@ -2118,6 +2189,7 @@
     setBusy(button, true);
     rpc('public_event_set_status', { p_id: ev.id, p_status: status })
       .then(function () {
+        if (status === 'published' && ev.series_id) return rpc('public_event_series_apply', { p_id: ev.id });
         return status === 'cancelled' ? tickets.refundAll(ev.id) : null;
       })
       .then(function () {
@@ -2200,6 +2272,7 @@
           // Run it again: the same event with no date, as a new draft.
           var copy = Object.assign({}, res.data);
           delete copy.id;
+          delete copy.series_id;
           copy.status = 'draft';
           copy.starts_at = null;
           copy.ends_at = null;
@@ -2213,7 +2286,17 @@
           );
           return;
         }
-        renderForm(res.data);
+        if (!res.data.series_id) return renderForm(res.data);
+        return sb
+          .from('public_event_series')
+          .select('id, days, active')
+          .eq('id', res.data.series_id)
+          .maybeSingle()
+          .then(function (sr) {
+            var ev = Object.assign({}, res.data);
+            if (sr.data && sr.data.active) ev._series = sr.data;
+            renderForm(ev);
+          });
       })
       .catch(function (err) {
         render(
@@ -2273,6 +2356,149 @@
     ['dayli', 'Tickets through Dayli', 'Free or paid tickets with a code for the door. You set them up next.'],
     ['external', 'Tickets sold elsewhere', 'Link to your own ticket page, like Eventbrite or Skiddle.'],
   ];
+
+  // Repeats: every week on some days, at the event's times or each day's own.
+  function repeatFields(series, starts, ends) {
+    var days = (series && series.days) || [];
+    var on = function (d) {
+      return days.some(function (x) {
+        return Number(x.dow) === d;
+      });
+    };
+    var own = days.some(function (x) {
+      return x.start !== days[0].start || (x.end || '') !== (days[0].end || '');
+    });
+    return (
+      '<div class="ef-rep"><div class="ef-f"><span>Repeats</span><select name="repeat" aria-label="Repeats">' +
+      '<option value="">Doesn’t repeat</option><option value="weekly"' +
+      (days.length ? ' selected' : '') +
+      '>Every week</option></select></div>' +
+      '<div id="rep-box"' +
+      (days.length ? '' : ' hidden') +
+      '><div class="rep-days" role="group" aria-label="Which days">' +
+      WEEK.map(function (d) {
+        return (
+          '<label class="rep-day"><input type="checkbox" name="rep_dow" value="' +
+          d +
+          '"' +
+          (on(d) ? ' checked' : '') +
+          ' /><span>' +
+          DAY_SHORT[d] +
+          '</span></label>'
+        );
+      }).join('') +
+      '</div><label class="rep-own"><input type="checkbox" id="rep-own"' +
+      (own ? ' checked' : '') +
+      ' /> Different times on some days</label><div id="rep-times" class="rep-times"' +
+      (own ? '' : ' hidden') +
+      '>' +
+      days
+        .map(function (x) {
+          return repeatRow(Number(x.dow), x.start, x.end || '');
+        })
+        .join('') +
+      '</div><p class="muted small ef-hint">Dayli lists the next six weeks of dates and adds more each week. Each date has its own page, so people can say which day they’re coming.' +
+      (series ? ' Changes you save here go to every later date.' : '') +
+      '</p></div></div>'
+    );
+  }
+  function repeatRow(d, start, end) {
+    return (
+      '<div class="rep-row" data-dow="' +
+      d +
+      '"><b>' +
+      DAY_LONG[d] +
+      '</b><input type="time" name="rep_start_' +
+      d +
+      '" value="' +
+      esc(start) +
+      '" aria-label="' +
+      DAY_LONG[d] +
+      ' start" /><span>to</span><input type="time" name="rep_end_' +
+      d +
+      '" value="' +
+      esc(end) +
+      '" aria-label="' +
+      DAY_LONG[d] +
+      ' end" /></div>'
+    );
+  }
+  // The weekday (0 Sunday) of a YYYY-MM-DD date.
+  function weekdayOf(date) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date || '');
+    return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay() : null;
+  }
+  function wireRepeat() {
+    var sel = $('[name=repeat]');
+    if (!sel) return;
+    var box = $('#rep-box');
+    var own = $('#rep-own');
+    var rows = $('#rep-times');
+    function checkedDays() {
+      return WEEK.filter(function (d) {
+        var c = $('[name=rep_dow][value="' + d + '"]');
+        return c && c.checked;
+      });
+    }
+    // The per-day rows follow the ticked days, keeping what was typed.
+    function drawRows() {
+      var keep = {};
+      $$('.rep-row', rows).forEach(function (r) {
+        keep[r.dataset.dow] = [$('[name=rep_start_' + r.dataset.dow + ']', r).value, $('[name=rep_end_' + r.dataset.dow + ']', r).value];
+      });
+      rows.innerHTML = checkedDays()
+        .map(function (d) {
+          var k = keep[d] || [$('[name=starts_time]').value, $('[name=ends_time]').value];
+          return repeatRow(d, k[0], k[1]);
+        })
+        .join('');
+    }
+    sel.onchange = function () {
+      box.hidden = sel.value !== 'weekly';
+      // First time on: the start date's own weekday.
+      if (sel.value === 'weekly' && !checkedDays().length) {
+        var wd = weekdayOf($('[name=starts_date]').value);
+        var c = wd === null ? null : $('[name=rep_dow][value="' + wd + '"]');
+        if (c) c.checked = true;
+        drawRows();
+      }
+    };
+    $$('[name=rep_dow]').forEach(function (c) {
+      c.onchange = drawRows;
+    });
+    own.onchange = function () {
+      rows.hidden = !own.checked;
+      if (own.checked) drawRows();
+    };
+  }
+  // What the form says about repeating: null (it doesn't), or the days, or
+  // { error }.
+  function readRepeat(mode) {
+    var sel = $('[name=repeat]');
+    if (!sel || sel.value !== 'weekly') return null;
+    if (mode === 'dayli') {
+      return { error: 'Events with Dayli tickets can’t repeat yet. Add each date as its own event, or choose another way in.' };
+    }
+    var dows = WEEK.filter(function (d) {
+      var c = $('[name=rep_dow][value="' + d + '"]');
+      return c && c.checked;
+    });
+    if (!dows.length) return { error: 'Choose the days it’s on.' };
+    var wd = weekdayOf($('[name=starts_date]').value);
+    if (wd !== null && dows.indexOf(wd) < 0) {
+      return { error: 'The start date is a ' + DAY_LONG[wd] + ', which isn’t one of the days you chose. Change the date or the days.' };
+    }
+    var own = $('#rep-own').checked;
+    var days = [];
+    for (var i = 0; i < dows.length; i++) {
+      var d = dows[i];
+      var start = own ? ($('[name=rep_start_' + d + ']') || {}).value : $('[name=starts_time]').value;
+      var end = own ? ($('[name=rep_end_' + d + ']') || {}).value : $('[name=ends_time]').value;
+      if (!start) return { error: 'Add a start time for ' + DAY_LONG[d] + '.' };
+      days.push({ dow: d, start: start, end: end || null });
+    }
+    return { days: days };
+  }
 
   function renderForm(ev, copying) {
     var editing = !!ev && !copying;
@@ -2356,7 +2582,8 @@
           '<div class="ef-two"><div class="ef-f"><span>Starts</span><div class="ef-dt"><input type="date" name="starts_date" required value="' + starts.date + '" aria-label="Start date" /><input type="time" name="starts_time" required value="' + starts.time + '" aria-label="Start time" /></div></div>' +
             '<div class="ef-f"><span>Ends</span><div class="ef-dt"><input type="date" name="ends_date" required value="' + ends.date + '" aria-label="End date" /><input type="time" name="ends_time" required value="' + ends.time + '" aria-label="End time" /></div></div></div>' +
             '<div class="ef-tz"><span id="tz-label"></span> · <a href="#" id="tz-change">change</a></div>' +
-            '<div id="tz-pick" hidden><select name="timezone" aria-label="Time zone">' + options(TIMEZONES, tz) + '</select></div>',
+            '<div id="tz-pick" hidden><select name="timezone" aria-label="Time zone">' + options(TIMEZONES, tz) + '</select></div>' +
+            repeatFields(editing ? ev._series : null, starts, ends),
         ) +
         sec(
           'Where',
@@ -2608,6 +2835,7 @@
     if (cover) $('#pv-pic').style.backgroundImage = 'url("' + cover + '")';
     showMap();
     syncPreview();
+    wireRepeat();
 
     form.onsubmit = function (e) {
       e.preventDefault();
@@ -2632,6 +2860,11 @@
         })
         .filter(Boolean);
       if (tags.length > 8) return showError(err, 'Up to 8 tags, please.');
+      var repeat = readRepeat(mode);
+      if (repeat && repeat.error) return showError(err, repeat.error);
+      var repeatDays = repeat ? repeat.days : null;
+      var inSeries = editing && !!ev._series;
+      var madeDates = 0;
       var pence = null;
       var ticket = '';
       if (mode === 'external') {
@@ -2701,6 +2934,20 @@
           });
         })
         .then(function (saved) {
+          // Repeating: the later dates are made, moved or taken away, and
+          // take this one's details. Not repeating any more: they go.
+          if (!repeatDays && !inSeries) return saved;
+          var id = (saved && saved.id) || ev.id;
+          return rpc('public_event_repeat_set', { p_id: id, p_days: repeatDays })
+            .then(function (r) {
+              madeDates = (r && r.made) || 0;
+              return repeatDays ? rpc('public_event_series_apply', { p_id: id }) : null;
+            })
+            .then(function () {
+              return saved;
+            });
+        })
+        .then(function (saved) {
           setBusy(button, false);
           state.events = null;
           state.overview = null;
@@ -2726,7 +2973,11 @@
               return go('#/verify');
             }
             setBusy(button, true, 'Publishing…');
-            return rpc('public_event_set_status', { p_id: id, p_status: 'published' }).then(
+            return rpc('public_event_set_status', { p_id: id, p_status: 'published' })
+              .then(function () {
+                return repeatDays ? rpc('public_event_series_apply', { p_id: id }) : null;
+              })
+              .then(
               function () {
                 setBusy(button, false);
                 state.justPublished = id;
@@ -2740,7 +2991,8 @@
               },
             );
           }
-          if (editing) toast('Saved.');
+          if (repeatDays && madeDates) toast('Saved, with ' + madeDates + ' more ' + (madeDates === 1 ? 'date' : 'dates') + ' over the next six weeks.');
+          else if (editing) toast('Saved.');
           else if (saved && saved.lat != null) toast('Saved as a draft. Publish it when you’re ready.');
           else toast('Saved as a draft. Add the place before publishing.');
           go('#/events');

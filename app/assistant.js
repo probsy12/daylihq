@@ -405,7 +405,10 @@ window.DayliAssistant = function (ctx) {
       file: null, // a picture of their own, instead of the one found
       cover: null, // { key, path } once a picture is uploaded
       savedId: null,
+      // A weekly event ("Tuesday to Saturday, 8am to 5pm"): its days, from the page.
+      repeat: Array.isArray(ev.repeat) && ev.repeat.length ? ev.repeat : null,
       f: {
+        repeat: Array.isArray(ev.repeat) && ev.repeat.length > 0,
         title: ev.title || '',
         date: date,
         // With doors, Dayli's start is the doors time and "Starts" the other time, if the page gave one.
@@ -426,6 +429,38 @@ window.DayliAssistant = function (ctx) {
         useImage: !!ev.image_url,
       },
     };
+  }
+  var DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  var WEEK = [1, 2, 3, 4, 5, 6, 0];
+  function hourText(t) {
+    var m = /^(\d{2}):(\d{2})$/.exec(t || '');
+    if (!m) return '';
+    var h = Number(m[1]);
+    var ap = h >= 12 ? 'pm' : 'am';
+    var h12 = h % 12 || 12;
+    return h12 + (m[2] === '00' ? '' : '.' + m[2]) + ap;
+  }
+  function repeatText(days) {
+    var sorted = WEEK.map(function (d) {
+      return days.filter(function (x) {
+        return Number(x.dow) === d;
+      })[0];
+    }).filter(Boolean);
+    var groups = [];
+    sorted.forEach(function (x) {
+      var times = hourText(x.start) + (x.end ? ' to ' + hourText(x.end) : '');
+      var last = groups[groups.length - 1];
+      var next = last && WEEK.indexOf(Number(x.dow)) === WEEK.indexOf(Number(last.to)) + 1;
+      if (last && last.times === times && next) last.to = x.dow;
+      else groups.push({ from: x.dow, to: x.dow, times: times, n: 1 });
+      if (last && last.to === x.dow) last.n++;
+    });
+    return groups
+      .map(function (g) {
+        var days = g.from === g.to ? DAY_SHORT[g.from] : DAY_SHORT[g.from] + (g.n > 2 ? ' to ' : ' and ') + DAY_SHORT[g.to];
+        return days + (g.times ? ' ' + g.times : '');
+      })
+      .join(', ');
   }
   var FROM = { page: 'from page', ticket_page: 'from ticket page', 'ticket page': 'from ticket page', tickets: 'from ticket page' };
   function fromTag(source) {
@@ -501,6 +536,15 @@ window.DayliAssistant = function (ctx) {
         '<input type="text" name="address" maxlength="300" placeholder="Street, town and postcode"' + given(f.address) + ' value="' + esc(f.address) + '" />',
       ) +
       '</div></div></div>' +
+      (F.repeat
+        ? '<div class="as-repeat"><label class="check"><input type="checkbox" name="repeat"' +
+          (f.repeat ? ' checked' : '') +
+          ' /> Repeats every week: <b>' +
+          esc(repeatText(F.repeat)) +
+          '</b>' +
+          fromTag('page') +
+          '</label><div class="hint">Dayli lists the next six weeks of dates and adds more each week. You can change the days later on the event’s form.</div></div>'
+        : '') +
       field(
         'Description' + (f.description ? fromTag('page') : ''),
         '<textarea name="description" maxlength="4000"' + given(f.description) + '>' + esc(f.description) + '</textarea>',
@@ -557,6 +601,8 @@ window.DayliAssistant = function (ctx) {
       );
       var endDate = $('[name=endDate]', form);
       if (endDate) f.endDate = endDate.value;
+      var rep = $('[name=repeat]', form);
+      if (rep) f.repeat = rep.checked;
       f.useImage = $('[name=use_image]', form).checked;
       $('#as-pic').classList.toggle('off', !f.useImage);
       $('#as-ext').hidden = f.mode !== 'external';
@@ -722,6 +768,22 @@ window.DayliAssistant = function (ctx) {
     }
     var capacity = f.capacity.trim() === '' ? null : parseInt(f.capacity, 10);
     if (capacity !== null && (isNaN(capacity) || capacity < 1)) return fail('Capacity must be a whole number above 0.');
+    // Repeating: the date has to be one of its days; this date's times are the ones on the form.
+    var repeatDays = null;
+    if (F.repeat && f.repeat) {
+      if (mode === 'dayli') return fail('Events with Dayli tickets can’t repeat yet. Untick “Repeats every week”, or choose free entry.');
+      var wd = new Date(f.date + 'T12:00:00Z').getUTCDay();
+      var mine = F.repeat.filter(function (x) {
+        return Number(x.dow) === wd;
+      })[0];
+      if (!mine) {
+        var dayName = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][wd];
+        return fail('The date is a ' + dayName + ', which isn’t one of the days it repeats on. Pick a date on one of those days, or untick “Repeats every week”.');
+      }
+      repeatDays = F.repeat.map(function (x) {
+        return Number(x.dow) === wd ? { dow: wd, start: startTime, end: f.end || null } : { dow: Number(x.dow), start: x.start, end: x.end || null };
+      });
+    }
     var description = f.description.trim();
     // A start after doors has no box of its own on an event: it goes in the words.
     if (f.doors && f.start && f.start !== f.doors) {
@@ -781,6 +843,15 @@ window.DayliAssistant = function (ctx) {
         return ctx.rpc('public_event_ticketing_set', { p_id: F.savedId, p_mode: mode });
       })
       .then(function () {
+        F.madeDates = 0;
+        // Unticked after an earlier save made it repeat: stop it again.
+        if (!repeatDays && !F.repeatSaved) return null;
+        return ctx.rpc('public_event_repeat_set', { p_id: F.savedId, p_days: repeatDays }).then(function (r) {
+          F.repeatSaved = !!repeatDays;
+          F.madeDates = (repeatDays && r && r.made) || 0;
+        });
+      })
+      .then(function () {
         var id = F.savedId;
         ctx.state.events = null;
         ctx.state.overview = null;
@@ -794,16 +865,23 @@ window.DayliAssistant = function (ctx) {
             ctx.toast('Saved as a draft. Now the tickets.' + noPic);
             return ctx.go('#/tickets/' + id);
           }
+          var more = F.madeDates ? ' Dayli added ' + F.madeDates + ' more ' + (F.madeDates === 1 ? 'date' : 'dates') + ' over the next six weeks.' : '';
           if (!publish) {
-            ctx.toast('Saved as a draft. Add anything else here, then publish.' + noPic);
+            ctx.toast('Saved as a draft.' + more + ' Add anything else here, then publish.' + noPic);
             return ctx.go('#/events/' + id);
           }
           if (!verified()) {
             ctx.toast('Saved as a draft. Confirm your email to publish.');
             return ctx.go('#/verify');
           }
-          return ctx.rpc('public_event_set_status', { p_id: id, p_status: 'published' }).then(
+          return ctx
+            .rpc('public_event_set_status', { p_id: id, p_status: 'published' })
+            .then(function () {
+              return repeatDays ? ctx.rpc('public_event_series_apply', { p_id: id }) : null;
+            })
+            .then(
             function () {
+              if (more && !F.noPicture) ctx.toast('Published, with every date for the next six weeks.');
               if (F.noPicture) ctx.toast('Published. Dayli couldn’t fetch the picture, so add one from the event’s form.');
               ctx.state.justPublished = id;
               ctx.go('#/events');
