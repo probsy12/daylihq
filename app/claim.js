@@ -105,6 +105,28 @@ window.DayliClaim = function (ctx) {
     return rpc('venue_claim_preview', { p_token: token });
   }
 
+  // #/claim-page/<slug>, from "Is this your venue? Claim it" on an unclaimed
+  // venue page (daylicalendar.co.uk/v/<slug>): that page's claim link, then
+  // the claim screen as usual. Signed in or out alike.
+  function fromPage(raw, signedIn) {
+    var slug = String(raw || '').toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]{0,150}$/.test(slug)) return ctx.go(signedIn ? '#/overview' : '#/sign-in');
+    ctx.loading();
+    rpc('page_claim_token', { p_slug: slug })
+      .then(function (t) {
+        var token = clean(t);
+        if (!token) throw new Error('no link');
+        location.replace('#/claim/' + token);
+      })
+      .catch(function () {
+        gone(
+          'This page can’t be claimed here',
+          'It may already be run from its own Dayli account. If it’s your venue, use the contact form at daylicalendar.co.uk/support.html and we’ll sort it out.',
+          signedIn,
+        );
+      });
+  }
+
   // Signed out: what the link is for, and an email box that makes the account.
   function screenOut(raw) {
     var token = clean(raw);
@@ -362,7 +384,25 @@ window.DayliClaim = function (ctx) {
         });
         ctx.setBusy(b, true, 'Making links…');
         var lines = ['Guide\tVenue\tClaim link'];
-        var chain = Promise.resolve();
+        // Every venue without a link gets one in a single call; the rest
+        // (a turned-down claim) one at a time below.
+        var chain = rpc('admin_venue_claim_links_all')
+          .then(function () {
+            return rpc('admin_venue_claims');
+          })
+          .then(function (fresh) {
+            var byVenue = {};
+            (fresh || []).forEach(function (f) {
+              byVenue[f.guide_id + '\n' + f.venue_name] = f;
+            });
+            todo.forEach(function (r) {
+              var f = byVenue[r.guide_id + '\n' + r.venue_name];
+              if (f && f.token) {
+                r.token = f.token;
+                r.status = f.status;
+              }
+            });
+          });
         todo.forEach(function (r) {
           chain = chain.then(function () {
             return linkFor(r).then(function (url) {
@@ -406,5 +446,5 @@ window.DayliClaim = function (ctx) {
     load();
   }
 
-  return { pending: pending, screenOut: screenOut, screen: screen, adminMount: adminMount };
+  return { pending: pending, fromPage: fromPage, screenOut: screenOut, screen: screen, adminMount: adminMount };
 };

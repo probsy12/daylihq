@@ -558,6 +558,7 @@
       }
       if (parts[0] === 'verify' && state.pendingEmail) return screenVerify();
       if (parts[0] === 'claim') return claim.screenOut(parts[1] || '');
+      if (parts[0] === 'claim-page') return claim.fromPage(parts[1] || '', false);
       if (HQ && parts[0] === 'join') return hq.screenJoinOut(parts[1] || '');
       if (HQ && (parts[0] === 'game' || parts[0] === 'pg')) return hq.screenGameOut(parts[1] || '', query.want);
       return screenSignIn('signin');
@@ -578,6 +579,7 @@
       });
     }
     if (parts[0] === 'claim') return claim.screen(parts[1] || '');
+    if (parts[0] === 'claim-page') return claim.fromPage(parts[1] || '', true);
     document.body.classList.remove('hq-bare');
     if (HQ) {
       if (!hq.ready()) {
