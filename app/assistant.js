@@ -29,7 +29,7 @@ window.DayliAssistant = function (ctx) {
       asked: false,
       loading: null,
       tab: 'link',
-      link: { url: '', busy: false, error: null, found: null },
+      link: { url: '', busy: false, error: null, found: null, choices: null },
       page: { url: null, busy: false, error: null, found: null, ticks: [], times: [], added: [], result: null, adding: false },
       mine: null, // my_page(), for where their events usually are
       spots: {}, // address -> { lat, lon }
@@ -360,6 +360,7 @@ window.DayliAssistant = function (ctx) {
     var out = $('#as-out');
     if (!out) return;
     if (L.busy) out.innerHTML = wait('Reading the page…');
+    else if (L.choices) choicesOut(out, L.choices);
     else if (L.error) out.innerHTML = told(L.error);
     else if (L.found) review(out, L.found);
     else out.innerHTML = '';
@@ -371,11 +372,13 @@ window.DayliAssistant = function (ctx) {
     L.busy = true;
     L.error = null;
     L.found = null;
+    L.choices = null;
     linkTab();
     ask({ action: 'link', url: url })
       .then(
         function (res) {
           if (res && res.ok && res.event) L.found = found(res.event, 'link', null);
+          else if (res && res.reason === 'list' && Array.isArray(res.choices) && res.choices.length) L.choices = res.choices;
           else L.error = why(res && res.reason);
         },
         function (ex) {
@@ -386,6 +389,43 @@ window.DayliAssistant = function (ctx) {
         L.busy = false;
         if (s === st && onTab('link')) linkTab();
       });
+  }
+
+  // A link to a list of events (a ticket site's search results): tap yours, and Dayli reads its own page.
+  function choicesOut(out, choices) {
+    out.innerHTML =
+      '<div class="card as-choices"><h3>That link is a list of events</h3>' +
+      '<div class="hint">Which one is yours? Dayli will read its own page.</div>' +
+      choices
+        .map(function (c, i) {
+          var when = c.date ? dayOf(c.date) : '';
+          var sub = [when, c.venue].filter(Boolean).join(' · ');
+          return (
+            '<button type="button" class="as-choice" data-i="' +
+            i +
+            '"><b>' +
+            esc(c.title) +
+            '</b>' +
+            (sub ? '<span>' + esc(sub) + '</span>' : '') +
+            '</button>'
+          );
+        })
+        .join('') +
+      '<div class="hint">Not there? Open your event on the site and copy the link from its own page.</div></div>';
+    out.querySelectorAll('.as-choice').forEach(function (b) {
+      b.onclick = function () {
+        var c = choices[Number(b.getAttribute('data-i'))];
+        if (c && /^https:\/\//.test(c.url)) fill(c.url);
+      };
+    });
+  }
+  // "2027-03-13" → "Sat 13 Mar 2027" (the year only when it isn't this year).
+  function dayOf(date) {
+    var d = new Date(date + 'T12:00:00Z');
+    if (isNaN(d.getTime())) return '';
+    var opts = { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' };
+    if (d.getUTCFullYear() !== new Date().getUTCFullYear()) opts.year = 'numeric';
+    return d.toLocaleDateString('en-GB', opts).replace(',', '');
   }
 
   // What was found, as the boxes of the "Check and publish" card hold it.
