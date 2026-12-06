@@ -121,7 +121,7 @@ window.DayliClaim = function (ctx) {
       .catch(function () {
         gone(
           'This page can’t be claimed here',
-          'It may already be run from its own Dayli account. If it’s your venue, use the contact form at daylicalendar.co.uk/support.html and we’ll sort it out.',
+          'It may already be run from its own Dayli account. If it’s your venue, email admin@daylihq.co.uk and we’ll sort it out.',
           signedIn,
         );
       });

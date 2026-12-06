@@ -198,7 +198,7 @@ window.DayliVenue = function (ctx) {
         esc(c.venue_name) +
         ', so its events stay listed by ' +
         esc(c.guide_name) +
-        ' for now. If it is yours, use the contact form at daylicalendar.co.uk/support.html with your role at the venue and we’ll sort it out.</p>' +
+        ' for now. If it is yours, email admin@daylihq.co.uk with your role at the venue and we’ll sort it out.</p>' +
         '<div class="hq-foot"><span></span><button type="button" class="btn primary hq-big" id="vw-ok">OK</button></div>',
     );
     $('#vw-ok').onclick = function () {

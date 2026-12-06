@@ -63,6 +63,16 @@ window.DayliTickets = function (ctx) {
 
   // --- Payouts: connect Stripe ---------------------------------------------------------------
 
+  /** When Stripe pays sales into their bank, from the account's own payout schedule. */
+  function payoutWhen(s) {
+    var first = ' A new account’s first payout can take longer; your Stripe dashboard shows the dates.';
+    var d = s ? Number(s.delay_days) : 0;
+    if (s && s.interval === 'daily' && d > 0) return 'Stripe pays your sales into your bank about ' + d + ' day' + (d === 1 ? '' : 's') + ' after each payment.' + first;
+    if (s && s.interval === 'weekly') return 'Stripe pays your sales into your bank once a week.' + first;
+    if (s && s.interval === 'monthly') return 'Stripe pays your sales into your bank once a month.' + first;
+    return 'Stripe sets when it pays your sales into your bank.' + first;
+  }
+
   function payouts(query) {
     ctx.loading();
     // Stripe's latest (and what it still needs, if anything).
@@ -105,7 +115,9 @@ window.DayliTickets = function (ctx) {
           status = '<div class="pay-state">' + window.DayliStripeNeeds(stripeNow || {}, { esc: esc, go: 'tk-connect', check: 'tk-check', dash: 'tk-dash', restart: 'tk-restart', small: true }) + '</div>';
         } else {
           status =
-            '<h3>Ready to sell tickets <span class="tag ok">connected</span></h3><p class="sub">Ticket money is paid into your Stripe account, and from there into your bank.</p><button class="btn" id="tk-dash">Open your Stripe dashboard</button>';
+            '<h3>Ready to sell tickets <span class="tag ok">connected</span></h3><p class="sub">Ticket money is paid into your Stripe account, and from there into your bank. ' +
+            payoutWhen(stripeNow && stripeNow.payout_schedule) +
+            '</p><button class="btn" id="tk-dash">Open your Stripe dashboard</button>';
         }
         render(
           '<div class="page-head"><div><h1>Tickets & payouts</h1><p class="muted">Sell tickets on your events through Dayli</p></div>' +
@@ -114,7 +126,7 @@ window.DayliTickets = function (ctx) {
             '<div class="card">' +
             status +
             '</div>' +
-            '<div class="card"><h3>How it works</h3><p class="sub">Buyers pay on Stripe’s secure page in the Dayli app. A booking fee of ' +
+            '<div class="card"><h3>How it works</h3><p class="sub">Buyers pay on Stripe’s secure page, in the Dayli app or on the event’s web page (no account needed). A booking fee of ' +
             esc(fee(f)) +
             ' is added on top of each paid order for Dayli (or you can choose to pay it yourself). Stripe’s card fee (from 1.5% + 20p) comes out of your sales, and the money goes straight to your own Stripe account. Free tickets have no fee. Buyers get a ticket with a code for the door; you check them in from your phone. You can refund any order (the booking fee isn’t refunded), and cancelling an event refunds everyone in full.</p></div>' +
             (o.can_sell_tickets
@@ -1315,7 +1327,7 @@ window.DayliTickets = function (ctx) {
             .join('') +
           '</div>' +
           (w.mode !== 'free' && all.places && !all.open ? '<div class="row between" style="margin-top: 12px"><span>If it all sells you get</span><b style="font-size: 20px">' + moneyRound(all.total) + '</b></div>' : '') +
-          '<p class="small muted" style="margin-top: 8px">Buyers get tickets on the event page in the Dayli app. You can change anything afterwards on the Tickets screen.</p>' +
+          '<p class="small muted" style="margin-top: 8px">Buyers get tickets on the event page, in the Dayli app or on the web. You can change anything afterwards on the Tickets screen.</p>' +
           sellingNotice(p, s)
         );
       },
@@ -1855,7 +1867,7 @@ window.DayliTickets = function (ctx) {
           '</p></div><button type="button" class="btn" id="tk-test">' +
           (testOn ? 'Turn test sales off' : 'Turn test sales on') +
           '</button></div></div>' +
-          '<div class="card"><h3>Booking fee</h3><p class="sub">Added on top of each paid order. Stripe’s card fee (about 1.5% + 20p) comes out of it.</p><form id="tk-fee" class="row"><label class="field" style="margin: 0"><span>Percent</span><input type="number" name="pct" step="0.1" min="0" max="50" value="' +
+          '<div class="card"><h3>Booking fee</h3><p class="sub">Added on top of each paid order. On organisers’ own (direct) Stripe accounts, Stripe’s card fee (about 1.5% + 20p) comes out of their sales; on older Express accounts it comes out of this fee.</p><form id="tk-fee" class="row"><label class="field" style="margin: 0"><span>Percent</span><input type="number" name="pct" step="0.1" min="0" max="50" value="' +
           esc(String(d.fee_percent)) +
           '" style="max-width: 120px" /></label><label class="field" style="margin: 0"><span>Plus (pence)</span><input type="number" name="fixed" min="0" max="1000" value="' +
           esc(String(d.fee_fixed_pence)) +
