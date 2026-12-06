@@ -580,6 +580,20 @@
     }
     if (parts[0] === 'claim') return claim.screen(parts[1] || '');
     if (parts[0] === 'claim-page') return claim.fromPage(parts[1] || '', true);
+    // A venue that has just claimed: onboarding, or "pending" while Dayli checks.
+    if (state.venue === undefined) {
+      loading();
+      return venue.load().then(route);
+    }
+    if (parts[0] !== 'events' && parts[0] !== 'venue') state.venueReturn = null;
+    if (parts[0] === 'venue') {
+      if (parts[1] === 'page') {
+        if (!state.organiser || !venue.hasDone()) return go('#/venue');
+        return yourPage.screen({ onboard: { next: '#/venue/events', back: '#/venue', top: venue.top(1) } });
+      }
+      return venue.screen(parts[1] || '');
+    }
+    if (venue.needsWelcome() && (!parts[0] || parts[0] === 'overview' || parts[0] === 'welcome' || parts[0] === 'home')) return go('#/venue');
     document.body.classList.remove('hq-bare');
     if (HQ) {
       if (!hq.ready()) {
@@ -589,6 +603,8 @@
         });
       }
       var free = ['welcome', 'verify', 'profile', 'reset', 'admin', 'join', 'play', 'game', 'pg', 'me'];
+      // Waiting for Dayli to okay a venue claim: that, not HQ's own welcome.
+      if (!hq.onboarded() && venue.onlyPending() && ['verify', 'reset', 'admin'].indexOf(parts[0]) < 0) return go('#/venue');
       if (!hq.onboarded() && free.indexOf(parts[0]) < 0) return go(hq.homeHash()); // players: their teams
       // Set up already: signing in again goes straight to HQ, not the welcome.
       if (parts[0] === 'welcome' && hq.onboarded() && !parts[1]) return go(hq.homeHash());
@@ -833,6 +849,20 @@
       state.signupCode = false;
       go('#/verify');
     },
+    // After a claim: the venue onboarding, pending or done.
+    afterClaim: function () {
+      state.venue = undefined;
+      state.organiser = undefined;
+      if (HQ) hq.reset();
+      return loadOrganiser()
+        .catch(function () {})
+        .then(function () {
+          return HQ ? hq.load(true).catch(function () {}) : null;
+        })
+        .then(function () {
+          go('#/venue');
+        });
+    },
     // After a claim: their organiser profile and HQ's choices again.
     reload: function () {
       state.organiser = undefined;
@@ -939,6 +969,37 @@
     },
   };
   var yourPage = window.DayliPage(pagesCtx);
+  var venue = window.DayliVenue({
+    esc: esc,
+    $: $,
+    $$: $$,
+    rpc: rpc,
+    render: render,
+    loading: loading,
+    toast: toast,
+    go: go,
+    setBusy: setBusy,
+    state: state,
+    SITE: SITE,
+    coverUrl: coverUrl,
+    thumbPath: thumbPath,
+    copyText: copyText,
+    signOut: function () {
+      signOut();
+    },
+    home: function () {
+      return homeHash();
+    },
+    reload: function () {
+      state.organiser = undefined;
+      if (HQ) hq.reset();
+      return loadOrganiser()
+        .catch(function () {})
+        .then(function () {
+          return HQ ? hq.load(true).catch(function () {}) : null;
+        });
+    },
+  });
   var assistant = window.DayliAssistant(pagesCtx);
 
   var hq = window.DayliHQ({
@@ -1735,6 +1796,14 @@
   }
 
   // --- events list -----------------------------------------------------------
+
+  // Back to where the event was opened from: the venue onboarding, or the list.
+  function afterEventSave() {
+    var back = state.venueReturn;
+    state.venueReturn = null;
+    if (back) state.venue = undefined;
+    return back || '#/events';
+  }
 
   function loadEvents() {
     return Promise.all([
@@ -2983,7 +3052,7 @@
               function () {
                 setBusy(button, false);
                 state.justPublished = id;
-                go('#/events');
+                go(afterEventSave());
               },
               function (ex) {
                 // Saved, but not published (something is missing): say what, from its edit page.
@@ -2997,7 +3066,7 @@
           else if (editing) toast('Saved.');
           else if (saved && saved.lat != null) toast('Saved as a draft. Publish it when you’re ready.');
           else toast('Saved as a draft. Add the place before publishing.');
-          go('#/events');
+          go(afterEventSave());
         })
         .catch(function (ex) {
           setBusy(button, false);
@@ -3097,6 +3166,7 @@
     sb.auth.signOut().catch(function () {});
     state.session = null;
     state.organiser = undefined;
+    state.venue = undefined;
     state.events = null;
     state.overview = null;
     go('#/sign-in');
@@ -3130,6 +3200,7 @@
       if (event === 'SIGNED_OUT') {
         hq.reset();
         state.organiser = undefined;
+        state.venue = undefined;
         state.events = null;
         state.overview = null;
         if (state.ready) go('#/sign-in');
@@ -3138,6 +3209,7 @@
       if (event === 'SIGNED_IN' && uid() !== before) {
         hq.reset();
         state.organiser = undefined;
+        state.venue = undefined;
         state.events = null;
         state.overview = null;
         if (state.ready) {

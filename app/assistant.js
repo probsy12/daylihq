@@ -282,6 +282,8 @@ window.DayliAssistant = function (ctx) {
     if (st.uid !== ctx.uid()) st = blank();
     var tab = TABS.indexOf(query && query.tab) >= 0 ? query.tab : 'link';
     st.tab = tab;
+    // From the venue onboarding: their what's-on page, ready to read.
+    if (tab === 'page' && query && /^https:\/\//.test(query.url || '') && !st.page.url) st.page.url = query.url;
     if (!st.data || st.failed) {
       ctx.loading();
       return load().then(function () {

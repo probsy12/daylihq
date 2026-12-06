@@ -255,39 +255,15 @@ window.DayliClaim = function (ctx) {
     );
   }
 
-  function waiting(p) {
+  // Pending or done, the venue onboarding takes it from here (venue.js).
+  function waiting() {
     pending(null);
-    ctx.render(
-      top(true) +
-        '<div class="hq-wrap hq-join"><h1 class="hq-h1">Thanks, we’ll check</h1><p class="hq-lead">Your email isn’t at ' +
-        esc(p.site_domain || 'the venue’s web address') +
-        ', so someone at Dayli will check it’s you, usually within a day. We may reply to the venue’s email to confirm. Once it’s done, ' +
-        esc(p.venue_name) +
-        '’s events show up in Dayli HQ under Events.</p><a class="btn" href="#/overview">Go to Dayli HQ</a></div>',
-      true,
-    );
-    document.body.classList.add('hq-bare');
-    wireOut();
+    ctx.afterClaim();
   }
 
-  function done(p, moved) {
+  function done() {
     pending(null);
-    var n = moved == null ? p.event_count : moved;
-    ctx.render(
-      top(true) +
-        '<div class="hq-wrap hq-join"><h1 class="hq-h1">' + esc(p.venue_name) + ' is yours</h1><p class="hq-lead">' +
-        (n ? (n === 1 ? 'Its upcoming event is' : 'Its ' + n + ' upcoming events are') + ' now on your account, with the same pages, links and people going. ' : '') +
-        'Check the details, add a picture of your own, and sell tickets on Dayli when you’re ready.</p>' +
-        '<button class="btn primary hq-big" type="button" id="cl-see">See your events</button></div>',
-      true,
-    );
-    document.body.classList.add('hq-bare');
-    wireOut();
-    $('#cl-see').onclick = function () {
-      ctx.reload().then(function () {
-        ctx.go('#/events');
-      });
-    };
+    ctx.afterClaim();
   }
 
   // --- admin: the Claims tab ----------------------------------------------------------

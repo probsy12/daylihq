@@ -13065,3 +13065,197 @@ input.as-time {
 .as-repeat .hint {
   margin: 0;
 }
+
+/* Venue welcome after a claim (venue.js): #/venue, #/venue/page, #/venue/events, #/venue/live */
+.vw-step {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+.vw .hq-lead {
+  max-width: 620px;
+}
+.vw-wide {
+  max-width: 1080px;
+}
+.vw-pending {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+}
+.vw-checks {
+  list-style: none;
+  margin: 22px 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.vw-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px 18px;
+}
+.vw-check + .vw-check {
+  border-top: 1px solid var(--border);
+}
+.vw-tick {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+}
+.vw-check.done .vw-tick {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.vw-also {
+  margin: 0 0 22px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+}
+.vw-also p {
+  margin: 6px 0 12px;
+}
+.vw-tag {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--alt);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.vw-tag.warn {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.vw-events {
+  margin: 22px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.vw-ev {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+}
+.vw-ev + .vw-ev {
+  border-top: 1px solid var(--border);
+}
+.vw-pic {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  background: var(--alt) center / cover no-repeat;
+}
+.vw-ev-main {
+  flex: 1;
+  min-width: 0;
+}
+.vw-ev-main b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vw-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.vw-add {
+  display: block;
+  padding: 14px 16px;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+.vw-note {
+  margin: 18px 0 10px;
+}
+.vw-mini {
+  margin: 22px 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.vw-mini-hero {
+  display: flex;
+  align-items: flex-end;
+  min-height: 150px;
+  padding: 16px 18px;
+  background: var(--accent) center / cover no-repeat;
+  color: #fff;
+}
+.vw-mini-hero h2 {
+  margin: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 28px;
+}
+.vw-mini-in {
+  display: grid;
+  gap: 6px;
+  padding: 14px 18px;
+}
+.vw-url {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--alt);
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 14px;
+  word-break: break-all;
+}
+.vw-two {
+  display: flex;
+  gap: 10px;
+  margin: 10px 0 22px;
+}
+.vw-two .btn {
+  flex: 1;
+  text-align: center;
+}
+.vw-tix p {
+  margin: 6px 0 12px;
+}
+.vw .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .vw-pending {
+    margin: 8px 0 0;
+  }
+  .vw-pic {
+    width: 52px;
+    height: 52px;
+  }
+}

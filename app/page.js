@@ -50,7 +50,21 @@ window.DayliPage = function (ctx) {
     );
   }
 
-  function screen() {
+  // In a venue's onboarding (#/venue/page): step 1 of 3, with Back and
+  // "Save and next" instead of the usual header and Save button.
+  function onboardHead(pg, ob) {
+    var address = ctx.SITE.replace(/^https?:\/\//, '') + '/v/' + pg.slug;
+    return (
+      '<div class="page-head"><div><h1>Your page</h1><p class="muted">We’ve filled this in from what’s public. Change anything, add your own photos, then save. It’s your public page at <b class="yp-url" id="yp-url">' +
+      esc(address) +
+      '</b>.</p></div><div class="controls"><a class="btn" id="yp-view" target="_blank" rel="noopener" href="' +
+      esc(ctx.SITE + '/v/' + pg.slug) +
+      '">View live page</a><button type="button" class="btn" id="yp-copy">Copy link</button></div></div>'
+    );
+  }
+
+  function screen(opts) {
+    var ob = (opts && opts.onboard) || null;
     ctx.loading();
     ctx.rpc('my_page').then(
       function (pg) {
@@ -61,11 +75,13 @@ window.DayliPage = function (ctx) {
           );
           return;
         }
-        draw(pg);
+        draw(pg, ob);
       },
       function (err) {
         ctx.render(head(null) + ctx.notice('error', esc(ctx.friendly(err))) + '<button class="btn" id="yp-retry">Try again</button>');
-        $('#yp-retry').onclick = screen;
+        $('#yp-retry').onclick = function () {
+          screen(opts);
+        };
       },
     );
   }
@@ -120,7 +136,7 @@ window.DayliPage = function (ctx) {
       .replace(/[\s_]+/g, '-');
   }
 
-  function draw(pg) {
+  function draw(pg, ob) {
     // What is saved now, to tell what has changed.
     var saved = snapshot(pg);
     // The photos as they stand: { path } once saved, { file, url } when just chosen.
@@ -169,8 +185,11 @@ window.DayliPage = function (ctx) {
     };
 
     ctx.render(
-      '<div class="yp">' +
-        head(pg) +
+      (ob ? ob.top + '<div class="hq-wrap hq-left vw vw-wide">' : '') +
+        '<div class="yp' +
+        (ob ? ' yp-onboard' : '') +
+        '">' +
+        (ob ? onboardHead(pg, ob) : head(pg)) +
         '<div id="yp-hidden-note">' +
         (pg.hidden ? ctx.notice('warn', 'Your page is hidden at the moment. Nobody else can see it until you untick “Hide my page for now” and save.') : '') +
         '</div>' +
@@ -201,9 +220,13 @@ window.DayliPage = function (ctx) {
           return '<option value="' + esc(k) + '"></option>';
         }).join('') +
         '</datalist>' +
-        '<label class="field"><span>Bio</span><textarea name="bio" maxlength="1000" placeholder="Who you are and what people can expect.">' +
+        '<label class="field"><span>Bio' +
+        (pg.bio_by_dayli ? ' <span class="vw-tag" id="yp-bio-tag">Written by Dayli</span>' : '') +
+        '</span><textarea name="bio" maxlength="1000" placeholder="Who you are and what people can expect.">' +
         esc(saved.bio) +
-        '</textarea><div class="hint" id="yp-bio-count"></div></label>' +
+        '</textarea>' +
+        (pg.bio_by_dayli ? '<div class="hint" id="yp-bio-draft">We wrote this from what’s public about you. Edit it to make it yours.</div>' : '') +
+        '<div class="hint" id="yp-bio-count"></div></label>' +
         '</div>' +
         // Find us
         '<div class="card"><h3>Find us</h3>' +
@@ -225,7 +248,10 @@ window.DayliPage = function (ctx) {
         '<div class="hint">While it’s hidden nobody else can open your page. Your events stay listed on Dayli as usual.</div>' +
         '</div>' +
         '<div class="notice error" id="yp-err" hidden></div>' +
-        '<div class="actions yp-actions"><button class="btn primary" type="submit" id="yp-save" disabled>Save changes</button>' +
+        '<div class="actions yp-actions">' +
+        (ob
+          ? '<a class="btn" href="' + esc(ob.back) + '">Back</a><button class="btn primary" type="submit" id="yp-save">Save and next</button>'
+          : '<button class="btn primary" type="submit" id="yp-save" disabled>Save changes</button>') +
         '<button type="button" class="btn yp-see" id="yp-see">See the preview</button>' +
         '<span class="hint" id="yp-state"></span></div>' +
         '<p class="hint">Changes show on your page within about half an hour.</p>' +
@@ -237,8 +263,11 @@ window.DayliPage = function (ctx) {
         '<div class="yp-pv-btns"><span class="btn small primary">Follow</span><span class="btn small">Share</span></div>' +
         '<div class="yp-pv-h">Coming up</div><div class="yp-pv-list" id="pv-events"></div>' +
         '<div class="yp-pv-h" id="pv-about-h">About</div><div id="pv-bio"></div>' +
-        '</div></div></aside></form></div>',
+        '</div></div></aside></form></div>' +
+        (ob ? '</div>' : ''),
+      !!ob,
     );
+    if (ob) document.body.classList.add('hq-bare');
 
     var form = $('#yp-form');
     var err = $('#yp-err');
@@ -360,7 +389,7 @@ window.DayliPage = function (ctx) {
       if (!logoPath) drawLogo();
       drawPreview();
       var changed = dirty();
-      if (!busy) $('#yp-save').disabled = !changed;
+      if (!busy) $('#yp-save').disabled = ob ? false : !changed;
       $('#yp-state').textContent = changed ? 'You have changes that aren’t saved yet.' : '';
       // Closing the tab with changes not saved: the browser asks first.
       window.onbeforeunload = changed
@@ -483,6 +512,11 @@ window.DayliPage = function (ctx) {
       e.preventDefault();
       if (busy) return;
       err.hidden = true;
+      // Onboarding: nothing changed, on to the next step.
+      if (ob && !dirty()) {
+        window.onbeforeunload = null;
+        return ctx.go(ob.next);
+      }
       var c = changes();
       if (!v('name')) return fail('Give your page a name.');
       if ('slug' in c && (!SLUG.test(c.slug) || c.slug.length < 3 || c.slug.length > 80)) return fail('That page address won’t work. ' + SLUG_RULE);
@@ -561,6 +595,10 @@ window.DayliPage = function (ctx) {
           drawGallery();
           sync();
           ctx.toast('Saved. Changes show on your page within about half an hour.');
+          if (ob) {
+            window.onbeforeunload = null;
+            ctx.go(ob.next);
+          }
         })
         .catch(function (ex) {
           busy = false;
