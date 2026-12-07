@@ -137,6 +137,11 @@ window.DayliCredits = function (ctx) {
             );
           };
         });
+        // Chosen on the page already: straight to paying for it.
+        if (opts.pack) {
+          var chosen = el.querySelector('[data-pack="' + opts.pack + '"]');
+          if (chosen) chosen.onclick();
+        }
         function waitForLot(lot) {
           var tries = 0;
           (function check() {
@@ -205,43 +210,88 @@ window.DayliCredits = function (ctx) {
     );
   }
 
+  var PACK_GOOD = { small: 'Good for a one-off night', mid: 'Good for a month of events', large: 'Good for a busy season' };
+  function plural(k, word) {
+    return n(k) + ' ' + word + (k === 1 ? '' : 's');
+  }
+  /** What a number of credits makes: "3 posters", "1 event pack". */
+  function buys(c, p) {
+    var out = [];
+    var posters = p.print ? Math.floor(c / p.print) : 0;
+    var packs = p.pack ? Math.floor(c / p.pack) : 0;
+    var designs = p.design ? Math.floor(c / p.design) : 0;
+    if (posters) out.push(plural(posters, 'poster'));
+    if (packs) out.push(plural(packs, 'event pack'));
+    else if (designs) out.push(plural(designs, 'more design'));
+    return out;
+  }
+  function perCredit(k) {
+    if (!k.credits) return '';
+    return (Math.round((k.pence / k.credits) * 10) / 10).toString() + 'p a credit';
+  }
+
   function draw(s, lots, spends, query, design) {
     var p = s.prices || {};
+    var mine = buys(s.balance || 0, p);
     var html =
-      '<div class="page-head"><div><div class="label">Dayli credits</div><h1>Your credits</h1><p class="muted">Use credits for poster and banner downloads, more designs and more changes. Your first design is free.</p></div></div>' +
-      '<div class="cr-top"><div class="card cr-balance"><div class="label">Balance</div><div class="cr-big">' +
-      n(s.balance) +
-      '<span> credits</span></div>' +
-      (s.next_expiry
-        ? '<p class="muted small">' + esc(credits(s.next_expiry.credits)) + ' expire on ' + esc(day(s.next_expiry.at)) + '.</p>'
-        : '<p class="muted small">Buy a pack below to get started.</p>') +
-      '</div>' +
-      '<div class="cr-packs">' +
+      '<div class="page-head"><div><div class="label">Dayli credits</div><h1>Your credits</h1><p class="muted">Credits pay for poster and banner downloads, more designs and more changes. Your first design is free.</p></div></div>' +
+      '<div class="crb-strip card"><div><div class="label">Balance</div><div class="crb-bal">' +
+      esc(credits(s.balance)) +
+      '</div></div><div class="muted small crb-note">' +
+      esc(
+        [
+          s.next_expiry ? credits(s.next_expiry.credits) + ' expire on ' + day(s.next_expiry.at) : '',
+          mine.length ? 'enough for ' + mine[0] : 'Top up below to make posters and banners',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      ) +
+      '</div><a class="btn" href="#cr-history">History</a></div>' +
+      '<h2 class="crb-h">Top up</h2><p class="muted crb-sub">Pay once, securely with Stripe. No subscription.</p>' +
+      '<div class="crb-packs">' +
       (s.packs || [])
         .map(function (k) {
+          var hl = k.pack === 'mid';
+          var lines = buys(k.credits, p);
+          var list = lines.length ? [lines.join(', or ')] : [];
+          if (PACK_GOOD[k.pack]) list.push(PACK_GOOD[k.pack]);
           return (
-            '<div class="card cr-pack' +
-            (k.pack === 'mid' ? ' hl' : '') +
+            '<div class="crb-pack' +
+            (hl ? ' hl' : '') +
             '">' +
-            (PACK_NOTE[k.pack] ? '<span class="cr-tag">' + esc(PACK_NOTE[k.pack]) + '</span>' : '') +
-            '<div class="cr-big">' +
+            (PACK_NOTE[k.pack] ? '<span class="crb-tag' + (k.pack === 'large' ? ' o' : '') + '">' + esc(PACK_NOTE[k.pack]) + '</span>' : '') +
+            '<div class="crb-n">' +
             n(k.credits) +
-            '<span> credits</span></div><div class="cr-price">' +
+            '<span> credits</span></div><div class="crb-price">' +
             esc(pounds(k.pence)) +
-            '</div><button type="button" class="btn' +
-            (k.pack === 'mid' ? ' primary' : '') +
-            ' block" data-pack="' +
+            '</div><div class="muted small">' +
+            esc(perCredit(k)) +
+            '</div><ul>' +
+            list
+              .map(function (x) {
+                return '<li>' + esc(x) + '</li>';
+              })
+              .join('') +
+            '</ul><button type="button" class="btn block' +
+            (hl ? ' primary' : '') +
+            '" data-pack="' +
             esc(k.pack) +
-            '">Buy</button></div>'
+            '">Buy ' +
+            n(k.credits) +
+            ' credits</button></div>'
           );
         })
         .join('') +
-      '</div></div>' +
+      '</div>' +
       '<p class="muted small">Credits last ' +
       esc(s.expiry_months) +
       ' months from when you buy them, can only be used on Dayli, and can’t be exchanged for money. Bought here in Dayli HQ.</p>' +
-      '<div class="dz-cols wide" style="margin-top:18px"><div>' +
+      '<div class="dz-cols wide" style="margin-top:22px"><div>' +
       '<div class="card"><h3>What things cost</h3><div class="cr-list">' +
+      '<div class="row between"><span>Your first design (one per account)</span><b class="cr-free">Free</b></div>' +
+      '<div class="row between"><span>Changes included with every design</span><b>' +
+      esc(design.chat_limit != null ? String(design.chat_limit) : '5') +
+      '</b></div>' +
       [
         ['A5 flyer, A4 or A3 poster, Instagram post', p.print],
         ['Large banner or pull-up banner', p.banner],
@@ -255,22 +305,26 @@ window.DayliCredits = function (ctx) {
           return '<div class="row between"><span>' + esc(row[0]) + '</span><b>' + esc(credits(row[1])) + '</b></div>';
         })
         .join('') +
-      '<div class="row between"><span>Your first design (one per account)</span><b class="cr-free">Free</b></div>' +
-      '<div class="row between"><span>Changes included with every design</span><b>' +
-      esc(design.chat_limit != null ? String(design.chat_limit) : '5') +
-      '</b></div></div></div>' +
+      '</div></div>' +
       '</div><div>' +
-      '<div class="card"><h3>History</h3>' +
+      '<div class="card" id="cr-history"><h3>History</h3>' +
       history(lots, spends) +
       '</div></div></div>';
     ctx.render(html);
-    $$('.cr-pack button[data-pack]').forEach(function (b) {
+    $$('.crb-pack button[data-pack]').forEach(function (b) {
       b.onclick = function () {
-        buyPopup().then(function (fresh) {
+        buyPopup({ pack: b.dataset.pack }).then(function (fresh) {
           if (fresh) screen({});
         });
       };
     });
+    var h = $('.crb-strip a[href="#cr-history"]');
+    if (h)
+      h.onclick = function (e) {
+        e.preventDefault();
+        var c = $('#cr-history');
+        if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
     if (query.bought) waitForPack(query.bought);
   }
 

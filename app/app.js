@@ -1943,7 +1943,7 @@
     var html =
       '<div class="page-head"><div><div class="label">Events</div><h1>Your events</h1><p class="muted">' +
       (state.organiser ? 'Listed as <b>' + esc(state.organiser.name) + '</b>.' : '') +
-      '</p></div><a class="btn" href="#/assistant" data-from-link>Add from a link</a><a class="btn primary" href="#/events/new">+ New event</a></div>' +
+      '</p></div><a class="btn" href="#/assistant?tab=link" data-from-link>Add from a link</a><a class="btn primary" href="#/events/new">+ New event</a></div>' +
       appNote +
       verifyNote;
     if (!rows.length) {

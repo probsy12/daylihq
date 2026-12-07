@@ -677,7 +677,7 @@
           '</div><div class="hq-mo-list hq-mo-cal">' +
           (here === 'events'
             ? row('#/page', 'globe', 'Your page', 'Photos, about and where to find you') +
-              row('#/assistant', 'spark', 'Dayli assistant', 'Add events from a link or your what’s-on page') +
+              row('#/assistant', 'spark', 'Dayli assistant', 'Chat about your events, checks and stats') +
               row('#/scan', 'scan', 'Scan tickets', 'Check people in at the door')
             : '') +
           row('#/calendar', 'calendar', 'Calendar', 'Everything you run, by date') +

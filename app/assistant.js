@@ -1,9 +1,11 @@
 /* Dayli HQ: the Dayli assistant.
- *   #/assistant                  From one link: paste an event's page, Dayli
+ *   #/assistant                  The chat: what the morning check did, what
+ *                                needs a yes or no, stats nudges, questions
+ *                                about their numbers, and the automations.
+ *   #/assistant?tab=link         From one link: paste an event's page, Dayli
  *                                fills in the event, they check it and save.
  *   #/assistant?tab=page         From your what's-on page: Dayli lists the
  *                                events on it; the ticked ones become drafts.
- *   #/assistant?tab=suggestions  What the morning check of that page found.
  * The reading is done by the organiser-assistant Edge Function; the page to
  * check and the suggestions are in supabase/migrations/20270105000100_assistant.sql.
  * Nothing is ever saved or published from here without a button being pressed:
@@ -28,7 +30,12 @@ window.DayliAssistant = function (ctx) {
       failed: false,
       asked: false,
       loading: null,
-      tab: 'link',
+      tab: 'chat',
+      chat: null, // assistant_chat(): { messages, week, nudges, weekly_email }
+      asking: null, // the question waiting for an answer
+      askError: null,
+      pendingFill: null, // a link pasted in the chat, for the link tool
+      pendingFind: null, // "Check my page now", for the page tool
       link: { url: '', busy: false, error: null, found: null, choices: null },
       page: { url: null, busy: false, error: null, found: null, ticks: [], times: [], added: [], result: null, adding: false },
       mine: null, // my_page(), for where their events usually are
@@ -129,7 +136,7 @@ window.DayliAssistant = function (ctx) {
       'warn',
       esc(text)
         .replace(/add (the event|it) by hand/, '<a href="#/events/new">$&</a>')
-        .replace(/add events one at a time from a link/, '<a href="#/assistant">$&</a>')
+        .replace(/add events one at a time from a link/, '<a href="#/assistant?tab=link">$&</a>')
         .replace(/Set up your organiser profile/, '<a href="#/profile">$&</a>'),
     );
   }
@@ -315,25 +322,34 @@ window.DayliAssistant = function (ctx) {
     load();
   }
 
-  var TABS = ['link', 'page', 'suggestions'];
+  var TABS = ['chat', 'link', 'page'];
   var SUBS = {
+    chat: 'Your events, checked every morning. Ask anything about them.',
     link: 'Paste a link and Dayli fills in your event for you. Nothing goes live until you check it and press Publish.',
     page: 'Add lots of events at once from your own what’s-on page, and let Dayli keep an eye on it for new ones.',
-    suggestions: 'What Dayli found on your what’s-on page that needs a yes or no from you.',
   };
   function screen(query) {
     if (st.uid !== ctx.uid()) st = blank();
-    var tab = TABS.indexOf(query && query.tab) >= 0 ? query.tab : 'link';
+    var tab = TABS.indexOf(query && query.tab) >= 0 ? query.tab : 'chat';
     st.tab = tab;
     // From the venue onboarding: their what's-on page, ready to read.
     if (tab === 'page' && query && /^https:\/\//.test(query.url || '') && !st.page.url) st.page.url = query.url;
-    if (!st.data || st.failed) {
+    if (!st.data || st.failed || (tab === 'chat' && (!st.chat || st.chat.failed))) {
       ctx.loading();
-      return load().then(function () {
-        if (/^#\/assistant/.test(location.hash) && st.tab === tab) draw(tab);
+      var s0 = st;
+      return Promise.all([!st.data || st.failed ? load() : null, tab === 'chat' ? loadChat() : null]).then(function () {
+        if (s0 === st && /^#\/assistant/.test(location.hash) && st.tab === tab) draw(tab);
       });
     }
     draw(tab);
+    if (tab === 'chat') {
+      // The numbers and nudges may have moved on.
+      if (Date.now() - (st.chat.at || 0) > 30000)
+        loadChat().then(function () {
+          if (onTab('chat')) side();
+        });
+      return;
+    }
     // The suggestions may have moved on since they were last read.
     if (tab !== 'link' && Date.now() - st.dataAt > 30000) {
       load().then(function () {
@@ -341,35 +357,523 @@ window.DayliAssistant = function (ctx) {
       });
     }
   }
-  function tabLabel() {
-    var n = st.data.suggestions.length;
-    return 'Suggestions' + (n ? ' (' + n + ')' : '');
-  }
   function draw(tab) {
     var link = function (key, label) {
-      return (
-        '<a href="#/assistant' +
-        (key === 'link' ? '' : '?tab=' + key) +
-        '"' +
-        (key === tab ? ' class="on"' : '') +
-        (key === 'suggestions' ? ' id="as-tab-s"' : '') +
-        '>' +
-        esc(label) +
-        '</a>'
-      );
+      return '<a href="#/assistant' + (key === 'chat' ? '' : '?tab=' + key) + '"' + (key === tab ? ' class="on"' : '') + '>' + esc(label) + '</a>';
     };
     ctx.render(
       '<div class="as"><div class="page-head"><div><h1>Dayli assistant</h1><p class="muted">' +
         esc(SUBS[tab]) +
         '</p></div></div><div class="as-tabs">' +
+        link('chat', 'Chat') +
         link('link', 'From one link') +
         link('page', 'From your what’s-on page') +
-        link('suggestions', tabLabel()) +
         '</div><div id="as-body"></div></div>',
     );
-    if (tab === 'link') linkTab();
-    else if (tab === 'page') pageTab();
-    else suggestionsTab();
+    if (tab === 'chat') return chatTab();
+    if (tab === 'link') {
+      linkTab();
+      // A link pasted in the chat: read it straight away.
+      if (st.pendingFill) {
+        var u = st.pendingFill;
+        st.pendingFill = null;
+        fill(u);
+      }
+      return;
+    }
+    pageTab();
+    if (st.pendingFind) {
+      var f = st.pendingFind;
+      st.pendingFind = null;
+      find(f);
+    }
+  }
+
+
+  // --- The chat (the default view) ---------------------------------------------------
+  // Dayli's side of the thread comes from three places: what the morning check
+  // did (my_assistant().recent), what needs a yes or no (the open suggestions),
+  // and assistant_messages (stats nudges, and questions with their answers).
+
+  function loadChat() {
+    var s = st;
+    return ctx.rpc('assistant_chat').then(
+      function (c) {
+        if (s !== st) return;
+        s.chat = c || { messages: [], week: null };
+        s.chat.messages = s.chat.messages || [];
+        s.chat.at = Date.now();
+      },
+      function () {
+        if (s === st && !s.chat) s.chat = { messages: [], week: null, failed: true, at: Date.now() };
+      },
+    );
+  }
+  function onChat() {
+    return onTab('chat') && !!$('#ac-thread');
+  }
+  function dayLabel(d) {
+    var now = new Date();
+    var a = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var b = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    var days = Math.round((a - b) / 86400000);
+    if (days === 0) return 'Today';
+    if (days === 1) return 'Yesterday';
+    return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+  }
+  function timeOf(iso) {
+    return new Date(iso).toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: TZ }).replace(/\s/g, '').toLowerCase();
+  }
+  function hostPath(url) {
+    return String(url || '').replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+  }
+  function bubble(who, body, cls, acts, attrs) {
+    return (
+      '<div class="ac-msg"' +
+      (attrs || '') +
+      '><span class="ac-av" aria-hidden="true">D</span><div class="ac-bub' +
+      (cls ? ' ' + cls : '') +
+      '"><div class="ac-who">' +
+      esc(who) +
+      '</div>' +
+      body +
+      (acts ? '<div class="ac-acts">' + acts + '</div>' : '') +
+      '</div></div>'
+    );
+  }
+  function mine(text) {
+    return '<div class="ac-msg me"><div class="ac-bub">' + esc(text) + '</div></div>';
+  }
+  function paras(text) {
+    return String(text || '')
+      .split(/\n+/)
+      .map(function (x) {
+        return '<p>' + esc(x) + '</p>';
+      })
+      .join('');
+  }
+  var NEXT = {
+    analytics: ['#/analytics', 'Open Analytics'],
+    events: ['#/events', 'Open your events'],
+    poster: ['#/designs/new', 'Make a poster'],
+  };
+  var CHECK_FAIL = {
+    unreachable: 'I couldn’t open your what’s-on page this morning. If the address has changed, update it and I’ll check the new one.',
+    none_found: 'I couldn’t find any dated events on your what’s-on page this morning. If they’ve moved to another page, give me the new address.',
+    blocked: 'Your website didn’t let me read your what’s-on page this morning. If you use a ticket site, its page for your venue may work instead.',
+    error: 'Something went wrong with this morning’s check. I’ll try again tomorrow.',
+  };
+
+  /** Everything in the thread, oldest first: [{ at, html }]. */
+  function threadItems() {
+    var items = [];
+    var w = st.data.watch;
+    var WHAT = { added: 'Added', moved: 'New time', gone: 'Gone from your page' };
+
+    // What the morning check did, a message a day.
+    var days = {};
+    (st.data.recent || []).forEach(function (r) {
+      if (!r.at) return;
+      var k = new Date(r.at).toDateString();
+      (days[k] = days[k] || []).push(r);
+    });
+    Object.keys(days).forEach(function (k) {
+      var list = days[k];
+      var last = list.reduce(function (a, r) {
+        return r.at > a ? r.at : a;
+      }, '');
+      items.push({
+        at: last,
+        html: bubble(
+          'Dayli · Daily check · ' + timeOf(last),
+          '<p>' +
+            (w ? 'I checked <a href="' + esc(w.url) + '" target="_blank" rel="noopener">' + esc(hostPath(w.url)) + '</a> and kept your events up to date:' : 'I kept your events up to date:') +
+            '</p>' +
+            list
+              .map(function (r) {
+                return (
+                  '<div class="ac-line"><span class="vw-tag' +
+                  (r.kind === 'gone' ? ' warn' : r.kind === 'added' ? ' ok' : '') +
+                  '">' +
+                  esc(WHAT[r.kind] || r.kind) +
+                  '</span> ' +
+                  (r.event_id ? '<a href="#/events/' + encodeURIComponent(r.event_id) + '"><b>' + esc(r.title) + '</b></a>' : '<b>' + esc(r.title) + '</b>') +
+                  (r.starts_at ? ' · ' + esc(day(r.starts_at) + ', ' + clock(r.starts_at)) : '') +
+                  (r.kind === 'moved' && r.was_starts_at ? ' <span class="hint">(was ' + esc(clock(r.was_starts_at)) + ')</span>' : '') +
+                  '</div>'
+                );
+              })
+              .join(''),
+        ),
+      });
+    });
+
+    // This morning's check when it had nothing to do, or couldn't do it.
+    if (w && w.enabled && w.last_checked_at && !days[new Date(w.last_checked_at).toDateString()]) {
+      if (w.last_result && CHECK_FAIL[w.last_result]) {
+        items.push({
+          at: w.last_checked_at,
+          html: bubble(
+            'Dayli · Daily check · ' + timeOf(w.last_checked_at),
+            '<p>' + esc(CHECK_FAIL[w.last_result]) + '</p>',
+            'need',
+            '<a class="btn small" href="#/assistant?tab=page">Check the address</a>',
+          ),
+        });
+      } else {
+        items.push({
+          at: w.last_checked_at,
+          html:
+            '<div class="ac-sys">Daily check at ' +
+            esc(timeOf(w.last_checked_at)) +
+            (typeof w.last_found === 'number' ? ' · ' + w.last_found + (w.last_found === 1 ? ' event' : ' events') + ' on your page' : '') +
+            ' · nothing new</div>',
+        });
+      }
+    }
+
+    // What needs a yes or no.
+    st.data.suggestions.forEach(function (sg) {
+      var p = sg.payload || {};
+      var start = p.starts_at || sg.starts_at;
+      var title = '<b>' + esc(p.title || sg.title) + '</b>';
+      var when = start ? esc(day(start) + ', ' + clock(start)) : '';
+      var body;
+      var acts;
+      if (sg.kind === 'gone') {
+        body = title + (when ? ' (' + when + ')' : '') + ' isn’t on your what’s-on page any more. Take it down from Dayli, or keep it if it’s still on?';
+        acts = '<button type="button" class="btn small primary" data-act="down">Take it down</button><button type="button" class="btn small" data-act="dismiss">Keep it</button>';
+      } else if (sg.kind === 'changed') {
+        body = title + ': ' + esc(sg.summary || (start ? 'now starts ' + clock(start) + ' on ' + day(start) + ' on your page' : 'the time has changed on your page')) + '. Change it on Dayli too?';
+        acts = '<button type="button" class="btn small primary" data-act="update">Update it</button><button type="button" class="btn small" data-act="dismiss">Leave it</button>';
+      } else {
+        body = 'I found ' + title + (when ? ' on ' + when : '') + ' on your what’s-on page. Want to add it?' + (sg.summary ? ' <span class="hint">' + esc(sg.summary) + '</span>' : '');
+        acts = '<button type="button" class="btn small primary" data-act="review">Check and add it</button><button type="button" class="btn small" data-act="dismiss">Don’t add it</button>';
+      }
+      items.push({
+        at: sg.created_at || new Date().toISOString(),
+        html: bubble('Dayli · Needs you', '<p>' + body + '</p>', 'need', acts, ' data-sugg="' + esc(sg.id) + '" id="ac-s-' + esc(sg.id) + '"'),
+      });
+    });
+
+    // Stats nudges, questions and answers.
+    (st.chat.messages || []).forEach(function (m) {
+      if (m.role === 'me') return items.push({ at: m.created_at, html: mine(m.body) });
+      var d = m.data || {};
+      if (m.kind === 'busy' || m.kind === 'quiet') {
+        var t = d.title && m.body.indexOf(d.title) === 0 ? '<b>' + esc(d.title) + '</b>' + esc(m.body.slice(d.title.length)) : esc(m.body);
+        var id = m.event_id ? encodeURIComponent(m.event_id) : '';
+        var acts = id
+          ? m.kind === 'busy'
+            ? '<a class="btn small primary" href="#/designs/new?event=' + id + '">Make a post</a><a class="btn small" href="#/analytics/' + id + '">See its stats</a>'
+            : '<a class="btn small primary" href="#/events/' + id + '">Edit the event</a><a class="btn small" href="#/analytics/' + id + '">See its stats</a>'
+          : '';
+        return items.push({ at: m.created_at, html: bubble('Dayli · Your stats', '<p>' + t + '</p>', 'stat', acts) });
+      }
+      var next = NEXT[d.next];
+      items.push({ at: m.created_at, html: bubble('Dayli', paras(m.body), '', next ? '<a class="btn small" href="' + next[0] + '">' + esc(next[1]) + '</a>' : '') });
+    });
+
+    items.sort(function (a, b) {
+      return String(a.at) < String(b.at) ? -1 : String(a.at) > String(b.at) ? 1 : 0;
+    });
+    return items;
+  }
+
+  function threadHtml() {
+    var items = threadItems();
+    var out = '';
+    if (!items.length) {
+      var w = st.data.watch;
+      out += bubble(
+        'Dayli',
+        '<p>Hello, I’m Dayli. ' +
+          (w && w.enabled ? 'Each morning I check your what’s-on page and keep your events up to date. ' : 'Give me your what’s-on page and I’ll check it each morning and keep your events up to date. ') +
+          'I’ll also tell you here when an event gets busy or goes quiet.</p><p>Ask me anything about your events, or paste a link to add one.</p>',
+        '',
+        w ? '' : '<a class="btn small primary" href="#/assistant/setup">Set up the morning check</a>',
+      );
+    }
+    var lastDay = '';
+    items.forEach(function (it) {
+      var label = dayLabel(new Date(it.at));
+      if (label !== lastDay) {
+        out += '<div class="ac-sys ac-day">' + esc(label) + '</div>';
+        lastDay = label;
+      }
+      out += it.html;
+    });
+    if (st.asking) {
+      if (lastDay !== 'Today') out += '<div class="ac-sys ac-day">Today</div>';
+      out += mine(st.asking) + bubble('Dayli', '<p class="ac-think"><span class="spin"></span> Looking at your numbers…</p>');
+    } else if (st.askError) {
+      out += bubble('Dayli', '<p>' + esc(st.askError) + '</p>', 'need');
+    }
+    return out;
+  }
+
+  function pct(cur, prev) {
+    cur = Number(cur || 0);
+    prev = Number(prev || 0);
+    if (!prev) return cur ? 'new' : '';
+    var p = Math.round(((cur - prev) / prev) * 100);
+    return (p > 0 ? '+' : p < 0 ? '−' : '') + Math.abs(p) + '%';
+  }
+  function tile(n, label, delta) {
+    return (
+      '<div class="ac-tile"><b>' +
+      esc(Number(n || 0).toLocaleString('en-GB')) +
+      '</b><span>' +
+      esc(label) +
+      (delta ? ' <em class="' + (delta.charAt(0) === '−' ? 'down' : '') + '">' + esc(delta) + '</em>' : '') +
+      '</span></div>'
+    );
+  }
+  function sw(key, on, label, sub, disabled) {
+    return (
+      '<div class="ac-auto"><div><b>' +
+      esc(label) +
+      '</b><div class="hint">' +
+      sub +
+      '</div></div>' +
+      (key
+        ? '<label class="switch"><input type="checkbox" data-sw="' + key + '"' + (on ? ' checked' : '') + (disabled ? ' disabled' : '') + ' aria-label="' + esc(label) + '" /> <span>' + (on ? 'On' : 'Off') + '</span></label>'
+        : '') +
+      '</div>'
+    );
+  }
+  function sideHtml() {
+    var list = st.data.suggestions;
+    var w = st.data.watch;
+    var c = st.chat || {};
+    var wk = c.week;
+    var WHY_NEED = { gone: 'gone from your page', changed: 'new time on your page' };
+    var h =
+      '<div class="card ac-card"><h3>Needs you' +
+      (list.length ? ' <span class="ac-count">' + list.length + '</span>' : '') +
+      '</h3>' +
+      (list.length
+        ? list
+            .slice(0, 5)
+            .map(function (sg) {
+              var p = sg.payload || {};
+              return '<button type="button" class="ac-need" data-jump="' + esc(sg.id) + '"><b>' + esc(p.title || sg.title) + '</b> ' + esc(WHY_NEED[sg.kind] || 'new on your page') + '</button>';
+            })
+            .join('') + (list.length > 5 ? '<p class="hint">And ' + (list.length - 5) + ' more in the chat.</p>' : '')
+        : '<p class="hint">Nothing needs you right now.</p>') +
+      '</div>';
+    h +=
+      '<div class="card ac-card"><h3>This week</h3>' +
+      (wk
+        ? '<div class="ac-tiles">' +
+          tile(wk.views, 'views', pct(wk.views, wk.views_prev)) +
+          tile(wk.ticket_taps, 'ticket taps', pct(wk.ticket_taps, wk.ticket_taps_prev)) +
+          tile(wk.saves, 'calendar saves') +
+          tile(wk.live, 'events live') +
+          '</div><p class="hint">Compared with the week before. Dayli posts in the chat when an event gets busy or goes quiet.</p>'
+        : '<p class="hint">Your numbers couldn’t load just now.</p>') +
+      '</div>';
+    var rows = '';
+    if (w) {
+      var ran = w.enabled
+        ? w.last_checked_at
+          ? 'Ran ' + checkedWhen(w.last_checked_at) + (w.last_result === 'ok' && typeof w.last_found === 'number' ? ' · found ' + w.last_found + (w.last_found === 1 ? ' event' : ' events') : '')
+          : 'The first check is tomorrow morning'
+        : 'Off';
+      rows += sw('daily', w.enabled, 'Daily check', esc(ran));
+      if (w.confirmed_at) rows += sw('auto', !!w.auto, 'Automatic updates', w.auto ? 'New events go live, times are followed' : 'Off: changes come here to check first');
+      else rows += sw('', false, 'Automatic updates', '<a href="#/assistant/setup?url=' + encodeURIComponent(w.url) + '">Turn on</a> to put new events live by themselves');
+      if (w.auto && c.weekly_email != null) rows += sw('weekly', !!c.weekly_email, 'Monday email', 'What Dayli did, each Monday morning');
+    } else {
+      rows += sw('', false, 'Daily check', 'Not set up yet. <a href="#/assistant/setup">Set it up</a>');
+    }
+    rows += sw('nudges', c.nudges !== false, 'Stats nudges', 'When an event gets busy or goes quiet');
+    h +=
+      '<div class="card ac-card"><h3>Automations</h3>' +
+      rows +
+      (w
+        ? '<p class="hint ac-url">Checking <a href="' + esc(w.url) + '" target="_blank" rel="noopener">' + esc(hostPath(w.url)) + '</a> · <a href="#/assistant?tab=page">Change</a></p>'
+        : '') +
+      '</div>';
+    return h;
+  }
+
+  var CHIPS = [
+    ['ask', 'How are my events doing?'],
+    ['ask', 'Which event needs a push?'],
+    ['check', 'Check my page now'],
+    ['link', 'Add an event from a link'],
+    ['poster', 'Make a poster'],
+  ];
+  function chatTab() {
+    $('#as-body').innerHTML =
+      '<div class="ac"><div class="card ac-main"><div class="ac-thread" id="ac-thread" aria-live="polite"></div>' +
+      '<form class="ac-compose" id="ac-form" novalidate><textarea id="ac-text" rows="1" maxlength="500" placeholder="Ask Dayli about your events, or paste a link to add one…" aria-label="Message Dayli"></textarea>' +
+      '<button type="submit" class="ac-send" aria-label="Send">↑</button></form>' +
+      '<div class="ac-chips">' +
+      CHIPS.map(function (c, i) {
+        return '<button type="button" class="ac-chip" data-chip="' + i + '">' + esc(c[1]) + '</button>';
+      }).join('') +
+      '</div></div><aside class="ac-side" id="ac-side"></aside></div>';
+    var ta = $('#ac-text');
+    ta.oninput = function () {
+      ta.style.height = 'auto';
+      ta.style.height = Math.min(ta.scrollHeight, 160) + 'px';
+    };
+    ta.onkeydown = function (e) {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        send();
+      }
+    };
+    $('#ac-form').onsubmit = function (e) {
+      e.preventDefault();
+      send();
+    };
+    $$('[data-chip]').forEach(function (b) {
+      b.onclick = function () {
+        var c = CHIPS[+b.dataset.chip];
+        if (c[0] === 'ask') return askDayli(c[1]);
+        if (c[0] === 'link') return ctx.go('#/assistant?tab=link');
+        if (c[0] === 'poster') return ctx.go('#/designs/new');
+        var w = st.data.watch;
+        if (!w) return ctx.go('#/assistant/setup');
+        st.page.url = w.url;
+        st.pendingFind = w.url;
+        ctx.go('#/assistant?tab=page');
+      };
+    });
+    chatRefresh(true);
+  }
+  function send() {
+    var ta = $('#ac-text');
+    var text = ta.value.trim();
+    if (!text || st.asking) return;
+    // One link and nothing else: Dayli fills the event in from it.
+    if (!/\s/.test(text) && /^(https?:\/\/|www\.)|^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(text)) {
+      var url = cleanUrl(text);
+      if (url) {
+        ta.value = '';
+        st.link.url = url;
+        st.pendingFill = url;
+        return ctx.go('#/assistant?tab=link');
+      }
+    }
+    ta.value = '';
+    ta.style.height = 'auto';
+    askDayli(text);
+  }
+  function askDayli(q) {
+    if (st.asking) return;
+    var s = st;
+    st.asking = q;
+    st.askError = null;
+    chatRefresh(true);
+    ask({ action: 'ask', question: q })
+      .then(
+        function (res) {
+          if (res && res.ok && Array.isArray(res.messages)) s.chat.messages = s.chat.messages.concat(res.messages);
+          else s.askError = 'I couldn’t answer that just now. Try again in a minute.';
+        },
+        function (ex) {
+          var m = String((ex && ex.message) || '');
+          s.askError = /rate_limited/.test(m)
+            ? 'That’s 30 questions today. Ask me again tomorrow.'
+            : /not_organiser/.test(m)
+              ? 'Set up your organiser profile first, then ask me again.'
+              : 'I couldn’t answer that just now. Try again in a minute.';
+          if (s.askError) s.chat.messages = s.chat.messages.concat([{ id: 'q' + Date.now(), role: 'me', kind: 'chat', body: q, data: {}, created_at: new Date().toISOString() }]);
+        },
+      )
+      .then(function () {
+        s.asking = null;
+        if (s === st && onChat()) chatRefresh(true);
+      });
+  }
+  function chatRefresh(toEnd) {
+    var thread = $('#ac-thread');
+    if (!thread) return;
+    var atEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+    thread.innerHTML = threadHtml();
+    if (toEnd || atEnd) thread.scrollTop = thread.scrollHeight;
+    var box = $('#ac-side');
+    if (box) box.innerHTML = sideHtml();
+    ctx.setCount(st.data.suggestions.length);
+    bindChat();
+  }
+  function bindChat() {
+    var list = st.data.suggestions;
+    $$('#ac-thread [data-sugg]').forEach(function (row) {
+      var sg = list.filter(function (x) {
+        return x.id === row.dataset.sugg;
+      })[0];
+      if (!sg) return;
+      $$('[data-act]', row).forEach(function (b) {
+        b.onclick = function () {
+          var act = b.dataset.act;
+          if (act === 'review') return reviewSuggestion(sg, b);
+          if (act === 'update') return updateFrom(sg, b);
+          if (act === 'down') return takeDown(sg, b);
+          b.disabled = true;
+          decide(sg.id, 'dismissed').then(
+            function () {
+              side();
+            },
+            function (ex) {
+              b.disabled = false;
+              ctx.toast(ctx.friendly(ex));
+            },
+          );
+        };
+      });
+    });
+    $$('#ac-side [data-jump]').forEach(function (b) {
+      b.onclick = function () {
+        var m = $('#ac-s-' + b.dataset.jump);
+        if (!m) return;
+        m.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        m.classList.add('ac-flash');
+        setTimeout(function () {
+          m.classList.remove('ac-flash');
+        }, 1400);
+      };
+    });
+    $$('#ac-side [data-sw]').forEach(function (box) {
+      box.onchange = function () {
+        var want = box.checked;
+        var key = box.dataset.sw;
+        var w = st.data.watch;
+        box.disabled = true;
+        var done =
+          key === 'daily'
+            ? watch(w.url, want)
+            : key === 'auto'
+              ? ctx.rpc('assistant_auto_set', { p_on: want }).then(adopt)
+              : ctx.rpc('assistant_prefs_set', key === 'weekly' ? { p_weekly_email: want } : { p_nudges: want }).then(function (p) {
+                  if (p) {
+                    st.chat.nudges = p.nudges;
+                    st.chat.weekly_email = p.weekly_email;
+                  }
+                });
+        done.then(
+          function () {
+            var SAY = {
+              daily: want ? 'Dayli will check your page each morning.' : 'The morning check is off.',
+              auto: want ? 'New events on your page will go live by themselves.' : 'Automatic updates are off. Changes come to the chat first.',
+              weekly: want ? 'You’ll get the Monday email.' : 'No more Monday emails.',
+              nudges: want ? 'Dayli will tell you when an event gets busy or goes quiet.' : 'Stats nudges are off.',
+            };
+            ctx.toast(SAY[key]);
+            chatRefresh();
+          },
+          function (ex) {
+            box.disabled = false;
+            box.checked = !want;
+            ctx.toast(ctx.friendly(ex));
+          },
+        );
+      };
+    });
   }
 
   // --- From one link ---------------------------------------------------------------
@@ -1349,14 +1853,9 @@ window.DayliAssistant = function (ctx) {
   function decide(id, status) {
     return ctx.rpc('assistant_suggestion_decide', { p_id: id, p_status: status }).then(adopt);
   }
-  function suggestionsTab() {
-    $('#as-body').innerHTML = '<div class="as-cols"><div id="as-sugg-box"></div><div id="as-daily-box"></div></div>';
-    side();
-  }
   // The suggestions and the daily check, wherever they are on the screen.
   function side() {
-    var tabLink = $('#as-tab-s');
-    if (tabLink) tabLink.textContent = tabLabel();
+    if ($('#ac-thread')) return chatRefresh();
     var box = $('#as-sugg-box');
     if (box) suggestions(box, box.hasAttribute('data-short'));
     var daily = $('#as-daily-box');
@@ -1429,7 +1928,7 @@ window.DayliAssistant = function (ctx) {
                 );
               })
               .join('') +
-            (short && list.length > shown.length ? '<a class="as-all" href="#/assistant?tab=suggestions">See all ' + list.length + '</a>' : '') +
+            (short && list.length > shown.length ? '<a class="as-all" href="#/assistant">See all ' + list.length + '</a>' : '') +
             (list.length > 1 ? '<button type="button" class="btn small block as-dismiss-all" id="as-dismiss-all">Dismiss all</button>' : '')) +
       '</div>';
     var reload = $('#as-reload');
@@ -1526,7 +2025,7 @@ window.DayliAssistant = function (ctx) {
       st.link.url = url;
       st.link.error = null;
       st.link.busy = false;
-      ctx.go('#/assistant');
+      ctx.go('#/assistant?tab=link');
     });
   }
   // Gone from their page: back to their drafts once they say so (never by Dayli itself).

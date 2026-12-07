@@ -13436,3 +13436,351 @@ input.as-time {
 .btn.primary.danger-fill:disabled {
   opacity: 0.45;
 }
+
+/* Dayli credits: balance strip, packs side by side. */
+.crb-strip {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.crb-bal {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 32px;
+  font-weight: 700;
+}
+.crb-note {
+  flex: 1;
+  min-width: 180px;
+}
+.crb-h {
+  font-family: Georgia, 'Times New Roman', serif;
+  margin: 28px 0 4px;
+}
+.crb-sub {
+  margin: 0 0 22px;
+}
+.crb-packs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin-bottom: 14px;
+}
+@media (max-width: 760px) {
+  .crb-packs {
+    grid-template-columns: 1fr;
+  }
+}
+.crb-pack {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+}
+.crb-pack.hl {
+  border: 2px solid var(--accent);
+  box-shadow: var(--shadow);
+}
+.crb-n {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 38px;
+  font-weight: 700;
+  line-height: 1;
+}
+.crb-n span {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.crb-price {
+  font-size: 22px;
+  font-weight: 700;
+  margin: 12px 0 2px;
+}
+.crb-pack ul {
+  padding-left: 18px;
+  margin: 14px 0 18px;
+  line-height: 1.7;
+  font-size: 14px;
+  flex: 1;
+}
+.crb-tag {
+  position: absolute;
+  top: -11px;
+  left: 20px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+.crb-tag.o {
+  background: var(--orange);
+  color: #fff;
+}
+
+/* Dayli assistant: the chat, with what needs you and the automations beside it */
+.ac {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 18px;
+  align-items: start;
+}
+.ac-main {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.ac-thread {
+  height: min(62vh, 640px);
+  overflow-y: auto;
+  padding: 18px 18px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ac-msg {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  max-width: 88%;
+}
+.ac-msg.me {
+  align-self: flex-end;
+}
+.ac-av {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+  font-size: 13px;
+  display: grid;
+  place-items: center;
+}
+.ac-bub {
+  background: var(--alt);
+  border-radius: 4px 14px 14px 14px;
+  padding: 10px 14px;
+  font-size: 14px;
+  line-height: 1.5;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  transition: box-shadow 0.3s;
+}
+.ac-msg.me .ac-bub {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: 14px 4px 14px 14px;
+  white-space: pre-wrap;
+}
+.ac-bub p {
+  margin: 0 0 6px;
+}
+.ac-bub p:last-of-type {
+  margin-bottom: 0;
+}
+.ac-bub.need {
+  background: var(--orange-bg);
+  border-left: 3px solid var(--orange);
+}
+.ac-bub.stat {
+  background: var(--blue-bg);
+  border-left: 3px solid var(--blue);
+}
+.ac-who {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.ac-line {
+  margin-top: 6px;
+}
+.vw-tag.ok {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.ac-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ac-sys {
+  align-self: center;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.ac-day {
+  font-weight: 600;
+  margin-top: 4px;
+}
+.ac-think {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.ac-flash .ac-bub {
+  box-shadow: 0 0 0 3px var(--orange);
+}
+.ac-compose {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  margin: 8px 14px 0;
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.ac-compose:focus-within {
+  border-color: var(--accent);
+}
+.ac-compose textarea {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  resize: none;
+  padding: 6px 0;
+  outline: none;
+  min-height: 24px;
+}
+.ac-send {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ac-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px 14px;
+}
+.ac-chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ac-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.ac-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ac-card h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ac-count {
+  background: var(--orange);
+  color: #fff;
+  border-radius: 999px;
+  font-size: 12px;
+  padding: 1px 8px;
+}
+.ac-need {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-left: 3px solid var(--orange);
+  background: var(--orange-bg);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ac-tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.ac-tile {
+  background: var(--alt);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.ac-tile b {
+  display: block;
+  font-size: 20px;
+}
+.ac-tile span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.ac-tile em {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--accent);
+}
+.ac-tile em.down {
+  color: var(--danger);
+}
+.ac-auto {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+.ac-auto:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+.ac-auto .hint {
+  font-size: 12px;
+  margin: 2px 0 0;
+}
+.ac-url {
+  font-size: 12px;
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .ac {
+    grid-template-columns: 1fr;
+  }
+  .ac-thread {
+    height: 60vh;
+  }
+  .ac-msg {
+    max-width: 96%;
+  }
+}
