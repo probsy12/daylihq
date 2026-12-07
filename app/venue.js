@@ -8,6 +8,7 @@
  *                    their events up to date (assistant.js, setup).
  *   #/venue/events   Step 3 of 4: their events, each with what it's missing.
  *   #/venue/live     Step 4 of 4: their link, sharing, and tickets later.
+ *   #/venue/done     After "put them live" on step 2: welcome done, on to #/events.
  * Reads my_venue_welcome() and my_page(); "Go to Dayli HQ" marks it seen
  * (venue_claim_welcomed). Backend: supabase/migrations/20270112000400_venue_welcome.sql.
  * Opened from app.js, which hands over the helpers. Plain browser JavaScript. */
@@ -352,10 +353,12 @@ window.DayliVenue = function (ctx) {
     $('#vw-done').onclick = finish;
   }
 
-  function finish() {
+  // Done with the welcome: by default to the overview; after "put them live"
+  // on step 2, straight to their events (#/venue/done).
+  function finish(to) {
     ctx.rpc('venue_claim_welcomed').catch(function () {});
     state.venue = null;
-    ctx.go('#/overview');
+    ctx.go(typeof to === 'string' ? to : '#/overview');
   }
 
   return {
@@ -370,5 +373,6 @@ window.DayliVenue = function (ctx) {
     },
     needsWelcome: needsWelcome,
     onlyPending: onlyPending,
+    finish: finish,
   };
 };

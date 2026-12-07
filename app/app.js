@@ -598,10 +598,12 @@
           top: venue.top(2),
           back: '#/venue/page',
           skip: '#/venue/events',
-          next: '#/venue/events',
+          next: '#/venue/done',
           url: venue.whatsOn(),
         });
       }
+      // After "put them live": the welcome is done, on to their events.
+      if (parts[1] === 'done') return venue.finish('#/events');
       return venue.screen(parts[1] || '');
     }
     if (venue.needsWelcome() && (!parts[0] || parts[0] === 'overview' || parts[0] === 'welcome' || parts[0] === 'home')) return go('#/venue');
@@ -744,7 +746,7 @@
           return assistant.setup(
             query.first
               ? { skip: '#/events/new', skipLabel: 'I’ll add events myself', next: '#/events' }
-              : { back: '#/assistant?tab=page', skip: '#/assistant?tab=page', skipLabel: 'Not now', next: '#/assistant?tab=suggestions', url: query.url || '' },
+              : { back: '#/assistant?tab=page', skip: '#/assistant?tab=page', skipLabel: 'Not now', next: '#/events', url: query.url || '' },
           );
         return assistant.screen(query);
       case 'events':
