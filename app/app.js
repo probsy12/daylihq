@@ -589,7 +589,18 @@
     if (parts[0] === 'venue') {
       if (parts[1] === 'page') {
         if (!state.organiser || !venue.hasDone()) return go('#/venue');
-        return yourPage.screen({ onboard: { next: '#/venue/events', back: '#/venue', top: venue.top(1) } });
+        return yourPage.screen({ onboard: { next: '#/venue/link', back: '#/venue', top: venue.top(1) } });
+      }
+      // Step 2: their what's-on or ticket page, kept up to date by Dayli (assistant.js).
+      if (parts[1] === 'link') {
+        if (!state.organiser || !venue.hasDone()) return go('#/venue');
+        return assistant.setup({
+          top: venue.top(2),
+          back: '#/venue/page',
+          skip: '#/venue/events',
+          next: '#/venue/events',
+          url: venue.whatsOn(),
+        });
       }
       return venue.screen(parts[1] || '');
     }
@@ -727,6 +738,14 @@
       case 'assistant':
         if (!state.organiser) return screenProfile(true);
         setShell(true, 'assistant');
+        // Keeping their events up to date from their own page: straight after the
+        // profile for someone new (first=1), or from the assistant's daily check.
+        if (parts[1] === 'setup')
+          return assistant.setup(
+            query.first
+              ? { skip: '#/events/new', skipLabel: 'I’ll add events myself', next: '#/events' }
+              : { back: '#/assistant?tab=page', skip: '#/assistant?tab=page', skipLabel: 'Not now', next: '#/assistant?tab=suggestions', url: query.url || '' },
+          );
         return assistant.screen(query);
       case 'events':
         if (!state.organiser) return screenProfile(true);
@@ -1746,8 +1765,9 @@
           state.overview = null;
           toast('Profile saved.');
           if (first) {
-            if (isVerified()) return go('#/events/new');
-            state.afterVerify = '#/events/new';
+            // Their events next: from their own page automatically, or by hand.
+            if (isVerified()) return go('#/assistant/setup?first=1');
+            state.afterVerify = '#/assistant/setup?first=1';
             go('#/verify');
           }
         })

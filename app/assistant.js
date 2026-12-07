@@ -61,7 +61,7 @@ window.DayliAssistant = function (ctx) {
     });
   }
   var WHY = {
-    blocked: 'That website doesn’t let Dayli read it.',
+    blocked: 'That website doesn’t let Dayli read it. Try the what’s-on page on your own website, or your page on another ticket site.',
     unreachable: 'Dayli couldn’t open that page. Check the link and try again.',
     not_a_page: 'That link isn’t a web page Dayli can read. It may be a picture or a file: paste the link to the event’s own page.',
     no_event: 'Dayli couldn’t find an event on that page. Paste the link to one event’s own page, or add the event by hand.',
@@ -240,7 +240,7 @@ window.DayliAssistant = function (ctx) {
   // --- the screen ------------------------------------------------------------------
 
   function adopt(d) {
-    st.data = { watch: (d && d.watch) || null, suggestions: (d && d.suggestions) || [] };
+    st.data = { watch: (d && d.watch) || null, suggestions: (d && d.suggestions) || [], recent: (d && d.recent) || [] };
     st.dataAt = Date.now();
     st.failed = false;
     ctx.setCount(st.data.suggestions.length);
@@ -256,7 +256,7 @@ window.DayliAssistant = function (ctx) {
           if (s === st) adopt(d);
         },
         function () {
-          if (!s.data) s.data = { watch: null, suggestions: [] };
+          if (!s.data) s.data = { watch: null, suggestions: [], recent: [] };
           s.failed = true;
         },
       )
@@ -276,7 +276,7 @@ window.DayliAssistant = function (ctx) {
   var SUBS = {
     link: 'Paste a link and Dayli fills in your event for you. Nothing goes live until you check it and press Publish.',
     page: 'Add lots of events at once from your own what’s-on page, and let Dayli keep an eye on it for new ones.',
-    suggestions: 'New events and changed times Dayli found on your what’s-on page. Nothing is added until you say so.',
+    suggestions: 'What Dayli found on your what’s-on page that needs a yes or no from you.',
   };
   function screen(query) {
     if (st.uid !== ctx.uid()) st = blank();
@@ -1343,9 +1343,12 @@ window.DayliAssistant = function (ctx) {
               .map(function (s) {
                 var p = s.payload || {};
                 var changed = s.kind === 'changed';
+                var gone = s.kind === 'gone';
                 var start = p.starts_at || s.starts_at;
                 var title = p.title || s.title;
-                var sub = changed
+                var sub = gone
+                  ? (start ? day(start) + ', ' + clock(start) + '. ' : '') + 'No longer on your page: take it down, or keep it if it’s still on.'
+                  : changed
                   ? s.summary || (start ? 'Now starts ' + clock(start) + ' on your page' : 'The time has changed on your page')
                   : s.summary || (start ? day(start) + ', ' + clock(start) : '');
                 var thumb = p.image_url
@@ -1366,12 +1369,14 @@ window.DayliAssistant = function (ctx) {
                   '</b><div class="hint">' +
                   esc(sub) +
                   '</div></div><div class="as-sugg-acts"><button type="button" class="btn small' +
-                  (changed ? '' : ' primary') +
+                  (changed || gone ? '' : ' primary') +
                   '" data-act="' +
-                  (changed ? 'update' : 'review') +
+                  (gone ? 'down' : changed ? 'update' : 'review') +
                   '">' +
-                  (changed ? 'Update' : 'Review') +
-                  '</button><button type="button" class="linkish" data-act="dismiss">Dismiss</button></div></div>'
+                  (gone ? 'Take down' : changed ? 'Update' : 'Review') +
+                  '</button><button type="button" class="linkish" data-act="dismiss">' +
+                  (gone ? 'Keep it' : 'Dismiss') +
+                  '</button></div></div>'
                 );
               })
               .join('') +
@@ -1411,6 +1416,7 @@ window.DayliAssistant = function (ctx) {
           var act = b.dataset.act;
           if (act === 'review') return reviewSuggestion(s, b);
           if (act === 'update') return updateFrom(s, b);
+          if (act === 'down') return takeDown(s, b);
           b.disabled = true;
           decide(s.id, 'dismissed').then(
             function () {
@@ -1474,6 +1480,29 @@ window.DayliAssistant = function (ctx) {
       ctx.go('#/assistant');
     });
   }
+  // Gone from their page: back to their drafts once they say so (never by Dayli itself).
+  function takeDown(s, button) {
+    if (!s.event_id) return ctx.toast('Dayli can’t tell which event this is about. Open the event and change it there.');
+    if (!confirm('Take ' + (s.title || 'this event') + ' off Dayli? It goes back to your drafts, so you can put it back later.')) return;
+    ctx.setBusy(button, true, 'Taking down…');
+    ctx
+      .rpc('public_event_set_status', { p_id: s.event_id, p_status: 'draft' })
+      .then(function () {
+        ctx.state.events = null;
+        ctx.state.overview = null;
+        return decide(s.id, 'added').catch(function () {});
+      })
+      .then(
+        function () {
+          ctx.toast('Taken off Dayli. It’s in your drafts.');
+          side();
+        },
+        function (ex) {
+          ctx.setBusy(button, false);
+          ctx.toast(ctx.friendly(ex));
+        },
+      );
+  }
   // A time that changed on their page: the same change on their event, once they agree.
   function updateFrom(s, button) {
     var p = s.payload || {};
@@ -1531,12 +1560,54 @@ window.DayliAssistant = function (ctx) {
     if (days === 1) return 'yesterday at ' + t;
     return 'on ' + d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '') + ' at ' + t;
   }
+  function autoOffer() {
+    return (
+      '<div class="as-auto"><p class="hint">Let Dayli put new events from your page live by itself, and follow any time changes. You check the list once first.</p>' +
+      '<a class="btn small" href="#/assistant/setup">Keep my events up to date automatically</a></div>'
+    );
+  }
+  // Automatic updates: the switch, and what Dayli did in the last two weeks.
+  function autoCard(w) {
+    var on = !!w.auto;
+    var recent = (st.data.recent || []).slice(0, 8);
+    var WHAT = { added: 'Added', moved: 'New time', gone: 'Gone from your page' };
+    return (
+      '<div class="as-auto"><div class="as-daily-h"><b>Automatic updates</b><label class="switch"><input type="checkbox" id="as-auto"' +
+      (on ? ' checked' : '') +
+      ' /> <span>' +
+      (on ? 'On' : 'Off') +
+      '</span></label></div><p class="hint">' +
+      (on
+        ? 'New events on your page go live by themselves, and time changes are followed. Anything you edit yourself is left alone.'
+        : 'Off. New events and time changes come here as suggestions instead.') +
+      '</p>' +
+      (recent.length
+        ? '<ul class="as-log">' +
+          recent
+            .map(function (r) {
+              return (
+                '<li><span class="vw-tag' +
+                (r.kind === 'gone' ? ' warn' : '') +
+                '">' +
+                esc(WHAT[r.kind] || r.kind) +
+                '</span> ' +
+                (r.event_id ? '<a href="#/events/' + encodeURIComponent(r.event_id) + '">' + esc(r.title) + '</a>' : esc(r.title)) +
+                (r.starts_at ? '<span class="hint"> · ' + esc(day(r.starts_at) + ', ' + clock(r.starts_at)) + '</span>' : '') +
+                '</li>'
+              );
+            })
+            .join('') +
+          '</ul>'
+        : '') +
+      '</div>'
+    );
+  }
   function dailyCard(box) {
     var w = st.data.watch;
     if (!w) {
       box.innerHTML =
         '<div class="card"><h3>Daily check</h3><p class="hint as-daily-line">Off. Dayli isn’t checking a page for you yet.</p>' +
-        (st.tab === 'page' ? '' : '<a class="btn small" href="#/assistant?tab=page">Add your what’s-on page</a>') +
+        autoOffer() +
         '</div>';
       return;
     }
@@ -1565,7 +1636,26 @@ window.DayliAssistant = function (ctx) {
       (w.enabled && w.last_checked_at && w.last_result === 'ok' && typeof w.last_found === 'number'
         ? '<p class="hint">It found ' + w.last_found + (w.last_found === 1 ? ' event' : ' events') + ' on the page.</p>'
         : '') +
+      (w.confirmed_at ? autoCard(w) : autoOffer()) +
       '</div>';
+    var auto = $('#as-auto');
+    if (auto)
+      auto.onchange = function () {
+        var want = auto.checked;
+        auto.disabled = true;
+        ctx.rpc('assistant_auto_set', { p_on: want }).then(
+          function (d) {
+            adopt(d);
+            side();
+            ctx.toast(want ? 'New events on your page will go live by themselves.' : 'Automatic updates are off. New events come as suggestions.');
+          },
+          function (ex) {
+            auto.disabled = false;
+            auto.checked = !want;
+            ctx.toast(ctx.friendly(ex));
+          },
+        );
+      };
     var sw = $('#as-daily');
     sw.onchange = function () {
       var want = sw.checked;
@@ -1586,5 +1676,312 @@ window.DayliAssistant = function (ctx) {
     };
   }
 
-  return { screen: screen, peek: peek };
+  // --- Automatic events: the setup step and the one-time check -----------------------
+  // #/venue/link (a claimed venue's onboarding) and #/assistant/setup (new sign-ups,
+  // and from the assistant). They paste their what's-on or ticket page, check what
+  // Dayli found once, and the ticked ones go live; after that the morning check keeps
+  // them up to date (organiser-assistant, action auto_start; the rest is server side).
+  // opts: { top: the onboarding bar (a bare screen) or none for HQ's own,
+  //         back, skip, next: where Back, "I'll add events myself" and done go,
+  //         skipLabel, url: their what's-on page if Dayli knows it }
+  var A = null;
+  function setup(opts) {
+    if (!A || A.uid !== ctx.uid() || A.at !== opts.next) {
+      A = { uid: ctx.uid(), at: opts.next, url: opts.url || '', busy: false, error: null, found: null, ticks: [], times: [], page: undefined, saving: false };
+    }
+    A.opts = opts;
+    if (A.page === undefined) {
+      ctx.loading();
+      var mine = A;
+      return ctx
+        .rpc('my_page')
+        .then(
+          function (pg) {
+            mine.page = pg || null;
+          },
+          function () {
+            mine.page = null;
+          },
+        )
+        .then(function () {
+          if (mine === A) drawSetup();
+        });
+    }
+    drawSetup();
+  }
+  function setupShow(html) {
+    var o = A.opts;
+    if (o.top) {
+      ctx.render(o.top + '<div class="hq-wrap hq-left vw au">' + html + '</div>', true);
+      document.body.classList.add('hq-bare');
+    } else ctx.render('<div class="au au-in">' + html + '</div>');
+  }
+  function onSetup() {
+    return !!$('.au');
+  }
+  function needsPlace() {
+    return !A.page || A.page.lat == null || A.page.lon == null;
+  }
+  function drawSetup() {
+    if (A.found) return drawCheck();
+    var o = A.opts;
+    var step = function (title, text) {
+      return '<li><div><b>' + esc(title) + '</b><span>' + esc(text) + '</span></div></li>';
+    };
+    setupShow(
+      '<p class="cl-kicker">No double entry</p>' +
+        '<h1 class="hq-h1 hq-l">Keep your events up to date, automatically</h1>' +
+        '<p class="hq-lead">Where do you put your events now? Paste the link and Dayli adds them for you, so you never type them in twice.</p>' +
+        '<form id="au-form" novalidate><label class="au-label" for="au-url">Your what’s-on page or ticket page</label>' +
+        '<input type="url" id="au-url" inputmode="url" autocomplete="url" placeholder="e.g. yourvenue.co.uk/whats-on" value="' +
+        esc(A.url) +
+        '"' +
+        (A.busy ? ' disabled' : '') +
+        ' /><p class="muted small au-sub">Your own website, or your page on the ticket site you use.</p>' +
+        '<div id="au-msg">' +
+        (A.busy ? wait('Reading your page…') : A.error ? told(A.error) : '') +
+        '</div>' +
+        '<h2 class="au-h">How it works</h2><ol class="au-how">' +
+        step('Dayli reads your page now', 'and shows you what it found. You check it once.') +
+        step('Every morning, Dayli looks again', 'New events go live on Dayli by themselves. If you change a time on your page, Dayli changes it too, and tells anyone who saved the event.') +
+        step('Nothing is deleted without asking', 'If an event disappears from your page, we ask you before taking it down.') +
+        step('One email on Mondays', 'What was added or changed that week. Nothing to do unless something looks wrong.') +
+        '</ol><div class="au-charge"><b>You stay in charge.</b> Anything you edit in Dayli HQ is never overwritten. Turn this off any time in Dayli assistant.</div>' +
+        '<div class="hq-foot">' +
+        (o.back ? '<a class="btn" href="' + esc(o.back) + '">Back</a>' : '<span></span>') +
+        '<div class="au-go"><a class="linkish" href="' +
+        esc(o.skip) +
+        '">' +
+        esc(o.skipLabel || 'I’ll add events myself') +
+        '</a><button type="submit" class="btn primary hq-big" id="au-read"' +
+        (A.busy ? ' disabled' : '') +
+        '>Read my page</button></div></div></form>',
+    );
+    $('#au-form').onsubmit = function (e) {
+      e.preventDefault();
+      var url = cleanUrl($('#au-url').value);
+      if (!url) {
+        A.error = 'That doesn’t look like a web address. Check the link and try again.';
+        $('#au-msg').innerHTML = told(A.error);
+        return;
+      }
+      readForSetup(url);
+    };
+  }
+  function readForSetup(url) {
+    var mine = A;
+    A.url = url;
+    A.busy = true;
+    A.error = null;
+    drawSetup();
+    ask({ action: 'page', url: url })
+      .then(
+        function (res) {
+          if (res && res.ok && res.events && res.events.length) {
+            mine.found = { events: res.events, more: res.more === true };
+            mine.ticks = res.events.map(function (ev) {
+              return !ev.already;
+            });
+            mine.times = res.events.map(function () {
+              return '';
+            });
+          } else mine.error = why((res && res.reason) || 'none_found');
+        },
+        function (ex) {
+          mine.error = say(ex);
+        },
+      )
+      .then(function () {
+        mine.busy = false;
+        if (mine === A && onSetup()) drawSetup();
+      });
+  }
+  function setupStart(i) {
+    var ev = A.found.events[i];
+    if (ev.starts_at) return ev.starts_at;
+    return ev.date && A.times[i] ? ctx.zonedToIso(ev.date, A.times[i], TZ) : null;
+  }
+  function setupEnd(i, start) {
+    var ev = A.found.events[i];
+    var end = ev.ends_at || (ev.date && ev.end_time ? ctx.zonedToIso(ev.date, hhmm(ev.end_time), TZ) : null);
+    if (end && new Date(end) <= new Date(start)) end = plusHours(end, 24);
+    return end && new Date(end) > new Date(start) ? end : plusHours(start, 2.5);
+  }
+  // What goes live now: ticked, not already on Dayli, with a start time.
+  function liveNow() {
+    return A.found.events.filter(function (ev, i) {
+      return A.ticks[i] && !ev.already && !!setupStart(i);
+    }).length;
+  }
+  function drawCheck() {
+    var events = A.found.events;
+    var rows = events
+      .map(function (ev, i) {
+        var start = ev.starts_at;
+        var when = start ? day(start) + ', ' + clock(start) + (ev.ends_at ? ' to ' + clock(ev.ends_at) : '') : dayOf(ev.date);
+        var cost = ev.is_free ? 'Free' : ev.price_from_pence != null ? money(ev.price_from_pence) : '';
+        var noTime = !ev.already && ev.flags && ev.flags.indexOf('check_time') >= 0;
+        var noPrice = !ev.already && ev.flags && ev.flags.indexOf('check_price') >= 0;
+        return (
+          '<div class="au-ev' +
+          (ev.already ? ' off' : '') +
+          '"><input type="checkbox" id="au-t' +
+          i +
+          '" data-tick="' +
+          i +
+          '"' +
+          (A.ticks[i] ? ' checked' : '') +
+          (ev.already ? ' disabled' : '') +
+          ' /><div class="au-ev-main"><label for="au-t' +
+          i +
+          '"><b>' +
+          esc(ev.title) +
+          '</b></label><div class="muted small">' +
+          esc([when, cost].filter(Boolean).join(' · ')) +
+          (ev.already ? ' · Already on Dayli' : '') +
+          '</div>' +
+          (noTime
+            ? '<div class="au-look"><span class="vw-tag warn">Needs a look: no start time on your page</span> <input type="time" class="as-time" data-time="' +
+              i +
+              '" aria-label="Start time for ' +
+              esc(ev.title) +
+              '" value="' +
+              esc(A.times[i]) +
+              '" /></div>'
+            : noPrice
+              ? '<div class="au-look"><span class="vw-tag">No price on your page</span></div>'
+              : '') +
+          '</div></div>'
+        );
+      })
+      .join('');
+    var placeBox = needsPlace()
+      ? '<div class="au-place"><label class="au-label" for="au-address">Where are these events?</label><input type="text" id="au-address" maxlength="200" autocomplete="street-address" placeholder="Your venue’s address and postcode" value="' +
+        esc((A.page && A.page.address) || '') +
+        '" /><p class="muted small au-sub">Dayli puts your events here on the map. It’s saved to your page too.</p></div>'
+      : '';
+    var n = events.length;
+    setupShow(
+      '<p class="cl-kicker">Check once</p>' +
+        '<h1 class="hq-h1 hq-l">We found ' +
+        (n === 1 ? '1 event' : n + ' events') +
+        ' on your page</h1>' +
+        '<p class="hq-lead">Have a quick look. Untick anything you don’t want on Dayli. After this, Dayli keeps them up to date by itself.</p>' +
+        '<div class="au-list">' +
+        rows +
+        '</div>' +
+        (A.found.more ? '<p class="muted small">Your page is long, so Dayli read as much of it as it could. Anything it missed, you can add by hand.</p>' : '') +
+        placeBox +
+        '<p class="muted small au-note">Anything that needs a look goes live once you’ve checked it. The rest go live now.</p>' +
+        '<div id="au-msg"></div>' +
+        '<div class="hq-foot"><button type="button" class="btn" id="au-back">Back</button><button type="button" class="btn primary hq-big" id="au-live">Looks right, put them live</button></div>',
+    );
+    $$('[data-tick]').forEach(function (box) {
+      box.onchange = function () {
+        A.ticks[Number(box.dataset.tick)] = box.checked;
+      };
+    });
+    $$('[data-time]').forEach(function (t) {
+      t.oninput = function () {
+        var i = Number(t.dataset.time);
+        A.times[i] = t.value;
+        // A time typed in is a yes to that one.
+        if (t.value && !A.ticks[i]) {
+          A.ticks[i] = true;
+          var box = $('#au-t' + i);
+          if (box) box.checked = true;
+        }
+      };
+    });
+    $('#au-back').onclick = function () {
+      A.found = null;
+      drawSetup();
+    };
+    $('#au-live').onclick = function () {
+      goLive(this);
+    };
+  }
+  function goLive(button) {
+    var mine = A;
+    var msg = $('#au-msg');
+    var items = [];
+    var skip = [];
+    A.found.events.forEach(function (ev, i) {
+      if (ev.already) return;
+      if (!A.ticks[i]) return skip.push({ date: ev.date, title: ev.title });
+      var start = setupStart(i);
+      // No time yet: left for the morning check to suggest.
+      if (!start) return;
+      items.push({
+        date: ev.date,
+        title: String(ev.title || '').slice(0, 120),
+        starts_at: start,
+        ends_at: setupEnd(i, start),
+        category: category(ev.category),
+        is_free: ev.is_free === true ? true : ev.is_free === false ? false : null,
+        price_from_pence: ev.is_free ? null : ev.price_from_pence == null ? null : ev.price_from_pence,
+        event_url: ev.event_url || null,
+        image_url: ev.image_url || null,
+      });
+    });
+    msg.innerHTML = '';
+    ctx.setBusy(button, true, 'Putting them live…');
+    var where = Promise.resolve();
+    var addressBox = $('#au-address');
+    if (needsPlace()) {
+      var address = addressBox ? addressBox.value.trim() : '';
+      if (!address) {
+        ctx.setBusy(button, false);
+        msg.innerHTML = ctx.notice('warn', 'Add the address where your events are, so people can find them.');
+        if (addressBox) addressBox.focus();
+        return;
+      }
+      where = ctx.geocode(address, (A.page && (A.page.venue_name || A.page.name)) || '').then(function (spot) {
+        if (!spot) throw new Error('no_spot');
+        return ctx.rpc('page_save', { p: { address: address, lat: spot.lat, lon: spot.lon } }).then(function (pg) {
+          mine.page = pg || mine.page;
+        });
+      });
+    }
+    where
+      .then(function () {
+        return ask({ action: 'auto_start', url: mine.url, events: items.slice(0, 60), skip: skip.slice(0, 100) });
+      })
+      .then(
+        function (res) {
+          if (res && res.ok) {
+            var added = typeof res.added === 'number' ? res.added : 0;
+            if (res.assistant) adopt(res.assistant);
+            else st.data = null;
+            ctx.state.events = null;
+            ctx.state.overview = null;
+            if (ctx.state.venue) ctx.state.venue = undefined;
+            ctx.toast(added ? (added === 1 ? '1 event is live.' : added + ' events are live.') + ' Dayli will check your page each morning.' : 'Done. Dayli will check your page each morning.');
+            var next = mine.opts.next;
+            A = null;
+            return ctx.go(next);
+          }
+          ctx.setBusy(button, false);
+          if (res && res.reason === 'no_place') {
+            mine.page = null;
+            return drawCheck();
+          }
+          if (res && res.reason === 'email_unverified') {
+            ctx.state.afterVerify = location.hash;
+            msg.innerHTML = ctx.notice('warn', 'Confirm your email first, then come back here. <a href="#/verify">Confirm your email</a>');
+            return;
+          }
+          msg.innerHTML = told(say(new Error((res && res.reason) || 'failed')));
+        },
+        function (ex) {
+          ctx.setBusy(button, false);
+          var m = String((ex && ex.message) || '');
+          msg.innerHTML = /no_spot/.test(m)
+            ? ctx.notice('warn', 'Dayli couldn’t find that address on the map. Check it, with the postcode, and try again.')
+            : told(say(ex));
+        },
+      );
+  }
+
+  return { screen: screen, peek: peek, setup: setup };
 };

@@ -2,10 +2,12 @@
  *   #/venue          Pending: the claim waits for Dayli's okay, and what will
  *                    move over once it's given. Done: welcome, what's ready
  *                    and what's left, and other venues at the same address.
- *   #/venue/page     Step 1 of 3: their page, already filled in (page.js in
+ *   #/venue/page     Step 1 of 4: their page, already filled in (page.js in
  *                    its onboarding mode; Dayli's description is a draft).
- *   #/venue/events   Step 2 of 3: their events, each with what it's missing.
- *   #/venue/live     Step 3 of 3: their link, sharing, and tickets later.
+ *   #/venue/link     Step 2 of 4: their what's-on or ticket page, so Dayli keeps
+ *                    their events up to date (assistant.js, setup).
+ *   #/venue/events   Step 3 of 4: their events, each with what it's missing.
+ *   #/venue/live     Step 4 of 4: their link, sharing, and tickets later.
  * Reads my_venue_welcome() and my_page(); "Go to Dayli HQ" marks it seen
  * (venue_claim_welcomed). Backend: supabase/migrations/20270112000400_venue_welcome.sql.
  * Opened from app.js, which hands over the helpers. Plain browser JavaScript. */
@@ -92,11 +94,6 @@ window.DayliVenue = function (ctx) {
   function plural(n, one, many) {
     return n === 1 ? '1 ' + one : n + ' ' + many;
   }
-  function shortUrl(u) {
-    return String(u || '')
-      .replace(/^https?:\/\/(www\.)?/, '')
-      .replace(/\/$/, '');
-  }
   function pageLink() {
     var pg = state.venue && state.venue.page;
     return pg ? ctx.SITE + '/v/' + pg.slug : ctx.SITE;
@@ -105,7 +102,7 @@ window.DayliVenue = function (ctx) {
   function top(step) {
     return (
       '<div class="hq-top"><div class="hq-brand"><img src="../img/icon.svg" alt="" /> Dayli <span>HQ</span></div>' +
-      (step ? '<span class="vw-step">Step ' + step + ' of 3</span>' : '<button type="button" class="linkish" id="vw-out">Sign out</button>') +
+      (step ? '<span class="vw-step">Step ' + step + ' of 4</span>' : '<button type="button" class="linkish" id="vw-out">Sign out</button>') +
       '</div>'
     );
   }
@@ -263,16 +260,15 @@ window.DayliVenue = function (ctx) {
     $('#vw-skip').onclick = finish;
   }
 
-  // --- #/venue/events (step 2) ------------------------------------------------------
+  // --- #/venue/events (step 3) ------------------------------------------------------
 
   function screenEvents() {
     var w = state.venue;
     var evs = w.events || [];
-    var site = w.whats_on_url;
     show(
       '<h1 class="hq-h1 hq-l">Your events</h1>' +
         '<p class="hq-lead">' +
-        (evs.length ? 'These were on Dayli already. Check the details; anything you change shows straight away.' : 'Nothing coming up yet. Add your first event, or let Dayli fill them in from your website.') +
+        (evs.length ? 'These were on Dayli already. Check the details; anything you change shows straight away.' : 'Nothing coming up yet. Add your first event, or go back a step and let Dayli add them from your website.') +
         '</p>' +
         '<div class="vw-events">' +
         evs
@@ -300,12 +296,9 @@ window.DayliVenue = function (ctx) {
           .join('') +
         '<a class="vw-add" data-edit href="#/events/new">+ Add another event</a>' +
         '</div>' +
-        '<p class="muted small vw-note">Dayli stops listing your venue’s events itself now, so nothing is added twice. Add the rest of your programme here' +
-        (site ? ', or let Dayli fill it in from your what’s-on page.' : '.') +
-        '</p>' +
-        (site ? '<a class="btn vw-fill" data-edit href="#/assistant?tab=page&amp;url=' + encodeURIComponent(site) + '">Fill in from ' + esc(shortUrl(site)) + '</a>' : '') +
-        '<div class="hq-foot"><a class="btn" href="#/venue/page">Back</a><a class="btn primary hq-big" href="#/venue/live">Next</a></div>',
-      2,
+        '<p class="muted small vw-note">Dayli’s own listings of your venue stop now, so nothing is added twice. Anything not on your what’s-on page, add here.</p>' +
+        '<div class="hq-foot"><a class="btn" href="#/venue/link">Back</a><a class="btn primary hq-big" href="#/venue/live">Next</a></div>',
+      3,
     );
     // Editing one comes back here afterwards.
     $$('[data-edit]').forEach(function (a) {
@@ -316,7 +309,7 @@ window.DayliVenue = function (ctx) {
     });
   }
 
-  // --- #/venue/live (step 3) --------------------------------------------------------
+  // --- #/venue/live (step 4) --------------------------------------------------------
 
   function screenLive() {
     var w = state.venue;
@@ -346,7 +339,7 @@ window.DayliVenue = function (ctx) {
         '</div>' +
         '<div class="card vw-tix"><b>Sell tickets on Dayli</b><p class="muted small">Free to set up. Money goes straight to your bank through Stripe.</p><a class="btn small" href="#/payouts">Set it up</a> <span class="muted small">or later, from Tickets</span></div>' +
         '<div class="hq-foot"><a class="btn" href="#/venue/events">Back</a><button type="button" class="btn primary hq-big" id="vw-done">Go to Dayli HQ</button></div>',
-      3,
+      4,
     );
     $('#vw-copy').onclick = function () {
       ctx.copyText(link);
@@ -369,6 +362,9 @@ window.DayliVenue = function (ctx) {
     load: load,
     screen: screen,
     top: top,
+    whatsOn: function () {
+      return (state.venue && state.venue.whats_on_url) || '';
+    },
     hasDone: function () {
       return claims('done').length > 0;
     },
