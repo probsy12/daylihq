@@ -13404,3 +13404,11 @@ input.as-time {
     text-align: center;
   }
 }
+
+.as-cant-list {
+  margin: 0 0 0 1.1em;
+  padding: 0;
+}
+.as-cant-list li {
+  margin: 4px 0;
+}

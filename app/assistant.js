@@ -72,6 +72,49 @@ window.DayliAssistant = function (ctx) {
   function why(reason) {
     return WHY[reason] || 'Dayli couldn’t read that page. Try again, or add the event by hand.';
   }
+  // Some ticket sites and venue websites block other services from reading
+  // their pages, or don't answer them at all. When that happens, say so
+  // plainly in a popup: it's the website's choice, not a fault with Dayli.
+  var WORK = ['Eventbrite', 'Skiddle', 'Ticket Tailor', 'Fatsoma', 'Dice', 'WeGotTickets'];
+  function cantOpen(reason, url) {
+    if (reason !== 'blocked' && reason !== 'unreachable') return;
+    if (document.querySelector('.as-cant')) return;
+    var host = '';
+    try {
+      host = new URL(/^https?:/i.test(url) ? url : 'https://' + url).hostname.replace(/^www\./, '');
+    } catch (e) {
+      host = '';
+    }
+    var site = host ? '<b>' + esc(host) + '</b>' : 'That website';
+    var el = document.createElement('div');
+    el.className = 'dz-busy as-cant';
+    el.innerHTML =
+      '<div class="card" role="dialog" aria-modal="true" aria-labelledby="as-cant-h" style="text-align:left"><h3 id="as-cant-h">' +
+      (reason === 'blocked' ? 'This website won’t let Dayli read it' : 'This website didn’t open for Dayli') +
+      '</h3><p>' +
+      site +
+      (reason === 'blocked'
+        ? ' blocks other services from reading its pages. That’s the website’s own setting, not a problem with Dayli or with your link.'
+        : ' didn’t answer when Dayli tried to open it. Some websites turn away other services like Dayli. It isn’t a problem with Dayli. If the link has a typo, fix it and try again.') +
+      '</p><p>What you can do:</p><ul class="as-cant-list"><li>Try the what’s-on page on your own website.</li><li>Try your page on another ticket site. ' +
+      WORK.join(', ') +
+      ' work.</li><li>Or add your events by hand.</li></ul><div class="row" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn primary" data-ok>OK</button></div></div>';
+    document.body.appendChild(el);
+    var ok = el.querySelector('[data-ok]');
+    function close() {
+      el.remove();
+      document.removeEventListener('keydown', onKey);
+    }
+    function onKey(e) {
+      if (e.key === 'Escape') close();
+    }
+    ok.onclick = close;
+    el.onclick = function (e) {
+      if (e.target === el) close();
+    };
+    document.addEventListener('keydown', onKey);
+    ok.focus();
+  }
   function say(ex) {
     var m = String((ex && ex.message) || ex || '');
     if (/rate_limited/.test(m)) return 'You’ve used the assistant a lot for now. Try again a bit later.';
@@ -381,7 +424,10 @@ window.DayliAssistant = function (ctx) {
         function (res) {
           if (res && res.ok && res.event) L.found = found(res.event, 'link', null);
           else if (res && res.reason === 'list' && Array.isArray(res.choices) && res.choices.length) L.choices = res.choices;
-          else L.error = why(res && res.reason);
+          else {
+            L.error = why(res && res.reason);
+            cantOpen(res && res.reason, url);
+          }
         },
         function (ex) {
           L.error = say(ex);
@@ -1041,7 +1087,10 @@ window.DayliAssistant = function (ctx) {
             P.added = res.events.map(function () {
               return null;
             });
-          } else P.error = why((res && res.reason) || 'none_found');
+          } else {
+            P.error = why((res && res.reason) || 'none_found');
+            cantOpen(res && res.reason, url);
+          }
         },
         function (ex) {
           P.error = say(ex);
@@ -1785,7 +1834,10 @@ window.DayliAssistant = function (ctx) {
             mine.times = res.events.map(function () {
               return '';
             });
-          } else mine.error = why((res && res.reason) || 'none_found');
+          } else {
+            mine.error = why((res && res.reason) || 'none_found');
+            cantOpen(res && res.reason, url);
+          }
         },
         function (ex) {
           mine.error = say(ex);
