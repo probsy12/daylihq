@@ -13412,3 +13412,27 @@ input.as-time {
 .as-cant-list li {
   margin: 4px 0;
 }
+
+.pa-delete {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.pa-delete p {
+  margin: 4px 0 10px;
+}
+.pa-del-list {
+  margin: 0 0 0 1.1em;
+  padding: 0;
+}
+.pa-del-list li {
+  margin: 4px 0;
+}
+.btn.primary.danger-fill {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+.btn.primary.danger-fill:disabled {
+  opacity: 0.45;
+}

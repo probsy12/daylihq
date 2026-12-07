@@ -1658,7 +1658,9 @@
             '<form id="pw-form" novalidate style="margin-top: 12px; max-width: 360px">' +
             '<label class="field"><span>New password</span><input type="password" name="password" autocomplete="new-password" minlength="8" /></label>' +
             '<div class="notice error" id="pw-err" hidden></div>' +
-            '<button class="btn small" type="submit">Save password</button></form></details>',
+            '<button class="btn small" type="submit">Save password</button></form></details>' +
+            '<div class="pa-delete"><b>Delete account</b><p class="muted small">Deletes your account, your page and all your events for good, here and in the Dayli app.</p>' +
+            '<button type="button" class="btn small danger" id="del-acct">Delete account…</button></div>',
         );
     var preview =
       '<div class="pa-stick"><div class="label" style="margin-bottom: 10px">How you’ll appear</div>' +
@@ -1791,6 +1793,8 @@
           });
       };
     }
+    var del = $('#del-acct');
+    if (del) del.onclick = deleteAccount;
     var pw = $('#pw-form');
     if (pw) {
       pw.onsubmit = function (e) {
@@ -3183,6 +3187,91 @@
   }
 
   // --- start ----------------------------------------------------------------------
+
+  // Profile → Delete account: what goes, one more yes, then the
+  // delete-account Edge Function (as the app). Not while people hold paid
+  // tickets to an event still to come (account_delete_blockers).
+  function deleteAccount() {
+    var button = $('#del-acct');
+    setBusy(button, true, 'Checking…');
+    rpc('account_delete_blockers')
+      .then(
+        function (b) {
+          setBusy(button, false);
+          deletePopup(b || {});
+        },
+        function (ex) {
+          setBusy(button, false);
+          alert(friendly(ex));
+        },
+      );
+  }
+  function deletePopup(b) {
+    var sold = Number(b.ticket_orders || 0);
+    var events = Number(b.events || 0);
+    var el = document.createElement('div');
+    el.className = 'dz-busy pa-del-pop';
+    el.innerHTML = sold
+      ? '<div class="card" role="dialog" aria-modal="true" aria-labelledby="del-h" style="text-align:left"><h3 id="del-h">Your account can’t be deleted yet</h3><p>' +
+        (sold === 1 ? 'Someone has a paid ticket' : esc(String(sold)) + ' people have paid tickets') +
+        ' for your events that haven’t happened yet. Deleting your account would cancel their tickets.</p><p>Email <a href="mailto:admin@daylihq.co.uk">admin@daylihq.co.uk</a> and we’ll sort out refunds with you first.</p>' +
+        '<div class="row" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn primary" data-no>OK</button></div></div>'
+      : '<div class="card" role="dialog" aria-modal="true" aria-labelledby="del-h" style="text-align:left"><h3 id="del-h">Delete your account?</h3><p>This deletes, for good:</p><ul class="pa-del-list"><li>your organiser profile and your page</li><li>' +
+        (events === 1 ? 'your upcoming event' : events ? 'your ' + esc(String(events)) + ' upcoming events' : 'all your events') +
+        ', with their stats, posters and files</li><li>the same account in the Dayli app</li></ul><p>It can’t be undone.</p>' +
+        '<label class="field"><span>Type DELETE to confirm</span><input type="text" id="del-word" autocomplete="off" autocapitalize="characters" /></label>' +
+        '<div class="notice error" id="del-err" hidden></div>' +
+        '<div class="row" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn" data-no>Cancel</button><button type="button" class="btn primary danger-fill" id="del-go" disabled>Delete account</button></div></div>';
+    document.body.appendChild(el);
+    function close() {
+      el.remove();
+      document.removeEventListener('keydown', onKey);
+    }
+    function onKey(e) {
+      if (e.key === 'Escape') close();
+    }
+    document.addEventListener('keydown', onKey);
+    el.querySelector('[data-no]').onclick = close;
+    var word = el.querySelector('#del-word');
+    var go = el.querySelector('#del-go');
+    if (!word) return;
+    word.focus();
+    word.oninput = function () {
+      go.disabled = word.value.trim().toUpperCase() !== 'DELETE';
+    };
+    go.onclick = function () {
+      var errBox = el.querySelector('#del-err');
+      errBox.hidden = true;
+      setBusy(go, true, 'Deleting…');
+      sb.functions
+        .invoke('delete-account', { body: {} })
+        .then(function (res) {
+          if (res.error) {
+            var ctxRes = res.error.context;
+            var status = ctxRes && ctxRes.status;
+            setBusy(go, false);
+            if (status === 409) {
+              close();
+              return rpc('account_delete_blockers').then(deletePopup, function () {
+                deletePopup({ ticket_orders: 1 });
+              });
+            }
+            return showError(errBox, 'Your account couldn’t be deleted just now. Try again, or email admin@daylihq.co.uk.');
+          }
+          if (!res.data || !res.data.deleted) {
+            setBusy(go, false);
+            return showError(errBox, 'Your account couldn’t be deleted just now. Try again, or email admin@daylihq.co.uk.');
+          }
+          close();
+          signOut();
+          toast('Your account has been deleted.');
+        })
+        .catch(function (ex) {
+          setBusy(go, false);
+          showError(errBox, friendly(ex));
+        });
+    };
+  }
 
   function signOut() {
     sb.auth.signOut().catch(function () {});
