@@ -207,7 +207,7 @@
       if (m) return 'team:' + m[1];
       var h = location.hash.split('?')[0];
       if (/^#\/games/.test(h)) return 'games';
-      if (/^#\/(overview|events|analytics|payouts|tickets|checkin|designs|credits|profile|assistant|settings\/events)/.test(h) || h === '#/page') return 'events';
+      if (/^#\/(overview|events|analytics|payouts|tickets|checkin|designs|credits|promote|profile|assistant|settings\/events)/.test(h) || h === '#/page') return 'events';
       if (h === '#/settings/social') return runs('games') ? 'games' : null;
       if (h === '#/settings/teams' && runs('teams')) {
         var home = spaceHome('teams').match(/^#\/teams\/([0-9a-f-]{36})/);
@@ -313,6 +313,7 @@
       help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/>',
       out: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
       spark: '<path d="M11 4l1.7 4.8L17.5 10.5l-4.8 1.7L11 17l-1.7-4.8L4.5 10.5l4.8-1.7z"/><path d="M18.5 15v4M16.5 17h4"/>',
+      megaphone: '<path d="M3 10v4h4l6 4V6L7 10z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
     };
     function link(href, icon, label, on) {
       return (
@@ -393,6 +394,7 @@
           link('#/payouts', 'ticket', 'Tickets & payouts', /^#\/(payouts|tickets)/.test(h)) +
           link('#/scan', 'scan', 'Scan tickets', /^#\/(scan|checkin)/.test(h)) +
           link('#/designs', 'brush', 'Posters & banners', /^#\/designs/.test(h)) +
+          link('#/promote', 'megaphone', 'Promote', /^#\/promote/.test(h)) +
           link('#/credits', 'coin', 'Dayli credits', /^#\/credits/.test(h)) +
           link('#/profile', 'person', 'Profile', h === '#/profile');
       }
@@ -442,7 +444,7 @@
           item('#/payouts', 'ticket', 'Tickets', /^#\/(payouts|tickets|checkin)/.test(h)) +
           item('#/analytics', 'chart', 'Analytics', /^#\/analytics/.test(h));
       }
-      out += item('#/more', 'more', 'More', /^#\/(more|settings|admin|calendar|payments|assistant)/.test(h) || h === '#/page');
+      out += item('#/more', 'more', 'More', /^#\/(more|settings|admin|calendar|payments|assistant|promote)/.test(h) || h === '#/page');
       return out;
     }
     function switcherItems(c) {
@@ -480,7 +482,7 @@
       if (c === 'events')
         return {
           name: state.organiser ? state.organiser.name : 'Your events',
-          sub: 'Events and tickets',
+          sub: state.organiser && state.organiser.founding_organiser ? 'Founding organiser' : 'Events and tickets',
           colour: '#1c1a17',
         };
       var t = hq.teams.filter(function (x) {
@@ -676,7 +678,8 @@
           esc(hereDef ? 'DAYLI ' + hereDef.name.toUpperCase() : 'HQ') +
           '</div><div class="hq-mo-list hq-mo-cal">' +
           (here === 'events'
-            ? row('#/page', 'globe', 'Your page', 'Photos, about and where to find you') +
+            ? row('#/promote', 'megaphone', 'Promote', 'Spotlight your ticketed events') +
+              row('#/page', 'globe', 'Your page', 'Photos, about and where to find you') +
               row('#/assistant', 'spark', 'Dayli assistant', 'Chat about your events, checks and stats') +
               row('#/scan', 'scan', 'Scan tickets', 'Check people in at the door')
             : '') +

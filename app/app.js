@@ -458,6 +458,7 @@
       .then(function (res) {
         if (res.error) throw res.error;
         state.organiser = res.data || null;
+        if (state.organiser) claimReferral();
         return sb.rpc('is_admin').then(
           function (r) {
             state.admin = r.data === true;
@@ -469,6 +470,26 @@
           },
         );
       });
+  }
+  // Signed up with another organiser's referral link (?ref=<code>, Promote in
+  // HQ): kept until this account is an organiser, then claimed once.
+  var REF_KEY = 'dayli_hq_ref';
+  function claimReferral() {
+    var code = null;
+    try {
+      code = localStorage.getItem(REF_KEY);
+    } catch (e) {
+      code = null;
+    }
+    if (!code) return;
+    sb.rpc('organiser_referral_claim', { p_code: code }).then(function (r) {
+      if (r.error) return;
+      try {
+        localStorage.removeItem(REF_KEY);
+      } catch (e) {
+        /* private mode: fine */
+      }
+    });
   }
   function isVerified() {
     return !!(state.organiser && state.organiser.email_verified_at);
@@ -737,6 +758,10 @@
         if (!state.organiser) return screenProfile(true);
         setShell(true, 'credits');
         return credits.screen(query);
+      case 'promote':
+        if (!state.organiser) return screenProfile(true);
+        setShell(true, 'promote');
+        return promote.screen(query);
       case 'assistant':
         if (!state.organiser) return screenProfile(true);
         setShell(true, 'assistant');
@@ -805,6 +830,9 @@
       state.events = null;
       showLive(id, true);
     },
+    share: function (id) {
+      showLive(id, false);
+    },
   });
   var credits = window.DayliCredits({
     sb: sb,
@@ -818,6 +846,22 @@
     toast: toast,
     friendly: friendly,
     setBusy: setBusy,
+  });
+  var promote = window.DayliPromote({
+    sb: sb,
+    esc: esc,
+    $: $,
+    $$: $$,
+    rpc: rpc,
+    render: render,
+    loading: loading,
+    notice: notice,
+    toast: toast,
+    friendly: friendly,
+    setBusy: setBusy,
+    coverUrl: coverUrl,
+    copyText: copyText,
+    SITE: SITE,
   });
   var designs = window.DayliDesigns({
     credits: credits,
@@ -900,6 +944,7 @@
     {
       tickets: tickets,
       claim: claim,
+      promote: promote,
       sb: sb,
       esc: esc,
       $: $,
@@ -2225,6 +2270,20 @@
 
   // "Your event is live" (live-share.js): the link, a QR code, where people
   // find it in the app. Right after publishing, and from Share.
+  // After publishing: what to do next. Tickets on Dayli: who's booked and the
+  // door. Otherwise: who's said they're going.
+  function nextSteps(ev) {
+    var id = encodeURIComponent(ev.id);
+    var tickets = ev.ticketing === 'dayli';
+    var out = [
+      tickets
+        ? { href: '#/tickets/' + id, title: 'See who’s going', sub: 'as people book' }
+        : { href: '#/analytics/' + id, title: 'See who’s going', sub: 'as people say they’re coming' },
+      { href: '#/designs/new?event=' + id, title: 'Make a poster', sub: 'with the details filled in' },
+    ];
+    if (tickets) out.push({ href: '#/checkin/' + id, title: 'Check in on the night', sub: 'scan tickets at the door' });
+    return out;
+  }
   function showLive(id, fresh) {
     var find = function () {
       return (state.events || []).filter(function (r) {
@@ -2239,6 +2298,7 @@
         toast: toast,
         copyText: copyText,
         fresh: fresh,
+        next: nextSteps(ev),
         when: function (e) {
           return fmtWhen(e.starts_at, e.ends_at, e.timezone);
         },
@@ -2448,12 +2508,6 @@
     };
   }
 
-  var ENTRY = [
-    ['none', 'Free, just turn up', 'No tickets. People say they’re going in the app.'],
-    ['dayli', 'Tickets through Dayli', 'Free or paid tickets with a code for the door. You set them up next.'],
-    ['external', 'Tickets sold elsewhere', 'Link to your own ticket page, like Eventbrite or Skiddle.'],
-  ];
-
   // Repeats: every week on some days, at the event's times or each day's own.
   function repeatFields(series, starts, ends) {
     var days = (series && series.days) || [];
@@ -2597,39 +2651,76 @@
     return { days: days };
   }
 
+  // Dayli picks the type from the title (it can be changed under More details).
+  var GUESS = [
+    ['quiz', /\bquiz/],
+    ['comedy', /comed|stand[ -]?up|open mic/],
+    ['music', /\b(gig|band|jazz|blues|music|concert|dj|choir|acoustic|folk|karaoke|orchestra|live music)\b/],
+    ['market', /market|craft fair|car boot|makers/],
+    ['family', /\b(kids|family|children|toddlers?|half[ -]?term|santa)\b/],
+    ['sport_fitness', /\b(run|running|5k|10k|yoga|pilates|football|walk|cycle|cycling|swim|parkrun|fitness|tennis|golf|bootcamp)\b/],
+    ['food_drink', /\b(food|supper|dinner|brunch|tasting|wine|beer|gin|curry|bbq|feast|afternoon tea)\b/],
+    ['arts_theatre', /theatre|\bplay\b|\bart\b|exhibition|gallery|\bfilm\b|cinema|panto|poetry|ballet/],
+    ['classes', /\b(class|workshop|course|lesson|masterclass)\b/],
+    ['nightlife', /club night|\bparty\b|disco|rave|new year/],
+    ['community', /social|meet[ -]?up|\bclub\b|christmas|bingo|coffee morning|charity|fundraiser|community|volunteer/],
+  ];
+  function guessCategory(title) {
+    var t = String(title || '').toLowerCase();
+    for (var i = 0; i < GUESS.length; i++) if (GUESS[i][1].test(t)) return GUESS[i][0];
+    return null;
+  }
+  function catName(key) {
+    var c = CATEGORIES.filter(function (x) {
+      return x[0] === key;
+    })[0];
+    return c ? c[1] : 'Other';
+  }
+  // "The Boathouse, Quayside" -> venue and address. A line that starts with a
+  // number or is a postcode is just an address.
+  function splitWhere(text) {
+    var t = String(text || '').trim();
+    if (!t) return { venue: '', address: '' };
+    var parts = t.split(',');
+    var first = parts[0].trim();
+    if (/^\d/.test(first) || UK_POSTCODE.test(first) || parts.length === 1 && /\d/.test(first)) return { venue: '', address: t };
+    return { venue: first, address: parts.slice(1).join(',').trim() };
+  }
+
   function renderForm(ev, copying) {
     var editing = !!ev && !copying;
     ev = ev || {};
     var tz = safeTz(ev.timezone || 'Europe/London');
     var starts = isoToZoned(ev.starts_at, tz);
     var ends = isoToZoned(ev.ends_at, tz);
-    // A new event starts filled in (a week today, 7 till 10pm) rather than blank.
-    if (!ev.starts_at && !starts.date) {
-      var wk = new Date(Date.now() + 7 * 86400000);
-      var d = wk.getFullYear() + '-' + pad(wk.getMonth() + 1) + '-' + pad(wk.getDate());
-      starts = { date: d, time: '19:00' };
-      ends = { date: d, time: '22:00' };
+    if (!ev.starts_at) {
+      starts = { date: '', time: '' };
+      ends = { date: '', time: '' };
     }
     var pounds = ev.price_from_pence != null ? (ev.price_from_pence / 100).toFixed(2) : '';
-    var mode = ev.ticketing || (ev.ticket_url || ev.is_free === false ? 'external' : 'none');
+    // A new event starts with no way in chosen: the organiser picks one.
+    var mode = ev.ticketing || (ev.ticket_url || ev.is_free === false ? 'external' : ev.id ? 'none' : null);
     // Selling elsewhere: only events that already do, or organisers an admin approved.
     var canLink = (editing && mode === 'external') || !!(state.organiser && state.organiser.ticket_links_ok);
     if (mode === 'external' && !canLink) mode = 'dayli';
+    var hadTickets = ev.ticketing === 'dayli' && !copying;
     var cover = ev.cover_image_path ? coverUrl(ev.cover_image_path) : '';
     var category = ev.category || 'other';
+    var catByHand = !!(ev.category && ev.category !== 'other');
     var published = editing && ev.status === 'published';
+    var where0 = [ev.venue_name, ev.address].filter(Boolean).join(', ');
+    var detailsOpen = !!(ev.description || ev.min_age != null || ev.accessibility || (ev.tags || []).length);
     var CAM =
       '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
-    // One section: its name and a hint on the left, the fields on the right.
-    var sec = function (title, hint, body, id) {
+    var sec = function (title, body, id, hint) {
       return (
         '<section class="ef-sec"' +
         (id ? ' id="' + id + '"' : '') +
         '><div class="ef-sh"><h2>' +
         title +
-        '</h2><p>' +
-        hint +
-        '</p></div><div class="ef-sb">' +
+        '</h2>' +
+        (hint ? '<p>' + hint + '</p>' : '') +
+        '</div><div class="ef-sb">' +
         body +
         '</div></section>'
       );
@@ -2637,6 +2728,11 @@
     var field = function (label, input) {
       return '<label class="ef-f"><span>' + label + '</span>' + input + '</label>';
     };
+    var ENTRY3 = [
+      ['none', 'Just turn up', 'No tickets needed'],
+      ['dayli', 'Tickets on Dayli', 'Free, paid or both'],
+      ['external', 'Ticket link', 'Sold on another site'],
+    ];
     render(
       '<div class="ef">' +
         '<div class="ef-top"><div class="ef-kick">' +
@@ -2644,23 +2740,16 @@
         '</div><a class="btn small" href="#/events">Back to events</a></div>' +
         '<h1 class="ef-h1" id="ef-h1"></h1>' +
         '<p class="ef-lead">' +
-        (published
-          ? 'This event is live. Changes show in the app as soon as you save.'
-          : 'Fill in what you know. It saves as a draft until you publish.') +
+        (published ? 'This event is live. Changes show in the app as soon as you save.' : 'Four things and it’s ready. Everything else is optional.') +
         '</p>' +
         (published ? notice('info', 'If you change the time or place, everyone going will be told.') : '') +
         (copying ? notice('info', 'Everything but the date is copied from the last one. Set when it is and save.') : '') +
         '<form id="event-form" class="ef-cols" novalidate><div class="ef-main">' +
+        // 1. What
         sec(
-          'What',
-          'A clear title and a picture do most of the work.',
-          field('Title', '<input type="text" name="title" maxlength="120" required placeholder="e.g. Jazz night at the Crown" value="' + esc(ev.title) + '" />') +
-            '<div class="ef-f"><span>Category</span><div class="ef-chips" id="cats">' +
-            CATEGORIES.map(function (c) {
-              return '<button type="button" class="ef-chip' + (c[0] === category ? ' on' : '') + '" data-cat="' + c[0] + '">' + esc(c[1]) + '</button>';
-            }).join('') +
-            '</div><input type="hidden" name="category" value="' + esc(category) + '" /></div>' +
-            field('Description', '<textarea name="description" class="ef-desc" maxlength="4000" placeholder="What happens, who it’s for, what to bring.">' + esc(ev.description) + '</textarea>') +
+          '1. What',
+          field('Title', '<input type="text" name="title" maxlength="120" required placeholder="e.g. Christmas social, Quiz night, Club run" value="' + esc(ev.title) + '" />') +
+            '<div class="sx-auto" id="cat-line"></div>' +
             '<div class="ef-photo" id="pv-cover"' +
             (cover ? ' style="background-image: url(&quot;' + esc(cover) + '&quot;)"' : '') +
             '><div class="ef-photo-btns"><button type="button" class="ef-pbtn" id="cover-remove"' +
@@ -2669,72 +2758,99 @@
             CAM +
             ' <span id="cover-label">' +
             (cover ? 'Change picture' : 'Add a picture') +
-            '</span><input type="file" name="cover" accept="image/*" hidden /></label></div></div>' +
-            '<input type="hidden" name="cover_image_path" value="' + esc(ev.cover_image_path) + '" />' +
-            field('Tags <i>optional, comma separated</i>', '<input type="text" name="tags" placeholder="jazz, live, outdoors" value="' + esc((ev.tags || []).join(', ')) + '" />'),
+            '</span><input type="file" name="cover" accept="image/*" hidden /></label>' +
+            '<button type="submit" class="ef-pbtn" data-go="design" title="Saves first, then Dayli Designer makes a poster with these details">Let Dayli make one</button></div></div>' +
+            '<input type="hidden" name="cover_image_path" value="' + esc(ev.cover_image_path) + '" />',
         ) +
+        // 2. When
         sec(
-          'When',
-          'Times are in the venue’s time zone.',
-          '<div class="ef-two"><div class="ef-f"><span>Starts</span><div class="ef-dt"><input type="date" name="starts_date" required value="' + starts.date + '" aria-label="Start date" /><input type="time" name="starts_time" required value="' + starts.time + '" aria-label="Start time" /></div></div>' +
-            '<div class="ef-f"><span>Ends</span><div class="ef-dt"><input type="date" name="ends_date" required value="' + ends.date + '" aria-label="End date" /><input type="time" name="ends_time" required value="' + ends.time + '" aria-label="End time" /></div></div></div>' +
-            '<div class="ef-tz"><span id="tz-label"></span> · <a href="#" id="tz-change">change</a></div>' +
-            '<div id="tz-pick" hidden><select name="timezone" aria-label="Time zone">' + options(TIMEZONES, tz) + '</select></div>' +
-            repeatFields(editing ? ev._series : null, starts, ends),
+          '2. When',
+          '<div class="ef-two">' +
+            field('Date', '<input type="date" name="starts_date" required value="' + starts.date + '" />') +
+            field('Starts', '<input type="time" name="starts_time" required value="' + starts.time + '" />') +
+            '</div>' +
+            '<div id="end-box"' + (editing ? '' : ' hidden') + '><div class="ef-two">' +
+            field('End date', '<input type="date" name="ends_date" value="' + ends.date + '" />') +
+            field('Ends', '<input type="time" name="ends_time" value="' + ends.time + '" />') +
+            '</div><div class="ef-tz"><span id="tz-label"></span> · <a href="#" id="tz-change">change</a></div>' +
+            '<div id="tz-pick" hidden><select name="timezone" aria-label="Time zone">' + options(TIMEZONES, tz) + '</select></div></div>' +
+            '<div class="sx-links"><a href="#" class="sx-link" id="end-add"' + (editing ? ' hidden' : '') + '>+ End time</a>' +
+            '<a href="#" class="sx-link" id="rep-add"' + (editing && ev._series ? ' hidden' : '') + '>+ Repeats weekly</a></div>' +
+            '<div id="rep-wrap"' + (editing && ev._series ? '' : ' hidden') + '>' + repeatFields(editing ? ev._series : null, starts, ends) + '</div>',
         ) +
+        // 3. Where
         sec(
-          'Where',
-          'Type the venue and address, then put it on the map.',
-          field('Venue', '<input type="text" name="venue_name" maxlength="120" placeholder="e.g. The Old Crown" value="' + esc(ev.venue_name) + '" />') +
-            field('Address', '<input type="text" name="address" maxlength="300" placeholder="Street, town and postcode" value="' + esc(ev.address) + '" />') +
-            '<div class="ef-geo"><button type="button" class="btn small" id="geocode">Find on map</button> <span class="muted small" id="geo-status"></span></div>' +
-            '<div class="po-map ef-map" id="po-map"></div><div class="muted small ef-hint" id="map-hint"></div>' +
+          '3. Where',
+          field('Venue or address', '<input type="text" name="where" maxlength="300" autocomplete="off" placeholder="e.g. The Boathouse, Quayside, NE1 3RR" value="' + esc(where0) + '" />') +
+            '<div class="sx-auto" id="geo-status"></div>' +
+            '<div id="map-wrap" hidden><div class="po-map ef-map" id="po-map"></div><div class="muted small ef-hint" id="map-hint"></div></div>' +
+            '<input type="hidden" name="venue_name" value="' + esc(ev.venue_name) + '" /><input type="hidden" name="address" value="' + esc(ev.address) + '" />' +
             '<input type="hidden" name="lat" value="' + esc(ev.lat) + '" /><input type="hidden" name="lon" value="' + esc(ev.lon) + '" />',
+          'where-sec',
         ) +
+        // 4. Entry
         sec(
-          'Tickets & details',
-          canLink ? 'Sell through Dayli, or link to your own page.' : 'Free entry, or tickets sold through Dayli.',
-          '<div class="ef-f"><span>Entry</span><div class="ef-entry">' +
-            ENTRY.filter(function (m) {
+          '4. Entry',
+          '<div class="sx-3">' +
+            ENTRY3.filter(function (m) {
               return m[0] !== 'external' || canLink;
-            }).map(function (m) {
-              return '<button type="button" class="po-opt' + (m[0] === mode ? ' on' : '') + '" data-mode="' + m[0] + '"><span><b>' + m[1] + '</b><span>' + m[2] + '</span></span><i></i></button>';
-            }).join('') +
-            '</div></div>' +
-            '<div id="ext-fields"' + (mode === 'external' ? '' : ' hidden') + '><div class="ef-two">' +
-            field('From (cheapest ticket, optional)', '<input type="number" name="price" step="0.01" min="0" placeholder="12.00" value="' + esc(pounds) + '" />') +
-            field('Currency', '<select name="currency">' + options(CURRENCIES, ev.currency || 'GBP') + '</select>') +
+            })
+              .map(function (m) {
+                return '<button type="button" class="po-opt' + (m[0] === mode ? ' on' : '') + '" data-mode="' + m[0] + '"><span><b>' + m[1] + '</b><span>' + m[2] + '</span></span><i></i></button>';
+              })
+              .join('') +
             '</div>' +
+            '<p class="muted small" id="entry-pick"' + (mode ? ' hidden' : '') + ' style="margin-top: 10px">Pick one. You can change it later.</p>' +
+            '<div id="none-fields" class="sx-under"' + (mode === 'none' ? '' : ' hidden') + '>' +
+            field('Places <i>optional</i>', '<input type="number" name="capacity" min="1" step="1" placeholder="No limit" value="' + esc(ev.capacity) + '" style="max-width: 160px" />') +
+            '<p class="muted small">No tickets. People tap “I’m going” in the app and it goes in their calendar. You see how many are coming.</p></div>' +
+            '<div id="dayli-fields" class="sx-under"' + (mode === 'dayli' ? '' : ' hidden') + '>' +
+            (hadTickets
+              ? '<p class="small">Your tickets are set up. Prices, places and who’s going are on the <a href="#/tickets/' + esc(ev.id) + '">Tickets screen</a>.</p>'
+              : '<div class="sx-tk h"><span>Ticket name</span><span>Price</span><span>Places</span><span></span></div><div id="tk-rows"></div>' +
+                '<a href="#" class="sx-link" id="tk-add">+ Add a ticket</a>' +
+                '<p class="muted small" style="margin-top: 10px">Anyone can book on the web with a name and email, or in the app. Free tickets need nothing else. Paid tickets need Stripe connected once, so you get paid.</p>') +
+            '</div>' +
+            '<div id="ext-fields" class="sx-under"' + (mode === 'external' ? '' : ' hidden') + '>' +
             field('Ticket link', '<input type="url" name="ticket_url" maxlength="500" placeholder="https://" value="' + esc(ev.ticket_url) + '" />') +
-            '</div>' +
-            '<p class="muted small ef-note" id="dayli-note"' + (mode === 'dayli' ? '' : ' hidden') + '>' +
-            (editing
-              ? 'Prices, early bird, codes and orders are on this event’s <a href="#/tickets/' + esc(ev.id) + '">Tickets screen</a>. The “from” price here follows your tickets.'
-              : 'After saving you’ll set up the tickets: free or paid, how many, an early bird, codes. The “from” price follows your tickets.') +
-            '</p>' +
-            '<div class="ef-two">' +
-            field('Capacity', '<input type="number" name="capacity" min="1" step="1" placeholder="No limit" value="' + esc(ev.capacity) + '" />') +
-            field('Minimum age', '<input type="number" name="min_age" min="0" max="99" step="1" placeholder="Any" value="' + esc(ev.min_age) + '" />') +
-            '</div>' +
-            field('Accessibility', '<input type="text" name="accessibility" maxlength="500" placeholder="Step-free, accessible toilet, hearing loop…" value="' + esc(ev.accessibility) + '" />'),
+            field('Price from <i>optional</i>', '<input type="number" name="price" step="0.01" min="0" placeholder="12.00" value="' + esc(pounds) + '" style="max-width: 160px" />') +
+            '<input type="hidden" name="currency" value="' + esc(ev.currency || 'GBP') + '" />' +
+            '<p class="muted small">The Get tickets button sends people to your link. Sales happen there, not in Dayli.</p></div>',
           'entry',
+        ) +
+        // More details
+        sec(
+          'More details',
+          '<button type="button" class="sx-more" id="more-open"' + (detailsOpen ? ' hidden' : '') + '><b>Description, age, accessibility, tags</b><span>Add ›</span></button>' +
+            '<div id="more-box"' + (detailsOpen ? '' : ' hidden') + '>' +
+            '<div class="sx-morehd"><span class="muted small">All optional. Fill in what helps people decide.</span><a href="#" class="sx-link" id="more-hide" style="margin: 0">Hide</a></div>' +
+            field('Description', '<textarea name="description" class="ef-desc" maxlength="4000" placeholder="What happens, who it’s for, what to bring.">' + esc(ev.description) + '</textarea>') +
+            '<div class="ef-f" id="cats-f"><span>Type</span><div class="ef-chips" id="cats">' +
+            CATEGORIES.map(function (c) {
+              return '<button type="button" class="ef-chip' + (c[0] === category ? ' on' : '') + '" data-cat="' + c[0] + '">' + esc(c[1]) + '</button>';
+            }).join('') +
+            '</div><input type="hidden" name="category" value="' + esc(category) + '" /></div>' +
+            '<div class="ef-two">' +
+            field('Minimum age', '<input type="number" name="min_age" min="0" max="99" step="1" placeholder="Any" value="' + esc(ev.min_age) + '" />') +
+            field('Accessibility', '<input type="text" name="accessibility" maxlength="500" placeholder="Step-free, hearing loop…" value="' + esc(ev.accessibility) + '" />') +
+            '</div>' +
+            field('Tags <i>help people find it, comma separated</i>', '<input type="text" name="tags" placeholder="jazz, live, outdoors" value="' + esc((ev.tags || []).join(', ')) + '" />') +
+            '</div>',
+          'more',
+          'Optional',
         ) +
         '</div><aside class="ef-side">' +
         '<div class="ef-lbl">In the Dayli app</div>' +
         '<div class="ef-card"><div class="ef-card-pic" id="pv-pic"></div><div class="ef-card-body"><div class="ef-card-when" id="pv-when"></div><div class="ef-card-title" id="pv-title"></div><div class="ef-card-meta" id="pv-meta"></div></div></div>' +
-        '<div class="ef-lbl ef-lbl2">Ready to publish?</div><ul class="ef-chk" id="checklist"></ul>' +
+        '<div class="sx-nearly" id="nearly" hidden></div>' +
+        '<p class="muted small sx-nopic" id="nopic" hidden>No picture yet. It’s fine to publish without one, but a picture helps people notice it.</p>' +
         '<div class="notice error" id="err" hidden></div>' +
-        '<div class="ef-actions">' +
+        '<div class="ef-actions sx-acts">' +
         (published
           ? '<button class="btn primary" type="submit" data-go="save">Save changes</button>'
-          : '<button class="btn" type="submit" data-go="save">Save draft</button><button class="btn primary" type="submit" data-go="publish" id="publish-btn">Publish</button>') +
-        '</div><p class="muted small ef-foot" id="ef-foot"></p>' +
-        // Saves first, then opens the designer filled in from this event.
-        '<div class="ef-lbl ef-lbl2">Poster or banner</div>' +
-        '<button class="btn ef-design" type="submit" data-go="design">Make a poster or banner</button>' +
-        '<p class="muted small ef-foot">Saves ' +
-        (published ? 'your changes' : 'it as a draft') +
-        ', then Dayli Designer designs one with this event’s details filled in.</p>' +
+          : '<button class="btn primary" type="submit" data-go="publish" id="publish-btn">Publish</button>') +
+        '</div>' +
+        (published ? '' : '<p class="ef-foot sx-draft"><button type="submit" class="linkish" data-go="save">Save as draft</button></p>') +
         '</aside></form></div>',
     );
     var form = $('#event-form');
@@ -2742,23 +2858,101 @@
     var coverFile = null;
     var endsTouched = !!ev.ends_at;
     var zoom = 16;
+    var rows = hadTickets ? null : [{ name: '', price: '', places: '' }];
+    var placedFor = ev.lat != null ? where0 : null;
 
+    function drawRows() {
+      var box = $('#tk-rows');
+      if (!box || !rows) return;
+      box.innerHTML = rows
+        .map(function (r, i) {
+          return (
+            '<div class="sx-tk"><input type="text" maxlength="60" data-row="' + i + '" data-k="name" placeholder="' + (i ? 'e.g. Guest' : 'e.g. Entry') + '" value="' + esc(r.name) + '" />' +
+            '<input type="text" inputmode="decimal" data-row="' + i + '" data-k="price" placeholder="Free" value="' + esc(r.price) + '" />' +
+            '<input type="number" min="1" data-row="' + i + '" data-k="places" placeholder="Any" value="' + esc(r.places) + '" />' +
+            (rows.length > 1 ? '<button type="button" class="linkish sx-x" data-row-remove="' + i + '" aria-label="Remove">×</button>' : '<span></span>') +
+            '</div>'
+          );
+        })
+        .join('');
+      $$('[data-row]', box).forEach(function (el) {
+        el.oninput = function () {
+          rows[Number(el.dataset.row)][el.dataset.k] = el.value;
+          syncPreview();
+        };
+      });
+      $$('[data-row-remove]', box).forEach(function (b) {
+        b.onclick = function () {
+          rows.splice(Number(b.dataset.rowRemove), 1);
+          drawRows();
+          syncPreview();
+        };
+      });
+    }
+    // Pounds typed -> pence; '' or 'free' is 0; NaN when it doesn't read.
+    function penceOfText(v) {
+      v = String(v || '').trim().replace(/^£/, '');
+      if (!v || /^free$/i.test(v)) return 0;
+      var n = Number(v);
+      return isNaN(n) || n < 0 ? NaN : Math.round(n * 100);
+    }
+    function rowsText() {
+      if (!rows) return fmtPrice(ev);
+      var prices = rows.map(function (r) {
+        return penceOfText(r.price);
+      }).filter(function (x) {
+        return !isNaN(x);
+      });
+      if (!prices.length) return 'Tickets';
+      var lo = Math.min.apply(null, prices);
+      var hi = Math.max.apply(null, prices);
+      var gbp = function (p) {
+        return '£' + (p / 100).toFixed(2).replace('.00', '');
+      };
+      if (!hi) return 'Free';
+      if (!lo) return 'Free, or ' + gbp(hi);
+      return lo === hi ? gbp(lo) : 'From ' + gbp(lo);
+    }
     function priceText() {
+      if (!mode) return 'Entry';
       if (mode === 'none') return 'Free';
-      if (mode === 'dayli') return ev.ticketing === 'dayli' ? fmtPrice(ev) : 'Tickets on Dayli';
+      if (mode === 'dayli') return rowsText();
       var amount = parseFloat($('[name=price]').value);
       return isNaN(amount) ? 'Tickets' : fmtPrice({ is_free: false, price_from_pence: Math.round(amount * 100), currency: $('[name=currency]').value || 'GBP' });
     }
-    // The words on the Publish button and under it.
-    function syncButtons() {
-      var pub = $('#publish-btn');
-      var needsTickets = mode === 'dayli' && ev.ticketing !== 'dayli';
-      if (pub) pub.textContent = needsTickets ? 'Next: tickets' : 'Publish';
-      $('#ef-foot').textContent = published
-        ? ''
-        : needsTickets
-          ? 'Set up the tickets next, then publish from there or from Events.'
-          : 'Publishing puts it in Discover for people nearby.';
+    function catLine() {
+      var line = $('#cat-line');
+      var title = $('[name=title]').value.trim();
+      if (!title && !catByHand) {
+        line.textContent = 'Dayli picks the type from the title. You can change it.';
+        return;
+      }
+      line.innerHTML = 'Type: <b>' + esc(catName($('[name=category]').value)) + '</b>' + (catByHand ? '' : ', picked by Dayli') + ' · <a href="#" id="cat-change">change</a>';
+      $('#cat-change').onclick = function (e) {
+        e.preventDefault();
+        openMore();
+        $('#cats-f').scrollIntoView({ block: 'center', behavior: 'smooth' });
+      };
+    }
+    function setCategory(key, byHand) {
+      $('[name=category]').value = key;
+      $$('[data-cat]').forEach(function (x) {
+        x.classList.toggle('on', x.dataset.cat === key);
+      });
+      if (byHand) catByHand = true;
+    }
+    function missing() {
+      var out = [];
+      var tzNow = $('[name=timezone]').value;
+      var iso = zonedToIso($('[name=starts_date]').value, $('[name=starts_time]').value, tzNow);
+      if (!$('[name=title]').value.trim()) out.push('A title');
+      if (!iso) out.push('The date and start time');
+      else if (new Date(iso).getTime() <= Date.now()) out.push('A date in the future');
+      if ($('[name=lat]').value === '' || $('[name=lon]').value === '') out.push('Where it is');
+      if (!mode) out.push('How people get in (Entry)');
+      if (mode === 'external' && !$('[name=ticket_url]').value.trim()) out.push('The ticket link');
+      if (!isVerified()) out.push('Confirm your email (we sent you a link)');
+      return out;
     }
     function syncPreview() {
       var title = $('[name=title]').value.trim();
@@ -2778,38 +2972,35 @@
           .replace(/\s/g, '');
         whenText = (day.replace(',', '') + ' · ' + time).toUpperCase();
       }
-      $('#pv-when').textContent = whenText || 'DATE AND TIME';
-      $('#pv-meta').textContent = [venue || 'Venue', priceText()].join(' · ');
+      $('#pv-when').textContent = whenText || 'DATE · TIME';
+      var placed = $('[name=lat]').value !== '';
+      $('#pv-meta').textContent = [venue || (placed ? $('[name=address]').value.split(',')[0] : 'Venue'), priceText()].join(' · ');
       $('#tz-label').textContent = (tzNow.split('/').pop() || tzNow).replace(/_/g, ' ') + ' time';
-      var hasPlace = $('[name=lat]').value !== '' && $('[name=lon]').value !== '';
-      var future = when && when.getTime() > Date.now();
+      if (!catByHand) {
+        var g = guessCategory(title);
+        setCategory(g || (editing ? category : 'other'));
+      }
+      catLine();
+      var miss = missing();
+      var touched = !!(title || $('[name=starts_date]').value || $('[name=where]').value.trim() || mode);
+      var nb = $('#nearly');
+      if (miss.length && touched && !published) {
+        nb.innerHTML =
+          '<b>Nearly there.</b> ' + (miss.length === 1 ? 'One thing to add:' : miss.length + ' things to add:') +
+          '<ul>' + miss.map(function (m) {
+            return '<li>' + esc(m) + '</li>';
+          }).join('') + '</ul>';
+        nb.hidden = false;
+      } else nb.hidden = true;
       var hasCover = !!(coverFile || $('[name=cover_image_path]').value);
-      var words = $('[name=description]').value.trim().split(/\s+/).filter(Boolean).length;
-      var ticket = $('[name=ticket_url]').value.trim();
-      var items = [
-        [!!title && hasCover, 'Title and picture'],
-        [!!future, 'Date and time'],
-        [hasPlace, 'Place on the map'],
-        [words >= 30, 'Description of 30+ words'],
-      ];
-      if (mode === 'external') items.push([!!ticket, 'Ticket link']);
-      if (mode === 'dayli') items.push([ev.ticketing === 'dayli', 'Tickets set up']);
-      if (!isVerified()) items.push([false, 'Email confirmed']);
-      $('#checklist').innerHTML = items
-        .map(function (it) {
-          return '<li class="' + (it[0] ? 'ok' : '') + '"><i></i>' + esc(it[1]) + '</li>';
-        })
-        .join('');
-      syncButtons();
+      $('#nopic').hidden = hasCover || !title || published;
     }
     function showMap() {
       var lat = parseFloat($('[name=lat]').value);
       var lon = parseFloat($('[name=lon]').value);
       var box = $('#po-map');
       if (isNaN(lat) || isNaN(lon)) {
-        box.onclick = null;
-        box.innerHTML = '<div class="po-map-empty">Type the address and press <b>Find on map</b>.<br />People find events by place, so it needs a pin before it’s published.</div>';
-        $('#map-hint').textContent = '';
+        $('#map-wrap').hidden = true;
         return;
       }
       drawMap(box, lat, lon, zoom, function (nlat, nlon, z) {
@@ -2821,14 +3012,75 @@
       });
       $('#map-hint').textContent = 'Not quite right? Click the map where the entrance is.';
     }
+    function geoFound() {
+      var st = $('#geo-status');
+      st.innerHTML = 'Found on the map. <a href="#" id="map-toggle">' + ($('#map-wrap').hidden ? 'Show map' : 'Hide map') + '</a>';
+      st.classList.remove('bad');
+      $('#map-toggle').onclick = function (e) {
+        e.preventDefault();
+        var w = $('#map-wrap');
+        w.hidden = !w.hidden;
+        if (!w.hidden) showMap();
+        geoFound();
+      };
+    }
+    function findPlace() {
+      var text = $('[name=where]').value.trim();
+      var st = $('#geo-status');
+      var parts = splitWhere(text);
+      $('[name=venue_name]').value = parts.venue;
+      $('[name=address]').value = parts.address;
+      if (!text) {
+        $('[name=lat]').value = '';
+        $('[name=lon]').value = '';
+        st.textContent = 'We find it on the map so people nearby see it.';
+        placedFor = null;
+        syncPreview();
+        return;
+      }
+      if (text === placedFor && $('[name=lat]').value !== '') return geoFound();
+      $('[name=lat]').value = '';
+      $('[name=lon]').value = '';
+      st.textContent = 'Finding it on the map…';
+      syncPreview();
+      geocode(parts.address || text, parts.venue).then(
+        function (found) {
+          if ($('[name=where]').value.trim() !== text) return;
+          if (!found) {
+            st.textContent = 'We couldn’t find that. Add the town or postcode.';
+            st.classList.add('bad');
+            return;
+          }
+          $('[name=lat]').value = found.lat.toFixed(6);
+          $('[name=lon]').value = found.lon.toFixed(6);
+          placedFor = text;
+          zoom = 16;
+          geoFound();
+          if (!$('#map-wrap').hidden) showMap();
+          syncPreview();
+        },
+        function () {
+          st.textContent = 'The map service didn’t answer. Try again in a moment.';
+          st.classList.add('bad');
+        },
+      );
+    }
+    function openMore() {
+      $('#more-box').hidden = false;
+      $('#more-open').hidden = true;
+    }
     form.oninput = syncPreview;
     form.onchange = syncPreview;
+    $('[name=where]').addEventListener('change', findPlace);
+    $('[name=where]').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        findPlace();
+      }
+    });
     $$('[data-cat]').forEach(function (b) {
       b.onclick = function () {
-        $$('[data-cat]').forEach(function (x) {
-          x.classList.toggle('on', x === b);
-        });
-        $('[name=category]').value = b.dataset.cat;
+        setCategory(b.dataset.cat, true);
         syncPreview();
       };
     });
@@ -2838,23 +3090,54 @@
         $$('[data-mode]').forEach(function (x) {
           x.classList.toggle('on', x === b);
         });
+        $('#entry-pick').hidden = true;
+        $('#none-fields').hidden = mode !== 'none';
+        $('#dayli-fields').hidden = mode !== 'dayli';
         $('#ext-fields').hidden = mode !== 'external';
-        $('#dayli-note').hidden = mode !== 'dayli';
         syncPreview();
       };
     });
+    var tkAdd = $('#tk-add');
+    if (tkAdd)
+      tkAdd.onclick = function (e) {
+        e.preventDefault();
+        rows.push({ name: '', price: '', places: '' });
+        drawRows();
+        var ins = $$('#tk-rows [data-k=name]');
+        if (ins.length) ins[ins.length - 1].focus();
+      };
+    $('#more-open').onclick = openMore;
+    $('#more-hide').onclick = function (e) {
+      e.preventDefault();
+      $('#more-box').hidden = true;
+      $('#more-open').hidden = false;
+    };
+    $('#end-add').onclick = function (e) {
+      e.preventDefault();
+      syncEnd();
+      $('#end-box').hidden = false;
+      this.hidden = true;
+    };
+    $('#rep-add').onclick = function (e) {
+      e.preventDefault();
+      $('#rep-wrap').hidden = false;
+      this.hidden = true;
+      var sel = $('[name=repeat]');
+      sel.value = 'weekly';
+      sel.onchange();
+    };
     $('#tz-change').onclick = function (e) {
       e.preventDefault();
       $('#tz-pick').hidden = false;
       this.parentNode.hidden = true;
       $('[name=timezone]').focus();
     };
-    // End follows the start by two hours until someone changes it by hand.
+    // End follows the start by three hours until someone changes it by hand.
     function syncEnd() {
       var tzNow = $('[name=timezone]').value;
       var iso = zonedToIso($('[name=starts_date]').value, $('[name=starts_time]').value, tzNow);
       if (!iso || endsTouched) return;
-      var end = isoToZoned(new Date(new Date(iso).getTime() + 2 * 3600000).toISOString(), tzNow);
+      var end = isoToZoned(new Date(new Date(iso).getTime() + 3 * 3600000).toISOString(), tzNow);
       $('[name=ends_date]').value = end.date;
       $('[name=ends_time]').value = end.time;
     }
@@ -2898,39 +3181,10 @@
       this.hidden = true;
       syncPreview();
     };
-    $('#geocode').onclick = function () {
-      var address = $('[name=address]').value.trim();
-      var venue = $('[name=venue_name]').value.trim();
-      var status = $('#geo-status');
-      if (!address) {
-        status.textContent = 'Type the address first.';
-        return;
-      }
-      var button = this;
-      setBusy(button, true, 'Looking…');
-      status.textContent = '';
-      geocode(address, venue).then(
-        function (found) {
-          setBusy(button, false);
-          if (!found) {
-            status.textContent = 'We couldn’t place that address. Add the town or postcode, or click the map.';
-            return;
-          }
-          $('[name=lat]').value = found.lat.toFixed(6);
-          $('[name=lon]').value = found.lon.toFixed(6);
-          status.textContent = 'Found.';
-          zoom = 16;
-          showMap();
-          syncPreview();
-        },
-        function () {
-          setBusy(button, false);
-          status.textContent = 'The map service didn’t answer. Try again.';
-        },
-      );
-    };
     if (cover) $('#pv-pic').style.backgroundImage = 'url("' + cover + '")';
-    showMap();
+    if (placedFor) geoFound();
+    else $('#geo-status').textContent = where0 ? 'Not on the map yet. Press Enter to find it.' : 'We find it on the map so people nearby see it.';
+    drawRows();
     syncPreview();
     wireRepeat();
 
@@ -2944,12 +3198,27 @@
       };
       var title = v('title');
       if (!title) return showError(err, 'Give the event a title.');
+      var miss = missing().filter(function (m) {
+        return !/^Confirm your email/.test(m);
+      });
+      if (publish && miss.length) {
+        showError(err, 'Nearly there: add ' + miss[0].charAt(0).toLowerCase() + miss[0].slice(1) + ', or save it as a draft.');
+        if (/Where/.test(miss[0])) $('[name=where]').focus();
+        return;
+      }
+      var saveMode = mode || 'none';
       var tzNow = v('timezone');
+      if (!v('starts_date') || !v('starts_time')) return showError(err, 'Enter the date and when it starts.');
       var startsAt = zonedToIso(v('starts_date'), v('starts_time'), tzNow);
-      var endsAt = zonedToIso(v('ends_date'), v('ends_time'), tzNow);
       if (!startsAt) return showError(err, 'Enter when it starts.');
+      if (!endsTouched || !v('ends_date') || !v('ends_time')) syncEnd();
+      var endsAt = zonedToIso(v('ends_date'), v('ends_time'), tzNow);
       if (!endsAt) return showError(err, 'Enter when it ends.');
-      if (new Date(endsAt) <= new Date(startsAt)) return showError(err, 'The end has to come after the start.');
+      if (new Date(endsAt) <= new Date(startsAt)) {
+        $('#end-box').hidden = false;
+        $('#end-add').hidden = true;
+        return showError(err, 'The end has to come after the start.');
+      }
       var tags = v('tags')
         .split(',')
         .map(function (t) {
@@ -2957,14 +3226,14 @@
         })
         .filter(Boolean);
       if (tags.length > 8) return showError(err, 'Up to 8 tags, please.');
-      var repeat = readRepeat(mode);
+      var repeat = readRepeat(saveMode);
       if (repeat && repeat.error) return showError(err, repeat.error);
       var repeatDays = repeat ? repeat.days : null;
       var inSeries = editing && !!ev._series;
       var madeDates = 0;
       var pence = null;
       var ticket = '';
-      if (mode === 'external') {
+      if (saveMode === 'external') {
         var amount = v('price') === '' ? NaN : parseFloat(v('price'));
         if (v('price') !== '' && (isNaN(amount) || amount < 0)) return showError(err, 'The “from” price doesn’t look right.');
         pence = isNaN(amount) ? null : Math.round(amount * 100);
@@ -2974,15 +3243,40 @@
           else return showError(err, 'The ticket link must start with http:// or https://.');
         }
       }
+      // Tickets typed in here: checked now, saved once the event is.
+      var newTypes = null;
+      var paidTypes = false;
+      if (saveMode === 'dayli' && rows) {
+        var filled = rows.filter(function (r) {
+          return r.name.trim() || r.price.trim() || r.places.trim();
+        });
+        if (!filled.length) filled = [{ name: '', price: '', places: '' }];
+        newTypes = [];
+        for (var i = 0; i < filled.length; i++) {
+          var r = filled[i];
+          var name = r.name.trim() || (filled.length === 1 ? 'Entry' : '');
+          if (!name) return showError(err, 'Give each ticket a name, like Members or Guest.');
+          var pp = penceOfText(r.price);
+          if (isNaN(pp)) return showError(err, 'The price for ' + name + ' doesn’t look right.');
+          if (pp > 0 && pp < 50) return showError(err, 'A paid ticket must be at least 50p (' + name + ').');
+          var qty = r.places.trim() === '' ? null : parseInt(r.places, 10);
+          if (qty !== null && (isNaN(qty) || qty < 1)) return showError(err, 'Places must be a whole number (' + name + ').');
+          if (pp > 0) paidTypes = true;
+          newTypes.push({ name: name.slice(0, 60), price_pence: pp, pay_what_you_like: false, quantity: qty, max_per_order: 10, description: '', access_code: '' });
+        }
+      }
       var lat = v('lat') === '' ? null : parseFloat(v('lat'));
       var lon = v('lon') === '' ? null : parseFloat(v('lon'));
-      var capacity = v('capacity') === '' ? null : parseInt(v('capacity'), 10);
-      if (capacity !== null && (isNaN(capacity) || capacity < 1)) return showError(err, 'Capacity must be a whole number above 0.');
+      var capacity = ev.capacity == null ? null : ev.capacity;
+      if (saveMode === 'none') {
+        capacity = v('capacity') === '' ? null : parseInt(v('capacity'), 10);
+        if (capacity !== null && (isNaN(capacity) || capacity < 1)) return showError(err, 'Places must be a whole number above 0.');
+      }
       var minAge = v('min_age') === '' ? null : parseInt(v('min_age'), 10);
       if (minAge !== null && (isNaN(minAge) || minAge < 0 || minAge > 99)) return showError(err, 'Minimum age must be between 0 and 99.');
 
       var button = e.submitter && e.submitter.form === form ? e.submitter : $('button[type=submit]', form);
-      setBusy(button, true, publish ? 'Publishing…' : design ? 'Saving, then designing…' : 'Saving…');
+      setBusy(button, true, publish ? 'Publishing…' : design ? 'Saving…' : 'Saving…');
       var upload = Promise.resolve($('[name=cover_image_path]').value || null);
       if (coverFile) upload = uploadCover(coverFile);
       var savedCover = null;
@@ -2990,7 +3284,11 @@
         .then(function (coverPath) {
           savedCover = coverPath;
           return checkLinks(
-            [title, v('description'), v('venue_name'), v('address'), v('accessibility'), tags.join(' ')],
+            [title, v('description'), v('venue_name'), v('address'), v('accessibility'), tags.join(' ')].concat(
+              (newTypes || []).map(function (t) {
+                return t.name;
+              }),
+            ),
             coverPath ? [coverPath] : [],
           ).then(function () {
             return coverPath;
@@ -3015,20 +3313,30 @@
             accessibility: v('accessibility') || null,
           };
           // With Dayli tickets the price comes from the tickets themselves.
-          if (mode !== 'dayli') {
-            payload.is_free = mode === 'none' || pence === null;
-            payload.price_from_pence = mode === 'none' ? null : pence;
+          if (saveMode !== 'dayli') {
+            payload.is_free = saveMode === 'none' || pence === null;
+            payload.price_from_pence = saveMode === 'none' ? null : pence;
             payload.currency = v('currency') || 'GBP';
-            payload.ticket_url = mode === 'external' ? ticket || null : null;
+            payload.ticket_url = saveMode === 'external' ? ticket || null : null;
           }
           if (editing) payload.id = ev.id;
           return rpc('public_event_save', { p: payload });
         })
         .then(function (saved) {
           var id = (saved && saved.id) || ev.id;
-          return rpc('public_event_ticketing_set', { p_id: id, p_mode: mode }).then(function () {
-            return saved;
-          });
+          return rpc('public_event_ticketing_set', { p_id: id, p_mode: saveMode })
+            .then(function () {
+              return newTypes ? rpc('organiser_ticket_types_save', { p_event: id, p_types: newTypes, p_settings: {} }) : null;
+            })
+            .then(function () {
+              if (newTypes) {
+                hadTickets = true;
+                rows = null;
+                ev.ticketing = 'dayli';
+              }
+              ev.id = id;
+              return saved;
+            });
         })
         .then(function (saved) {
           // Repeating: the later dates are made, moved or taken away, and
@@ -3057,13 +3365,10 @@
           }
           var id = (saved && saved.id) || ev.id;
           if (design) {
-            toast(editing ? 'Saved. Now your poster.' : 'Saved as a draft. Now your poster.');
+            toast(editing ? 'Saved. Now your picture.' : 'Saved as a draft. Now your picture.');
             return go('#/designs/new?event=' + encodeURIComponent(id));
           }
-          if (mode === 'dayli' && ev.ticketing !== 'dayli') {
-            toast('Saved. Now the tickets.');
-            return go('#/tickets/' + id);
-          }
+          var stripeNeeded = paidTypes && !(state.organiser && state.organiser.stripe_ready);
           if (publish) {
             if (!isVerified()) {
               toast('Saved. Confirm your email to publish.');
@@ -3075,23 +3380,27 @@
                 return repeatDays ? rpc('public_event_series_apply', { p_id: id }) : null;
               })
               .then(
-              function () {
-                setBusy(button, false);
-                state.justPublished = id;
-                go(afterEventSave());
-              },
-              function (ex) {
-                // Saved, but not published (something is missing): say what, from its edit page.
-                setBusy(button, false);
-                toast('Saved as a draft: ' + friendly(ex));
-                go('#/events/' + id);
-              },
-            );
+                function () {
+                  setBusy(button, false);
+                  if (stripeNeeded) {
+                    toast('Published. Connect Stripe so the paid tickets go on sale.');
+                    return go('#/tickets/' + id);
+                  }
+                  state.justPublished = id;
+                  go(afterEventSave());
+                },
+                function (ex) {
+                  // Saved, but not published (something is missing): say what, from its edit page.
+                  setBusy(button, false);
+                  toast('Saved as a draft: ' + friendly(ex));
+                  go('#/events/' + id);
+                },
+              );
           }
           if (repeatDays && madeDates) toast('Saved, with ' + madeDates + ' more ' + (madeDates === 1 ? 'date' : 'dates') + ' over the next six weeks.');
           else if (editing) toast('Saved.');
           else if (saved && saved.lat != null) toast('Saved as a draft. Publish it when you’re ready.');
-          else toast('Saved as a draft. Add the place before publishing.');
+          else toast('Saved as a draft. Add where it is before publishing.');
           go(afterEventSave());
         })
         .catch(function (ex) {
@@ -3297,6 +3606,15 @@
   }
 
   if (/[?&]reset=1/.test(location.search)) state.recovery = true;
+  (function () {
+    var ref = window.DayliPromote && window.DayliPromote.logic.refFromSearch(location.search);
+    if (!ref) return;
+    try {
+      localStorage.setItem(REF_KEY, ref);
+    } catch (e) {
+      /* private mode: the link just doesn't count */
+    }
+  })();
 
   sb.auth.onAuthStateChange(function (event, session) {
     // Supabase asks that we don't call it from inside this callback.

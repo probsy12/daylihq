@@ -5,8 +5,10 @@
  *
  * DayliLive.show(ev, opts)
  *   ev     { title, slug, venue_name, starts_at, ends_at, timezone }
- *   opts   { site, esc, toast, copyText, when(ev), fresh }
+ *   opts   { site, esc, toast, copyText, when(ev), fresh, next }
  *          fresh: just published (otherwise opened again from Share)
+ *          next: [{ href, title, sub }] next steps, shown instead of where
+ *                people find it when just published
  */
 window.DayliLive = (function () {
   'use strict';
@@ -89,11 +91,20 @@ window.DayliLive = (function () {
       (qr
         ? '<div class="lv-qr"><img src="' + qr + '" alt="QR code for the event page" /><div><b>QR code for posters and flyers</b><small>Scans straight to the event page. <button type="button" class="linkish" data-lv="qr">Download</button></small></div></div>'
         : '') +
-      '</div><div class="lv-where"><h3>Where people find it in the Dayli app</h3><p>It’s on Dayli now: no need to do anything else.</p>' +
+      '</div><div class="lv-where">' +
+      (opts.fresh && opts.next && opts.next.length
+        ? '<h3>What happens now</h3><p>It’s on Dayli now. People nearby see it in the app, and the link works for anyone, app or not.</p><div class="lv-next">' +
+          opts.next
+            .map(function (n) {
+              return '<a class="btn lv-nx" href="' + esc(n.href) + '"><b>' + esc(n.title) + '</b><span>' + esc(n.sub) + '</span></a>';
+            })
+            .join('') +
+          '</div>'
+        : '<h3>Where people find it in the Dayli app</h3><p>It’s on Dayli now: no need to do anything else.</p>' +
       step(ICON.search, 'Discover', (ev.venue_name ? 'People near ' + ev.venue_name : 'People nearby') + ' see it, and anyone can search for it by name.', 'Events tab › Discover', esc) +
       step(ICON.follow, 'Following', 'People who follow you see it with your other events.', 'Events tab › Following', esc) +
       step(ICON.ticket, 'Your tickets and calendar', 'Once someone says they’re going or buys a ticket, it’s on their calendar and in Your tickets.', 'Events tab › Your tickets', esc) +
-      step(ICON.web, 'Without the app', 'The link above opens the event page for anyone, and they can buy tickets there too.', '', esc) +
+      step(ICON.web, 'Without the app', 'The link above opens the event page for anyone, and they can buy tickets there too.', '', esc)) +
       '</div></div><button type="button" class="btn primary lv-done" data-lv="done">Done</button></div>';
     document.body.appendChild(box);
 

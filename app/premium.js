@@ -1,8 +1,10 @@
 /* Dayli admin: Dayli Plus. Plain browser JavaScript, no build.
  * The Premium tab of the admin pages (#/admin?tab=premium): the on/off
- * switch, how long founders keep Plus, the free limits, who has which plan,
- * and giving someone Plus. Numbers from admin_premium() in
- * supabase/migrations/20261031000700_premium.sql. */
+ * switch, the founder places (the first 500 accounts get Plus free for 12
+ * months from their sign-up), the free limits, who has which plan, and
+ * giving someone Plus. Numbers from admin_premium() in
+ * supabase/migrations/20270121000100_plus_founders_purchases.sql. Only
+ * admins see how many founder places are used. */
 window.DayliPremium = function (ctx, ui) {
   'use strict';
   var esc = ctx.esc;
@@ -16,7 +18,7 @@ window.DayliPremium = function (ctx, ui) {
   var root = null;
 
   var PLAN = {
-    founder: 'Founders (Plus free)',
+    founder: 'Founders (Plus free for now)',
     plus: 'Dayli Plus',
     family: 'Plus Family (payers)',
     family_member: 'Plus Family (shared)',
@@ -51,8 +53,8 @@ window.DayliPremium = function (ctx, ui) {
       (on ? '<span class="tag ok">on</span>' : '<span class="tag plain">off</span>') +
       '</h3><p class="sub">' +
       (on
-        ? 'Free accounts have the free limits and see Dayli Plus in the app. On since ' + esc(day(d.first_enabled_at)) + '.'
-        : 'Everyone has everything and nobody sees a price. Switching it on applies the free limits and shows Dayli Plus in the app, on every phone the next time Dayli opens.') +
+        ? 'Free accounts have the free limits and see Dayli Plus in the app.'
+        : 'Everyone has everything and nobody sees a price. Switching it on applies the free limits and shows Dayli Plus in the app, on every phone the next time Dayli opens. Switch it on once a purchase has worked in TestFlight (docs/PLUS-PURCHASES.md).') +
       '</p></div><button type="button" class="btn ' +
       (on ? '' : 'primary') +
       '" id="pr-toggle">' +
@@ -60,25 +62,20 @@ window.DayliPremium = function (ctx, ui) {
       '</button></div></div>' +
       '<div class="grid g4">' +
       kpi('People', fmtN(d.people), '') +
-      kpi(on ? 'Founders' : 'Would be founders', fmtN(on ? by.founder : d.founders), '<span class="tag plain">' + (d.founders_until ? 'Plus free until ' + esc(day(d.founders_until)) : 'Plus free for life') + '</span>') +
+      kpi('Founder places used', fmtN(d.founder_places_used) + ' / ' + fmtN(d.founders_limit), '<span class="tag plain">' + fmtN(d.founders_now) + ' with free Plus now</span>') +
       kpi('Subscribed', fmtN(n(by.plus) + n(by.family)), '<span class="tag plain">' + fmtN(by.family_member) + ' through a family</span>') +
       kpi('Free plan', fmtN(on ? by.free : 0), '<span class="tag plain">' + (on ? 'have the limits' : 'nobody until it is on') + '</span>') +
       '</div>' +
       '<div class="grid g2">' +
       card(
         'Settings',
-        'Founders are everyone who joined before Dayli Plus was first switched on.',
+        'The first accounts are founders, with Plus free for some months from their own sign-up (Dayli\'s own accounts and guides don\'t count). A new account takes a place while there is one left; changes apply to places given from now on. Nobody but admins sees how many are used.',
         '<form id="pr-form">' +
-          '<label class="field"><span>Founders keep Plus</span><select name="founders"><option value="life"' +
-          (d.founders_until ? '' : ' selected') +
-          '>For life</option><option value="until"' +
-          (d.founders_until ? ' selected' : '') +
-          '>Until a date</option></select></label>' +
-          '<label class="field" id="pr-until-row"' +
-          (d.founders_until ? '' : ' hidden') +
-          '><span>Until</span><input type="date" name="until" value="' +
-          esc(d.founders_until || '') +
-          '" /></label>' +
+          '<div class="two"><label class="field"><span>Founder places (first accounts)</span><input type="number" name="limit" min="0" value="' +
+          esc(String(d.founders_limit)) +
+          '" /></label><label class="field"><span>Months of free Plus</span><input type="number" name="months" min="1" max="120" value="' +
+          esc(String(d.founder_months)) +
+          '" /></label></div>' +
           '<div class="two"><label class="field"><span>Free Ask Dayli a day</span><input type="number" name="ask" min="0" value="' +
           esc(String(d.free_ask_per_day)) +
           '" /></label><label class="field"><span>Free scans a month</span><input type="number" name="scans" min="0" value="' +
@@ -130,17 +127,17 @@ window.DayliPremium = function (ctx, ui) {
                 })
                 .join('') +
               '</table>'
-          : '<p class="muted small">None yet. Buying arrives with the next App Store and Play build.</p>',
+          : '<p class="muted small">None yet. Purchases in the app arrive here from RevenueCat.</p>',
       );
     bind(d);
   }
 
   function save(d, enabled) {
     var f = $('#pr-form');
-    var until = f.founders.value === 'until' ? f.until.value || null : null;
     return rpc('admin_premium_save', {
       p_enabled: enabled,
-      p_founders_until: until,
+      p_founders_limit: Number(f.limit.value),
+      p_founder_months: Number(f.months.value),
       p_ask_per_day: Number(f.ask.value),
       p_scans_per_month: Number(f.scans.value),
     });
@@ -148,9 +145,6 @@ window.DayliPremium = function (ctx, ui) {
 
   function bind(d) {
     var f = $('#pr-form');
-    f.founders.onchange = function () {
-      $('#pr-until-row').hidden = this.value !== 'until';
-    };
     f.onsubmit = function (e) {
       e.preventDefault();
       save(d, !!d.enabled).then(
@@ -166,7 +160,7 @@ window.DayliPremium = function (ctx, ui) {
     $('#pr-toggle').onclick = function () {
       var turnOn = !d.enabled;
       var msg = turnOn
-        ? 'Switch Dayli Plus on? ' + fmtN(d.founders) + ' people who joined before now become founders with Plus free. New people get the free limits.'
+        ? 'Switch Dayli Plus on? Founders keep Plus free until their months end (' + fmtN(d.founders_now) + ' people now); everyone else gets the free limits unless they subscribe.'
         : 'Switch Dayli Plus off? Everyone gets everything again, and the app stops showing prices.';
       if (!confirm(msg)) return;
       save(d, turnOn).then(

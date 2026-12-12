@@ -1,12 +1,13 @@
 /* Dayli for organisers: selling tickets through Dayli. Plain browser
  * JavaScript, no build.
  *   #/payouts           connect Stripe (where ticket money is paid), and each event's tickets
- *   #/tickets/<event>   setting tickets up (step by step the first time), then
- *                       ticket types, releases, codes, the fee, orders and refunds
+ *   #/tickets/<event>   one page: how it's going, the tickets (each edited in a
+ *                       small popup), sale settings, and who's going (check in,
+ *                       resend tickets, refund)
  *   #/checkin/<event>   the door: scan or type ticket codes
  * Admin: the Tickets tab (who may sell, the booking fee, the takings).
  * Data from supabase/migrations/20261101000100_tickets.sql and the
- * stripe-connect, ticket-refund Edge Functions. */
+ * stripe-connect, ticket-refund, ticket-resend Edge Functions. */
 window.DayliTickets = function (ctx) {
   'use strict';
   var esc = ctx.esc;
@@ -53,7 +54,7 @@ window.DayliTickets = function (ctx) {
   function eventTitle(id) {
     return sb
       .from('public_events')
-      .select('id, title, status, starts_at')
+      .select('id, title, status, starts_at, timezone')
       .eq('id', id)
       .maybeSingle()
       .then(function (r) {
@@ -89,7 +90,7 @@ window.DayliTickets = function (ctx) {
           sb.from('organisers').select('can_sell_tickets, stripe_account_id, stripe_ready').eq('user_id', ctx.uid()).maybeSingle(),
           sb
             .from('public_events')
-            .select('id, title, status, starts_at')
+            .select('id, title, status, starts_at, timezone')
             .eq('organiser_id', ctx.uid())
             .order('starts_at', { ascending: false })
             .limit(50),
@@ -209,17 +210,10 @@ window.DayliTickets = function (ctx) {
       });
   }
 
-  // --- One event's tickets ---------------------------------------------------------------------
-  // The first time: a few questions, one at a time (the setup steps). After
-  // that, and for "set it up myself": the Tickets screen, with what one ticket
-  // costs the buyer and earns the organiser always on show.
+  // --- One event's tickets: small helpers ----------------------------------------------------
 
   function money(pence) {
     return '£' + (Number(pence || 0) / 100).toFixed(2);
-  }
-  function moneyRound(pence) {
-    var p = Number(pence || 0);
-    return p >= 10000 ? '£' + Math.round(p / 100).toLocaleString('en-GB') : money(p);
   }
   function penceOf(v) {
     v = String(v == null ? '' : v).replace(/[£,\s]/g, '');
@@ -247,700 +241,710 @@ window.DayliTickets = function (ctx) {
   function whenText(v) {
     return v ? new Date(v).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
   }
-  function feeOn(pence, s) {
-    return pence > 0 ? Math.round((pence * Number(s.fee_percent)) / 100) + Number(s.fee_fixed_pence) : 0;
-  }
   function cleanCode(v) {
     return String(v || '').replace(/\s/g, '').toUpperCase();
   }
 
-  // The tickets as the screen edits them ("plan"), from and to the server's types.
-  function blankPlan() {
-    return {
-      mode: 'paid',
-      absorb: false,
-      capacity: null,
-      maxPer: 10,
-      description: '',
-      salesStart: '',
-      salesEnd: '',
-      code: '',
-      releasesOn: false,
-      main: { id: null, name: 'General admission', price: null, quantity: null, sold: 0 },
-      releases: [],
-      others: [],
-    };
-  }
-  function planFrom(s) {
-    var p = blankPlan();
-    p.absorb = !!s.fee_absorbed;
-    p.capacity = s.capacity || null;
-    var types = (s.types || []).filter(function (t) {
-      return !t.hidden;
-    });
-    if (!types.length) return p;
-    var byId = {};
-    var child = {};
-    types.forEach(function (t) {
-      byId[t.id] = t;
-    });
-    types.forEach(function (t) {
-      if (t.after_type && byId[t.after_type]) child[t.after_type] = t;
-    });
-    var item = function (t) {
-      return {
-        id: t.id,
-        name: t.name,
-        price: t.price_pence,
-        quantity: t.quantity,
-        sold: Number(t.sold || 0),
-        code: t.access_code || '',
-        opens: t.after_type && t.sales_start ? localInput(t.sales_start) : '',
-      };
-    };
-    var head = types.filter(function (t) {
-      return child[t.id] && !(t.after_type && byId[t.after_type]);
-    })[0];
-    var used = {};
-    var lead;
-    if (head) {
-      p.releasesOn = true;
-      lead = head;
-      for (var c = head; c && !used[c.id]; c = child[c.id]) {
-        used[c.id] = true;
-        p.releases.push(item(c));
-      }
-      p.main = null;
-    }
-    var rest = types.filter(function (t) {
-      return !used[t.id];
-    });
-    if (!head) {
-      lead = rest.shift();
-      p.main = item(lead);
-      p.code = lead.access_code || '';
-    }
-    p.others = rest.map(item);
-    p.mode = lead.pay_what_you_like ? 'pwyl' : lead.price_pence ? 'paid' : 'free';
-    p.maxPer = lead.max_per_order || 10;
-    p.description = lead.description || '';
-    p.salesStart = localInput(lead.sales_start && !lead.after_type ? lead.sales_start : null);
-    var last = head ? byId[p.releases[p.releases.length - 1].id] : lead;
-    p.salesEnd = localInput(last.sales_end);
-    return p;
-  }
-  function toTypes(p) {
-    var out = [];
-    var end = fromLocal(p.salesEnd);
-    if (p.releasesOn && p.mode !== 'free') {
-      p.releases.forEach(function (r, i) {
-        var next = p.releases[i + 1];
-        out.push({
-          id: r.id || null,
-          name: r.name,
-          price_pence: r.price || 0,
-          pay_what_you_like: false,
-          quantity: r.quantity,
-          max_per_order: p.maxPer,
-          description: p.description,
-          access_code: '',
-          after: i ? i - 1 : null,
-          sales_start: i ? fromLocal(r.opens) : fromLocal(p.salesStart),
-          sales_end: next && next.opens ? fromLocal(next.opens) : end,
-        });
-      });
-    } else {
-      var m = p.main;
-      out.push({
-        id: m.id || null,
-        name: m.name,
-        price_pence: p.mode === 'free' ? 0 : m.price || 0,
-        pay_what_you_like: p.mode === 'pwyl',
-        quantity: m.quantity,
-        max_per_order: p.maxPer,
-        description: p.description,
-        access_code: p.code,
-        sales_start: fromLocal(p.salesStart),
-        sales_end: end,
-      });
-    }
-    p.others.forEach(function (o) {
-      out.push({
-        id: o.id || null,
-        name: o.name,
-        price_pence: o.price || 0,
-        pay_what_you_like: false,
-        quantity: o.quantity,
-        max_per_order: p.maxPer,
-        description: '',
-        access_code: o.code || '',
-        sales_start: fromLocal(p.salesStart),
-        sales_end: end,
-      });
-    });
-    return out;
-  }
-  // What's wrong with the plan, in words, or null.
-  function problem(p) {
-    var bad = function (x) {
-      return typeof x === 'number' && isNaN(x);
-    };
-    var priced = function (price, what, free) {
-      if (price === null || bad(price)) return 'Enter a price for ' + what + '.';
-      if (price === 0 && free) return null;
-      if (price < 50) return 'A paid ticket must be at least 50p (' + what + ').';
-      return null;
-    };
-    var list = p.releasesOn && p.mode !== 'free' ? p.releases : [p.main];
-    if (p.releasesOn && p.mode !== 'free' && p.releases.length < 2) return 'Releases need at least two steps.';
-    for (var i = 0; i < list.length; i++) {
-      var t = list[i];
-      if (!String(t.name || '').trim()) return 'Every ticket needs a name.';
-      if (bad(t.quantity)) return 'Places must be a whole number (' + t.name + ').';
-      if (p.mode === 'paid') {
-        var e = priced(t.price, t.name, false);
-        if (e) return e;
-      } else if (p.mode === 'pwyl') {
-        if (t.price === null || bad(t.price) || (t.price > 0 && t.price < 50)) return 'The lowest price must be £0 or at least 50p.';
-      }
-    }
-    for (var j = 0; j < p.others.length; j++) {
-      var o = p.others[j];
-      if (!String(o.name || '').trim()) return 'Every ticket needs a name.';
-      var e2 = priced(o.price, o.name, true);
-      if (e2) return e2;
-      if (bad(o.quantity)) return 'Places must be a whole number (' + o.name + ').';
-      if (o.code && !/^[A-Z0-9]{3,20}$/.test(cleanCode(o.code))) return 'Codes are 3 to 20 letters or numbers (' + o.name + ').';
-    }
-    if (p.code && !/^[A-Z0-9]{3,20}$/.test(cleanCode(p.code))) return 'Codes are 3 to 20 letters or numbers.';
-    if (bad(p.capacity)) return 'Total places must be a whole number.';
-    if (bad(p.maxPer) || !p.maxPer || p.maxPer > 50) return 'Most per order is 1 to 50.';
-    if (p.salesStart && p.salesEnd && new Date(p.salesEnd) <= new Date(p.salesStart)) return 'Sales must close after they open.';
-    return null;
-  }
-  // What the organiser gets if every limited place sells.
-  function ifAllSell(p, s) {
-    var total = 0;
-    var places = 0;
-    var open = false;
-    var add = function (price, qty) {
-      if (!qty) {
-        open = true;
-        return;
-      }
-      var get = p.absorb ? price - feeOn(price, s) : price;
-      total += qty * Math.max(0, get);
-      places += qty;
-    };
-    if (p.mode === 'free') return { total: 0, places: 0, open: true };
-    if (p.releasesOn) {
-      p.releases.forEach(function (r) {
-        add(r.price || 0, r.quantity);
-      });
-    } else add(p.main.price || 0, p.main.quantity);
-    p.others.forEach(function (o) {
-      if (o.price) add(o.price, o.quantity);
-    });
-    return { total: total, places: places, open: open };
-  }
+  // --- The Tickets screen ------------------------------------------------------------------------
+  // One page: how it's going, the tickets (each with Edit), sale settings in
+  // one line, and who's going with a ⋯ menu per booking. Changes happen in
+  // small popups.
 
-  function receiptHtml(p, s) {
-    if (p.mode === 'free') {
-      return (
-        '<div class="card tk-sticky"><h3>Free tickets</h3><p class="sub">People book a place in the app and get a ticket with a code for the door. No booking fee, no Stripe needed.</p>' +
-        (p.main && p.main.quantity ? '<div class="hrow"><span>Places</span><b>' + p.main.quantity + '</b></div>' : '') +
-        '</div>'
-      );
-    }
-    var lead = p.releasesOn
-      ? p.releases.filter(function (r) {
-          return !r.quantity || r.sold < r.quantity;
-        })[0] || p.releases[0]
-      : p.main;
-    var price = lead && typeof lead.price === 'number' && !isNaN(lead.price) ? lead.price : null;
-    var title = (lead && lead.name ? esc(lead.name) : 'One') + ' ticket' + (p.mode === 'pwyl' ? ', at the lowest price' : '');
-    if (price === null) return '<div class="card tk-sticky"><h3>' + title + '</h3><p class="muted small">Enter a price to see what buyers pay and what you get.</p></div>';
-    var fee = feeOn(price, s);
-    var feeText = Number(s.fee_percent) + '% + ' + Number(s.fee_fixed_pence) + 'p';
-    var all = ifAllSell(p, s);
-    var extra = '';
-    if (p.releasesOn) {
-      extra =
-        '<div class="lab" style="margin-top: 16px">If every release sells out</div>' +
-        p.releases
-          .map(function (r) {
-            return '<div class="hrow"><span>' + (r.quantity || '?') + ' × ' + money(r.price || 0) + '</span><b>' + (r.quantity ? moneyRound(r.quantity * Math.max(0, (r.price || 0) - (p.absorb ? feeOn(r.price || 0, s) : 0))) : '—') + '</b></div>';
-          })
-          .join('') +
-        (all.open ? '' : '<div class="hrow tot"><span>You get</span><span>' + moneyRound(all.total) + '</span></div>');
-    } else if (all.places && !all.open) {
-      extra = '<p class="small muted" style="margin-top: 12px">Sell all ' + all.places + ' and you get <b style="color: var(--ink)">' + moneyRound(all.total) + '</b>, paid into your bank by Stripe.</p>';
-    } else if (p.mode === 'pwyl') {
-      extra = '<p class="small muted" style="margin-top: 12px">People can pay more than this. The booking fee is worked out on what they pay.</p>';
-    }
-    return (
-      '<div class="card tk-sticky"><h3>' +
-      title +
-      '</h3><div class="receipt"><div class="lab">The buyer pays</div><div class="hrow"><span>Ticket</span><b>' +
-      money(price) +
-      '</b></div><div class="hrow"><span>Booking fee (' +
-      feeText +
-      ')</span><b>' +
-      (p.absorb ? '<span class="muted">you pay it</span>' : money(fee)) +
-      '</b></div><div class="hrow tot"><span>Total</span><span>' +
-      money(p.absorb ? price : price + fee) +
-      '</span></div></div><div class="receipt you"><div class="lab">You receive</div><div class="hrow tot big"><span>' +
-      money(p.absorb ? Math.max(0, price - fee) : price) +
-      '</span><span class="small muted">per ticket</span></div></div>' +
-      (p.absorb && price ? '<p class="small muted" style="margin-top: 10px">The price buyers see is the price they pay. The ' + money(fee) + ' fee comes out of your ' + money(price) + '.</p>' : '') +
-      extra +
-      '</div>'
-    );
-  }
-
-  function choiceHtml(mode, attr) {
-    var c = function (k, t, sub) {
-      return '<button type="button" class="choice' + (mode === k ? ' on' : '') + '" ' + attr + '="' + k + '"><b>' + t + '</b><span>' + sub + '</span></button>';
-    };
-    return '<div class="choices">' + c('free', 'Free', 'People book a place') + c('paid', 'Paid', 'One price or several') + c('pwyl', 'Pay what you like', 'You set the lowest price') + '</div>';
-  }
-  function feeSeg(absorb, attr) {
-    return (
-      '<div class="lab" style="margin-top: 14px">Booking fee</div><div class="seg"><button type="button" class="' +
-      (absorb ? '' : 'on') +
-      '" ' +
-      attr +
-      '="0">Buyer pays it on top</button><button type="button" class="' +
-      (absorb ? 'on' : '') +
-      '" ' +
-      attr +
-      '="1">I’ll pay it</button></div>'
-    );
-  }
-
-  // --- The Tickets screen ----------------------------------------------------------------------
-
-  var openSec = {};
-  function section(key, title, sub, summary, body, opts) {
-    opts = opts || {};
-    var isOpen = !opts.soon && (opts.on || openSec[key]);
-    return (
-      '<div class="tk-acc' +
-      (isOpen ? ' open' : '') +
-      (opts.soon ? ' soon' : '') +
-      '"><button type="button" class="tk-acc-h" data-sec="' +
-      key +
-      '"' +
-      (opts.soon ? ' disabled' : '') +
-      '><span class="t"><b>' +
-      title +
-      '</b><span>' +
-      sub +
-      '</span></span><span class="sum">' +
-      summary +
-      '</span>' +
-      (opts.toggle ? '<span class="tog' + (opts.on ? '' : ' off') + '" data-toggle="' + key + '"></span>' : opts.soon ? '' : '<span class="chev">' + (isOpen ? '⌄' : '›') + '</span>') +
-      '</button>' +
-      (isOpen && body ? '<div class="tk-acc-b">' + body + '</div>' : '') +
-      '</div>'
-    );
-  }
-  function priceInput(attrs, p) {
-    return '<span class="pound"><input type="text" inputmode="decimal" ' + attrs + ' value="' + esc(poundsIn(p)) + '" /></span>';
-  }
-
-  function editorHtml(p, s, firstTime) {
-    var free = p.mode === 'free';
-    var main = p.main;
-    var top = '';
-    if (!p.releasesOn || free) {
-      top =
-        '<div class="two">' +
-        (free
-          ? ''
-          : '<label class="field"><span>' +
-            (p.mode === 'pwyl' ? 'Lowest price' : 'Price') +
-            '</span>' +
-            priceInput('class="bigin" data-f="price"', main.price) +
-            '</label>') +
-        '<label class="field"><span>How many places</span><input type="number" min="1" class="bigin" data-f="quantity" placeholder="No limit" value="' +
-        esc(main.quantity || '') +
-        '" /></label></div>' +
-        (main.sold ? '<p class="muted small">' + main.sold + ' sold so far.' + (main.sold && !free ? ' The price can’t change now.' : '') + '</p>' : '');
-    }
-    var rel = '';
-    if (p.releasesOn && !free) {
-      rel =
-        '<div class="rel-row hd"><span></span><span>Name</span><span>Price</span><span>Places</span><span>Opens</span><span></span></div>' +
-        p.releases
-          .map(function (r, i) {
-            return (
-              '<div class="rel-row"><span class="n">' +
-              (i + 1) +
-              '</span><input type="text" maxlength="60" data-rel="' +
-              i +
-              '" data-k="name" value="' +
-              esc(r.name) +
-              '" />' +
-              priceInput('data-rel="' + i + '" data-k="price"' + (r.sold ? ' disabled' : ''), r.price) +
-              '<input type="number" min="1" data-rel="' +
-              i +
-              '" data-k="quantity" placeholder="Any" value="' +
-              esc(r.quantity || '') +
-              '" />' +
-              (i === 0
-                ? '<span class="small muted">' + (r.sold ? r.sold + ' sold' : 'First') + '</span>'
-                : '<span class="opens"><span class="small muted">When ' + i + ' sells out, or</span><input type="datetime-local" data-rel="' + i + '" data-k="opens" value="' + esc(r.opens || '') + '" /></span>') +
-              (p.releases.length > 2 && !r.sold ? '<button type="button" class="linkish" data-rel-remove="' + i + '" aria-label="Remove">✕</button>' : '<span></span>') +
-              '</div>'
-            );
-          })
-          .join('') +
-        '<button type="button" class="btn small" id="tk-rel-add" style="margin-top: 8px">+ Add a release</button>' +
-        '<p class="small muted" style="margin-top: 10px">Each release goes on sale when the one before sells out, or on its date if you set one (the one before then stops). Unsold places don’t carry over.</p>';
-    }
-    var oth =
-      (p.others.length
-        ? '<div class="oth-row hd"><span>Name</span><span>Price</span><span>Places</span><span>Code (optional)</span><span></span></div>' +
-          p.others
-            .map(function (o, i) {
-              return (
-                '<div class="oth-row"><input type="text" maxlength="60" data-oth="' +
-                i +
-                '" data-k="name" value="' +
-                esc(o.name) +
-                '" />' +
-                priceInput('data-oth="' + i + '" data-k="price" placeholder="0 = free"' + (o.sold ? ' disabled' : ''), o.price) +
-                '<input type="number" min="1" data-oth="' +
-                i +
-                '" data-k="quantity" placeholder="Any" value="' +
-                esc(o.quantity || '') +
-                '" /><input type="text" maxlength="20" data-oth="' +
-                i +
-                '" data-k="code" placeholder="Anyone can buy" value="' +
-                esc(o.code || '') +
-                '" style="text-transform: uppercase" />' +
-                (o.sold ? '<span class="small muted">' + o.sold + ' sold</span>' : '<button type="button" class="linkish" data-oth-remove="' + i + '" aria-label="Remove">✕</button>') +
-                '</div>'
-              );
-            })
-            .join('')
-        : '<p class="small muted">Add VIP, under-16s, a table for four, or a free guest-list ticket that needs a code.</p>') +
-      '<button type="button" class="btn small" id="tk-oth-add" style="margin-top: 8px">+ Add a ticket type</button>' +
-      '<div class="row" style="margin-top: 14px; align-items: center"><label class="field" style="margin: 0; flex: none"><span>Total places for the event</span><input type="number" min="1" data-f="capacity" placeholder="No limit" value="' +
-      esc(p.capacity || '') +
-      '" style="max-width: 140px" /></label><span class="small muted" style="flex: 1">Sales stop at this number whichever tickets sell.</span></div>';
-    var who =
-      '<div class="seg"><button type="button" class="' +
-      (p.code ? '' : 'on') +
-      '" data-who="all">Everyone</button><button type="button" class="' +
-      (p.code ? 'on' : '') +
-      '" data-who="code">Only with a code</button></div>' +
-      (p.code !== '' || openSec.whoCode
-        ? '<label class="field" style="margin-top: 10px"><span>The code</span><input type="text" maxlength="20" data-f="code" value="' + esc(p.code) + '" placeholder="e.g. CROWN" style="text-transform: uppercase; max-width: 220px" /></label><p class="small muted">People type it on the event page in the app to see this ticket.</p>'
-        : '');
-    var dates =
-      '<div class="two"><label class="field"><span>Sales open</span><input type="datetime-local" data-f="salesStart" value="' +
-      esc(p.salesStart) +
-      '" /></label><label class="field"><span>Sales close</span><input type="datetime-local" data-f="salesEnd" value="' +
-      esc(p.salesEnd) +
-      '" /></label></div><p class="small muted">Leave empty: on sale now, until the event starts.</p>';
-    var totalTypes = (p.releasesOn && !free ? 1 : 1) + p.others.length;
-    return (
-      '<div class="grid g2 tk-edit"><div class="card"><h3>What are you charging?</h3>' +
-      choiceHtml(p.mode, 'data-mode') +
-      top +
-      (free ? '' : feeSeg(p.absorb, 'data-absorb')) +
-      '<div class="lab" style="margin-top: 22px">More options</div>' +
-      (free
-        ? ''
-        : section('releases', 'Sell in releases', 'Early bird, then a higher price when it sells out', p.releasesOn ? p.releases.length + ' releases' : 'Off', rel, { toggle: true, on: p.releasesOn })) +
-      section('types', 'More ticket types', 'VIP, under 16s, a guest list with a code…', totalTypes === 1 ? '1 type' : totalTypes + ' types', oth) +
-      (p.releasesOn && !free ? '' : section('who', 'Who can buy', 'Everyone, or only people with a code', p.code ? 'Code ' + esc(cleanCode(p.code)) : 'Everyone', who)) +
-      section('dates', 'When sales open and close', 'Normally now until the event starts', p.salesStart || p.salesEnd ? esc((p.salesStart ? whenText(p.salesStart) : 'Now') + ' → ' + (p.salesEnd ? whenText(p.salesEnd) : 'start')) : 'Now → start', dates) +
-      section('per', 'Per order', 'How many one person can buy at once', 'Up to ' + p.maxPer, '<label class="field"><span>Most per order</span><input type="number" min="1" max="50" data-f="maxPer" value="' + esc(p.maxPer) + '" style="max-width: 120px" /></label>') +
-      section('desc', 'Description buyers see', 'e.g. Standing. Doors 7.30pm. Over 18s.', p.description ? 'Added' : 'None', '<label class="field"><span>Description</span><input type="text" maxlength="200" data-f="description" value="' + esc(p.description) + '" /></label>') +
-      section('codes', 'Discount codes', 'Money off for friends, groups or last-minute', '<span class="tag plain">Coming soon</span>', '', { soon: true }) +
-      section('wait', 'Waiting list', 'When it sells out, people can join', '<span class="tag plain">Coming soon</span>', '', { soon: true }) +
-      section('qs', 'Questions for buyers', 'Dietary needs, names on tickets…', '<span class="tag plain">Coming soon</span>', '', { soon: true }) +
-      '<button type="button" class="btn primary block" id="tk-save" style="margin-top: 16px">' +
-      (firstTime ? (s.event_status === 'published' ? 'Put tickets on sale' : 'Save tickets') : 'Save changes') +
-      '</button></div><div id="tk-receipt">' +
-      receiptHtml(p, s) +
-      '</div></div>'
-    );
-  }
-
-  function ordersHtml(s) {
-    return (
-      '<div class="card"><h3>Orders</h3>' +
-      ((s.orders || []).length
-        ? '<div class="scroll-x"><table><tr><th>Who</th><th>Tickets</th><th class="r">Paid</th><th class="r">Status</th><th></th></tr>' +
-          s.orders
-            .map(function (o) {
-              return (
-                '<tr><td>' +
-                esc(o.buyer || '') +
-                (o.web ? ' <span class="tag plain">web</span>' : '') +
-                '</td><td>' +
-                esc(o.items || '') +
-                '</td><td class="r">' +
-                money(o.total_pence) +
-                '</td><td class="r">' +
-                (o.status === 'paid' ? '<span class="tag ok">paid</span>' : '<span class="tag warn">' + esc(o.status.replace('_', ' ')) + '</span>') +
-                '</td><td class="r">' +
-                (o.status === 'paid' ? '<button class="btn small" data-refund="' + esc(o.id) + '">Refund</button>' : '') +
-                '</td></tr>'
-              );
-            })
-            .join('') +
-          '</table></div>'
-        : '<p class="muted small">No orders yet.</p>') +
-      '</div>'
-    );
-  }
-
-  function sellingNotice(p, s) {
-    if (!s.can_sell)
-      return notice('info', 'Selling tickets through Dayli isn’t switched on for your account yet. You can set tickets up now; they go on sale once it is. <a href="#/payouts">More</a>');
-    var paid = p.mode !== 'free' || p.others.some(function (o) {
-      return o.price;
-    });
-    if (paid && !s.stripe_ready)
-      return notice('info', 'Free tickets go on sale straight away; paid ones once you connect Stripe, so you can be paid. <a href="#/payouts">Connect Stripe</a>');
-    if (s.event_status !== 'published') return notice('info', 'Tickets go on sale when you publish the event.');
-    return '';
-  }
-
-  function eventScreen(id, query) {
+  function eventScreen(id) {
     ctx.loading();
     Promise.all([eventTitle(id), rpc('organiser_ticket_sales', { p_event: id })])
       .then(function (r) {
-        var ev = r[0];
-        var s = r[1];
-        var any = (s.types || []).some(function (t) {
-          return !t.hidden;
-        });
-        if (!any && !(query && query.manual)) return wizard(id, ev, s);
-        editor(id, ev, s, planFrom(s), !any);
+        page(id, r[0], r[1]);
       })
       .catch(function (err) {
         render(notice('error', esc(friendly(err))));
       });
   }
 
-  function editor(id, ev, s, p, firstTime) {
-    var tt = s.totals || {};
-    render(
-      '<div class="page-head"><div><div class="label">' +
-      esc(ev.title) +
-      '</div><h1>Tickets</h1></div><div class="controls"><a class="btn" href="#/checkin/' +
-      esc(id) +
-      '">Check in at the door</a><a class="btn" href="#/analytics/' +
-      esc(id) +
-      '?tab=tickets">Ticket numbers</a><button class="btn" id="tk-csv">Download orders</button></div></div>' +
-      '<div id="tk-notice"></div>' +
-      (firstTime
-        ? ''
-        : '<div class="grid g4">' +
-          ctx.kpi('Tickets sold', String(tt.tickets || 0), '') +
-          ctx.kpi('Checked in', String(tt.checked_in || 0), '') +
-          ctx.kpi('Orders', String(tt.orders || 0), '') +
-          ctx.kpi('Ticket money', money((tt.gross_pence || 0) - (tt.refunded_pence || 0)), '<span class="tag plain">after refunds</span>') +
-          '</div>') +
-      '<div id="tk-editor"></div>' +
-      ordersHtml(s),
-    );
-    var draw = function () {
-      $('#tk-notice').innerHTML = sellingNotice(p, s);
-      $('#tk-editor').innerHTML = editorHtml(p, s, firstTime);
-      bindEditor();
-    };
-    var receipt = function () {
-      $('#tk-receipt').innerHTML = receiptHtml(p, s);
-    };
-    function bindEditor() {
-      $$('[data-mode]').forEach(function (b) {
-        b.onclick = function () {
-          p.mode = b.dataset.mode;
-          if (p.mode === 'free' && p.releasesOn) {
-            p.main = p.releases[0];
-            p.releasesOn = false;
-          }
-          draw();
+  // The tickets as the popups edit them: each one's "after" is the ticket it
+  // waits for (it goes on sale when that one sells out).
+  function typeList(s) {
+    var list = (s.types || [])
+      .filter(function (t) {
+        return !t.hidden;
+      })
+      .map(function (t) {
+        return {
+          id: t.id,
+          name: t.name,
+          price_pence: Number(t.price_pence || 0),
+          pay_what_you_like: !!t.pay_what_you_like,
+          quantity: t.quantity == null ? null : Number(t.quantity),
+          max_per_order: t.max_per_order || 10,
+          description: t.description || '',
+          access_code: t.access_code || '',
+          sales_start: t.sales_start || null,
+          sales_end: t.sales_end || null,
+          after_type: t.after_type || null,
+          sold: Number(t.sold || 0),
         };
       });
-      $$('[data-absorb]').forEach(function (b) {
-        b.onclick = function () {
-          p.absorb = b.dataset.absorb === '1';
-          draw();
-        };
-      });
-      $$('[data-sec]').forEach(function (b) {
-        b.onclick = function (e) {
-          var key = b.dataset.sec;
-          if (key === 'releases' && (e.target.dataset.toggle || !p.releasesOn)) return toggleReleases();
-          openSec[key] = !openSec[key];
-          draw();
-        };
-      });
-      $$('[data-who]').forEach(function (b) {
-        b.onclick = function (e) {
-          e.stopPropagation();
-          openSec.whoCode = b.dataset.who === 'code';
-          if (!openSec.whoCode) p.code = '';
-          draw();
-          var input = $('[data-f=code]');
-          if (input) input.focus();
-        };
-      });
-      var set = function (obj, key, el) {
-        var v = el.value;
-        if (key === 'price') obj.price = penceOf(v);
-        else if (key === 'quantity') obj.quantity = countOf(v);
-        else if (key === 'code') obj.code = cleanCode(v);
-        else obj[key] = v;
-      };
-      $$('[data-f]').forEach(function (el) {
-        el.oninput = function () {
-          var k = el.dataset.f;
-          if (k === 'price' || k === 'quantity') set(p.main, k, el);
-          else if (k === 'capacity') p.capacity = countOf(el.value);
-          else if (k === 'maxPer') p.maxPer = countOf(el.value);
-          else if (k === 'code') p.code = cleanCode(el.value);
-          else p[k] = el.value;
-          receipt();
-        };
-      });
-      $$('[data-rel]').forEach(function (el) {
-        el.oninput = function () {
-          set(p.releases[Number(el.dataset.rel)], el.dataset.k, el);
-          receipt();
-        };
-      });
-      $$('[data-oth]').forEach(function (el) {
-        el.oninput = function () {
-          set(p.others[Number(el.dataset.oth)], el.dataset.k, el);
-          receipt();
-        };
-      });
-      $$('[data-rel-remove]').forEach(function (b) {
-        b.onclick = function () {
-          p.releases.splice(Number(b.dataset.relRemove), 1);
-          draw();
-        };
-      });
-      $$('[data-oth-remove]').forEach(function (b) {
-        b.onclick = function () {
-          p.others.splice(Number(b.dataset.othRemove), 1);
-          draw();
-        };
-      });
-      var ra = $('#tk-rel-add');
-      if (ra)
-        ra.onclick = function () {
-          p.releases.push({ id: null, name: p.releases.length === 2 ? 'Final release' : 'Next release', price: null, quantity: null, sold: 0, opens: '' });
-          draw();
-        };
-      var oa = $('#tk-oth-add');
-      if (oa)
-        oa.onclick = function () {
-          p.others.push({ id: null, name: '', price: null, quantity: null, sold: 0, code: '' });
-          openSec.types = true;
-          draw();
-        };
-      $('#tk-save').onclick = function () {
-        var why = problem(p);
-        if (why) return toast(why);
-        var btn = $('#tk-save');
-        ctx.setBusy(btn, true, 'Saving…');
-        rpc('organiser_ticket_types_save', { p_event: id, p_types: toTypes(p), p_settings: { absorb_fee: p.absorb, capacity: p.capacity } }).then(
-          function () {
-            toast(firstTime ? 'Tickets set up' : 'Saved');
-            var next = function () {
-              eventScreen(id, { manual: '1' });
-            };
-            stripeFirst(p, s, function () {
-              if (firstTime) offerPublish(id, next);
-              else next();
-            });
-          },
-          function (err) {
-            ctx.setBusy(btn, false);
-            var m = String((err && err.message) || '');
-            toast(/bad_code/.test(m) ? 'Codes are 3 to 20 letters or numbers.' : friendly(err));
-          },
-        );
-      };
-    }
-    function toggleReleases() {
-      if (!p.releasesOn) {
-        var m = p.main;
-        p.releases = [
-          { id: m.id, name: m.sold ? m.name : 'Early bird', price: m.price, quantity: m.quantity, sold: m.sold, opens: '' },
-          { id: null, name: m.sold || m.name === 'General admission' ? 'Next release' : m.name, price: null, quantity: null, sold: 0, opens: '' },
-        ];
-        p.main = null;
-        p.code = '';
-        p.releasesOn = true;
-        if (p.mode === 'pwyl') p.mode = 'paid';
-      } else {
-        if (p.releases.length > 1 && !confirm('Turn releases off? The first release stays as your ticket; the others become separate ticket types on sale at the same time.')) return;
-        p.main = p.releases[0];
-        p.others = p.releases.slice(1).concat(p.others);
-        p.releases = [];
-        p.releasesOn = false;
-      }
-      draw();
-    }
-    draw();
-    bindOrders(id, s, ev);
+    list.forEach(function (t) {
+      t.after =
+        list.filter(function (x) {
+          return x.id && x.id === t.after_type;
+        })[0] || null;
+    });
+    return list;
   }
-
-  function bindOrders(id, s, ev) {
-    $$('[data-refund]').forEach(function (b) {
-      b.onclick = function () {
-        if (!confirm('Refund this order? The buyer gets their ticket money back and their tickets stop working. Dayli’s booking fee isn’t refunded (buyers are told before they pay); cancelling the event refunds everything.')) return;
-        ctx.setBusy(b, true, '…');
-        invoke('ticket-refund', { order_id: b.dataset.refund }).then(
-          function () {
-            toast('Refunded');
-            eventScreen(id, { manual: '1' });
-          },
-          function (err) {
-            ctx.setBusy(b, false);
-            toast(stripeError(err));
-          },
-        );
+  // To the server: a ticket always comes after the one it waits for.
+  function typesOut(list) {
+    var out = [];
+    var pos = new Map();
+    var place = function (t, depth) {
+      if (pos.has(t) || depth > 20) return;
+      if (t.after && list.indexOf(t.after) >= 0) place(t.after, depth + 1);
+      pos.set(t, out.length);
+      out.push(t);
+    };
+    list.forEach(function (t) {
+      place(t, 0);
+    });
+    return out.map(function (t) {
+      return {
+        id: t.id || null,
+        name: t.name,
+        price_pence: t.price_pence || 0,
+        pay_what_you_like: !!t.pay_what_you_like,
+        quantity: t.quantity,
+        max_per_order: t.max_per_order || 10,
+        description: t.description || '',
+        access_code: t.access_code || '',
+        sales_start: t.sales_start,
+        sales_end: t.sales_end,
+        after: t.after && pos.has(t.after) ? pos.get(t.after) : null,
       };
     });
-    $('#tk-csv').onclick = function () {
-      var lines = [['Buyer', 'Tickets', 'Paid (£)', 'Refunded (£)', 'Status', 'Paid at']];
-      (s.orders || []).forEach(function (o) {
-        lines.push([o.buyer || '', o.items || '', (o.total_pence / 100).toFixed(2), (o.refunded_pence / 100).toFixed(2), o.status, o.paid_at || '']);
-      });
-      var text =
-        '﻿' +
-        lines
-          .map(function (l) {
-            return l
-              .map(function (c) {
-                c = String(c);
-                return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c;
-              })
-              .join(',');
-          })
-          .join('\r\n');
-      var a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
-      a.download = 'orders-' + (ev.title || 'event').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.csv';
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(function () {
-        URL.revokeObjectURL(a.href);
-        a.remove();
-      }, 500);
+  }
+  function priceLabel(t) {
+    if (t.pay_what_you_like) return 'Pay what you like' + (t.price_pence ? ', from ' + money(t.price_pence) : '');
+    return t.price_pence ? money(t.price_pence) : 'Free';
+  }
+  function anyPaid(list) {
+    return list.some(function (t) {
+      return t.price_pence > 0 || t.pay_what_you_like;
+    });
+  }
+  function settingsLine(list, s) {
+    var lead =
+      list.filter(function (t) {
+        return !t.after;
+      })[0] || list[0];
+    if (!lead) return '';
+    var start = lead.sales_start;
+    var end = lead.sales_end;
+    var bits = [
+      (start && new Date(start) > new Date() ? 'On sale from ' + whenText(start) : 'On sale now') + ' until ' + (end ? whenText(end) : 'the event starts'),
+      'up to ' + (lead.max_per_order || 10) + ' per booking',
+    ];
+    if (s.capacity) bits.push(s.capacity + ' places in all');
+    if (anyPaid(list)) bits.push(s.fee_absorbed ? 'you pay the booking fee' : 'buyer pays the booking fee');
+    return bits.join(' · ');
+  }
+
+  function page(id, ev, s) {
+    var list = typeList(s);
+    var tt = s.totals || {};
+    var when = '';
+    try {
+      if (ev.starts_at) when = new Date(ev.starts_at).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: ev.timezone || 'Europe/London' }).replace(',', '');
+    } catch (e) {
+      when = '';
+    }
+    var paidOn = anyPaid(list);
+    var rowsHtml = list
+      .map(function (t, i) {
+        var pct = t.quantity ? Math.min(100, Math.round((t.sold / t.quantity) * 100)) : 0;
+        return (
+          '<div class="tk-row"><b>' +
+          esc(t.name) +
+          (t.access_code ? ' <span class="tag plain">code</span>' : '') +
+          '</b><span class="tk-p">' +
+          esc(priceLabel(t)) +
+          '</span><span class="tk-bar">' +
+          (t.quantity ? '<i style="width: ' + pct + '%"></i>' : '') +
+          '</span><span class="tk-n">' +
+          (t.quantity ? t.sold + ' of ' + t.quantity + ' booked' : t.sold + ' booked') +
+          (t.after ? '<small>On sale when ' + esc(t.after.name) + ' sells out</small>' : '') +
+          '</span><button type="button" class="btn small" data-edit="' +
+          i +
+          '">Edit</button></div>'
+        );
+      })
+      .join('');
+    render(
+      '<div class="page-head"><div><div class="label">' +
+        esc([ev.title, when].filter(Boolean).join(' · ')) +
+        '</div><h1>Tickets</h1></div><div class="controls"><a class="btn primary" href="#/checkin/' +
+        esc(id) +
+        '">Check in at the door</a>' +
+        (ev.status === 'published' && ctx.share ? '<button type="button" class="btn" id="tk-share">Share link</button>' : '') +
+        '</div></div>' +
+        '<div id="tk-notice"></div>' +
+        '<div class="grid g3 tk-kpis">' +
+        ctx.kpi('Going', String(tt.tickets || 0) + (s.capacity ? ' <span class="tk-of">of ' + s.capacity + '</span>' : ''), '') +
+        ctx.kpi('Money in', money((tt.gross_pence || 0) - (tt.refunded_pence || 0)), paidOn ? '<span class="tag plain">paid out by Stripe</span>' : '') +
+        ctx.kpi('Checked in', String(tt.checked_in || 0), '') +
+        '</div>' +
+        '<div class="card"><h3>Your tickets</h3>' +
+        (list.length ? rowsHtml : '<p class="muted small">No tickets yet. Add one: free, paid, or both.</p>') +
+        '<button type="button" class="linkish tk-add" id="tk-add">+ Add a ticket</button>' +
+        (list.length ? '<div class="tk-set">' + esc(settingsLine(list, s)) + ' · <button type="button" class="linkish" id="tk-settings">Change</button></div>' : '') +
+        '</div>' +
+        whoHtml(s),
+    );
+    var paidNote = function () {
+      if (!s.can_sell)
+        return notice('info', 'Selling tickets through Dayli isn’t switched on for your account yet. You can set tickets up now; they go on sale once it is. <a href="#/payouts">More</a>');
+      if (paidOn && !s.stripe_ready)
+        return notice('info', 'Free tickets are on sale; paid ones go on sale once you connect Stripe, so you can be paid. <a href="#/payouts">Connect Stripe</a>');
+      if (s.event_status !== 'published' && list.length) return notice('info', 'Tickets go on sale when you publish the event.');
+      return '';
     };
+    $('#tk-notice').innerHTML = paidNote();
+    var reload = function () {
+      eventScreen(id);
+    };
+    var save = function (next, settings, btn, done) {
+      var first = !(s.types || []).some(function (t) {
+        return !t.hidden;
+      });
+      if (btn) ctx.setBusy(btn, true, 'Saving…');
+      return rpc('organiser_ticket_types_save', { p_event: id, p_types: typesOut(next), p_settings: settings || {} }).then(
+        function () {
+          if (done) done();
+          toast('Saved');
+          var plan = { mode: anyPaid(next) ? 'paid' : 'free', others: [] };
+          stripeFirst(plan, s, function () {
+            if (first) offerPublish(id, reload);
+            else reload();
+          });
+        },
+        function (err) {
+          if (btn) ctx.setBusy(btn, false);
+          var m = String((err && err.message) || '');
+          toast(/bad_code/.test(m) ? 'Codes are 3 to 20 letters or numbers.' : /bad_release/.test(m) ? 'A ticket can only wait for one that comes before it.' : friendly(err));
+        },
+      );
+    };
+    $$('[data-edit]').forEach(function (b) {
+      b.onclick = function () {
+        ticketPopup(list, s, list[Number(b.dataset.edit)], save);
+      };
+    });
+    $('#tk-add').onclick = function () {
+      ticketPopup(list, s, null, save);
+    };
+    var st = $('#tk-settings');
+    if (st)
+      st.onclick = function () {
+        settingsPopup(list, s, save);
+      };
+    var sh = $('#tk-share');
+    if (sh)
+      sh.onclick = function () {
+        ctx.share(id);
+      };
+    bindWho(id, s, ev);
+  }
+
+  // A small popup on the page. Returns { box, close }.
+  function popup(html, wide) {
+    var box = document.createElement('div');
+    box.className = 'pp-wrap';
+    box.innerHTML = '<div class="pp-dim"></div><div class="pp-modal tk-pop' + (wide ? ' wide' : '') + '" role="dialog" aria-modal="true">' + html + '</div>';
+    document.body.appendChild(box);
+    var onKey = function (e) {
+      if (e.key === 'Escape') close();
+    };
+    var close = function () {
+      box.remove();
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('hashchange', close);
+    };
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('hashchange', close);
+    $('.pp-dim', box).onclick = close;
+    $$('[data-close]', box).forEach(function (b) {
+      b.onclick = close;
+    });
+    return { box: box, close: close };
+  }
+
+  var PICKS = [
+    ['early', 'Early bird'],
+    ['u16', 'Under 16s'],
+    ['guest', 'Guest list (with a code)'],
+    ['vip', 'VIP'],
+    ['other', 'Something else'],
+  ];
+
+  // Edit a ticket (t), or add one (t null).
+  function ticketPopup(list, s, t, save) {
+    var adding = !t;
+    var sold = t ? t.sold : 0;
+    var d = t
+      ? { name: t.name, paid: t.price_pence > 0 || t.pay_what_you_like, price: t.price_pence, qty: t.quantity, code: t.access_code, desc: t.description, pwyl: t.pay_what_you_like }
+      : { name: '', paid: false, price: null, qty: null, code: '', desc: '', pwyl: false };
+    var pick = adding ? (list.length ? '' : 'other') : '';
+    var waitFor = null;
+    var parents = list.filter(function (x) {
+      return !x.after && !list.some(function (y) {
+        return y.after === x;
+      });
+    });
+    var priceLocked = !!(t && sold && (t.price_pence > 0 || t.pay_what_you_like));
+    var html = function () {
+      var lockNote = priceLocked ? '<p class="tk-note">' + sold + ' booked already, so the price stays as it is. To charge a new price, add another ticket.</p>' : '';
+      var feeNote = !d.paid
+        ? 'Free tickets have no booking fee.'
+        : s.fee_absorbed
+          ? 'The buyer pays the price you set. Dayli’s booking fee comes out of it.'
+          : 'Dayli’s booking fee is added on top for the buyer. You get ' + (d.price ? money(d.price) : 'the full price') + ' per ticket.';
+      return (
+        '<h2>' + (adding ? 'Add a ticket' : 'Edit ticket') + '</h2>' +
+        '<p class="pp-lead">' +
+        (adding ? 'Start from one of these, or make your own.' : esc(t.name) + ' · ' + sold + ' booked so far') +
+        '</p>' +
+        (adding
+          ? '<div class="tk-picks">' +
+            PICKS.map(function (p) {
+              return '<button type="button" class="' + (p[0] === pick ? 'on' : '') + '" data-pick="' + p[0] + '">' + p[1] + '</button>';
+            }).join('') +
+            '</div>'
+          : '') +
+        '<label class="field"><span>Name</span><input type="text" maxlength="60" data-v="name" value="' + esc(d.name) + '" /></label>' +
+        '<div class="two"><div class="field"><span>Price</span><div class="seg tk-seg"><button type="button" data-paid="0" class="' + (d.paid ? '' : 'on') + '"' + (priceLocked ? ' disabled' : '') + '>Free</button><button type="button" data-paid="1" class="' + (d.paid ? 'on' : '') + '"' + (priceLocked ? ' disabled' : '') + '>Paid</button></div>' +
+        (d.paid ? '<span class="pound tk-price"><input type="text" inputmode="decimal" data-v="price" placeholder="5.00" value="' + esc(poundsIn(d.price)) + '"' + (priceLocked ? ' disabled' : '') + ' /></span>' : '') +
+        (d.pwyl ? '<small class="muted">Pay what you like: this is the lowest price.</small>' : '') +
+        '</div><label class="field"><span>Places</span><input type="number" min="1" data-v="qty" placeholder="No limit" value="' + esc(d.qty || '') + '" /></label></div>' +
+        lockNote +
+        '<p class="tk-note">' + feeNote + '</p>' +
+        (adding && pick === 'early' && parents.length
+          ? '<label class="field"><span>When these sell out, put this on sale</span><select data-v="wait"><option value="">Nothing: sell them at the same time</option>' +
+            parents
+              .map(function (x, i) {
+                return '<option value="' + i + '"' + (waitFor === x ? ' selected' : '') + '>' + esc(x.name + ' · ' + priceLabel(x)) + '</option>';
+              })
+              .join('') +
+            '</select></label>' +
+            (waitFor ? '<p class="tk-note">' + esc(waitFor.name) + ' stays hidden until the early birds are gone, then goes on sale by itself.</p>' : '')
+          : '') +
+        (t && t.after ? '<p class="tk-note">Goes on sale when ' + esc(t.after.name) + ' sells out.</p>' : '') +
+        '<div class="tk-tog"><span><b>Only with a code</b><small>For a guest list or members. You give people the code.</small></span><label class="tk-sw"><input type="checkbox" data-v="codeon"' + (d.code ? ' checked' : '') + ' /><i></i></label></div>' +
+        (d.code !== '' || d.codeOpen ? '<label class="field"><span>The code</span><input type="text" maxlength="20" data-v="code" placeholder="e.g. MEMBERS" value="' + esc(d.code) + '" style="text-transform: uppercase; max-width: 220px" /></label>' : '') +
+        '<div class="tk-tog"><span><b>Note for buyers</b><small>e.g. “Includes a drink on arrival”</small></span>' +
+        (d.desc || d.descOpen ? '' : '<button type="button" class="linkish" data-v="descadd">Add</button>') +
+        '</div>' +
+        (d.desc || d.descOpen ? '<label class="field"><input type="text" maxlength="200" data-v="desc" value="' + esc(d.desc) + '" /></label>' : '') +
+        '<div class="pp-acts tk-acts">' +
+        (adding ? '' : '<button type="button" class="linkish tk-stop" data-v="stop">Stop selling</button>') +
+        '<span class="r"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" data-v="save">' + (adding ? 'Add ticket' : 'Save') + '</button></span></div>'
+      );
+    };
+    var pop = popup('');
+    var modal = $('.pp-modal', pop.box);
+    var read = function () {
+      var g = function (k) {
+        var el = $('[data-v=' + k + ']', modal);
+        return el ? el.value : null;
+      };
+      if (g('name') !== null) d.name = g('name');
+      if (g('price') !== null) d.price = penceOf(g('price'));
+      if (g('qty') !== null) d.qty = countOf(g('qty'));
+      if (g('code') !== null) d.code = cleanCode(g('code'));
+      if (g('desc') !== null) d.desc = g('desc');
+    };
+    var draw = function () {
+      modal.innerHTML = html();
+      $$('[data-close]', modal).forEach(function (b) {
+        b.onclick = pop.close;
+      });
+      $$('[data-pick]', modal).forEach(function (b) {
+        b.onclick = function () {
+          read();
+          pick = b.dataset.pick;
+          var cheapest = list
+            .filter(function (x) {
+              return x.price_pence > 0;
+            })
+            .sort(function (x, y) {
+              return x.price_pence - y.price_pence;
+            })[0];
+          waitFor = null;
+          if (pick === 'early') {
+            d.name = 'Early bird';
+            d.paid = true;
+            d.price = cheapest ? Math.max(50, Math.round((cheapest.price_pence * 0.8) / 50) * 50) : null;
+            d.qty = d.qty || 10;
+            waitFor = cheapest && parents.indexOf(cheapest) >= 0 ? cheapest : null;
+          } else if (pick === 'u16') {
+            d.name = 'Under 16s';
+          } else if (pick === 'guest') {
+            d.name = 'Guest list';
+            d.paid = false;
+            d.price = 0;
+            d.codeOpen = true;
+          } else if (pick === 'vip') {
+            d.name = 'VIP';
+            d.paid = true;
+          } else d.name = '';
+          draw();
+          var n = $('[data-v=name]', modal);
+          if (pick === 'other' && n) n.focus();
+        };
+      });
+      $$('[data-paid]', modal).forEach(function (b) {
+        b.onclick = function () {
+          read();
+          d.paid = b.dataset.paid === '1';
+          if (!d.paid) d.price = 0;
+          draw();
+          var pr = $('[data-v=price]', modal);
+          if (pr && d.paid) pr.focus();
+        };
+      });
+      var pr = $('[data-v=price]', modal);
+      if (pr)
+        pr.oninput = function () {
+          read();
+          var note = $$('.tk-note', modal);
+          if (note.length && d.paid && !s.fee_absorbed) note[note.length - 1 - (t && t.after ? 1 : 0)].textContent = 'Dayli’s booking fee is added on top for the buyer. You get ' + (d.price ? money(d.price) : 'the full price') + ' per ticket.';
+        };
+      var wait = $('[data-v=wait]', modal);
+      if (wait)
+        wait.onchange = function () {
+          read();
+          waitFor = wait.value === '' ? null : parents[Number(wait.value)];
+          draw();
+        };
+      var codeOn = $('[data-v=codeon]', modal);
+      codeOn.onchange = function () {
+        read();
+        d.codeOpen = codeOn.checked;
+        if (!codeOn.checked) d.code = '';
+        draw();
+        var c = $('[data-v=code]', modal);
+        if (c) c.focus();
+      };
+      var da = $('[data-v=descadd]', modal);
+      if (da)
+        da.onclick = function () {
+          read();
+          d.descOpen = true;
+          draw();
+          $('[data-v=desc]', modal).focus();
+        };
+      var stop = $('[data-v=stop]', modal);
+      if (stop)
+        stop.onclick = function () {
+          var q = sold
+            ? 'Stop selling ' + t.name + '? The ' + sold + (sold === 1 ? ' person who’s' : ' people who’ve') + ' booked keep their tickets.'
+            : 'Remove ' + t.name + '?';
+          if (!confirm(q)) return;
+          var next = list.filter(function (x) {
+            return x !== t;
+          });
+          next.forEach(function (x) {
+            if (x.after === t) x.after = t.after;
+          });
+          save(next, null, stop, pop.close);
+        };
+      $('[data-v=save]', modal).onclick = function () {
+        read();
+        var name = String(d.name || '').trim();
+        if (!name) return toast('Give the ticket a name.');
+        if (d.paid && !priceLocked) {
+          if (d.price === null || isNaN(d.price)) return toast('Enter a price, or choose Free.');
+          if (d.price < 50 && !(d.pwyl && d.price === 0)) return toast('A paid ticket must be at least 50p.');
+        }
+        if (typeof d.qty === 'number' && isNaN(d.qty)) return toast('Places must be a whole number.');
+        if (d.qty && d.qty < sold) return toast(sold + ' are booked already, so places can’t go below that.');
+        if ((d.code || d.codeOpen) && !/^[A-Z0-9]{3,20}$/.test(d.code)) return toast('Codes are 3 to 20 letters or numbers.');
+        if (waitFor && !d.qty) return toast('Set how many early bird places, so Dayli knows when they’ve sold out.');
+        var next = list.slice();
+        var lead =
+          list.filter(function (x) {
+            return !x.after;
+          })[0] || null;
+        var item = t || {
+          id: null,
+          sold: 0,
+          after: null,
+          max_per_order: lead ? lead.max_per_order : 10,
+          sales_start: lead ? lead.sales_start : null,
+          sales_end: lead ? lead.sales_end : null,
+          pay_what_you_like: false,
+        };
+        item.name = name.slice(0, 60);
+        if (!priceLocked) item.price_pence = d.paid ? d.price : 0;
+        item.quantity = d.qty || null;
+        item.access_code = d.code || '';
+        item.description = String(d.desc || '').trim();
+        if (!t) {
+          next.push(item);
+          if (waitFor) {
+            waitFor.after = item;
+            waitFor.sales_start = null;
+          }
+        }
+        save(next, null, this, pop.close);
+      };
+      var first = $('[data-v=name]', modal);
+      if (first && adding && !pick) first.focus();
+    };
+    draw();
+  }
+
+  function settingsPopup(list, s, save) {
+    var lead =
+      list.filter(function (x) {
+        return !x.after;
+      })[0] || list[0];
+    var d = {
+      startOn: !!(lead.sales_start && new Date(lead.sales_start) > new Date()),
+      start: localInput(lead.sales_start),
+      endOn: !!lead.sales_end,
+      end: localInput(lead.sales_end),
+      per: lead.max_per_order || 10,
+      absorb: !!s.fee_absorbed,
+      cap: s.capacity || null,
+    };
+    var paid = anyPaid(list);
+    var pop = popup('', true);
+    var modal = $('.pp-modal', pop.box);
+    var seg = function (key, a, b, on) {
+      return '<div class="seg tk-seg"><button type="button" data-seg="' + key + '" data-val="0" class="' + (on ? '' : 'on') + '">' + a + '</button><button type="button" data-seg="' + key + '" data-val="1" class="' + (on ? 'on' : '') + '">' + b + '</button></div>';
+    };
+    var read = function () {
+      var g = function (k) {
+        var el = $('[data-v=' + k + ']', modal);
+        return el ? el.value : null;
+      };
+      if (g('start') !== null) d.start = g('start');
+      if (g('end') !== null) d.end = g('end');
+      if (g('cap') !== null) d.cap = countOf(g('cap'));
+    };
+    var draw = function () {
+      modal.innerHTML =
+        '<h2>Sale settings</h2><p class="pp-lead">For all tickets to this event.</p>' +
+        '<div class="tk-srow"><b>Tickets go on sale</b>' + seg('start', 'Now', 'From a date', d.startOn) +
+        (d.startOn ? '<input type="datetime-local" data-v="start" value="' + esc(d.start) + '" />' : '') + '</div>' +
+        '<div class="tk-srow"><b>Stop selling</b>' + seg('end', 'When it starts', 'Earlier', d.endOn) +
+        (d.endOn ? '<input type="datetime-local" data-v="end" value="' + esc(d.end) + '" />' : '') + '</div>' +
+        '<div class="tk-srow"><b>Most tickets in one booking</b><div class="tk-step"><button type="button" data-step="-1" aria-label="Fewer">−</button><span>' + d.per + '</span><button type="button" data-step="1" aria-label="More">+</button></div></div>' +
+        '<div class="tk-srow"><b>Total places for the event</b><input type="number" min="1" data-v="cap" placeholder="No limit" value="' + esc(d.cap || '') + '" style="max-width: 140px" /><small>Sales stop at this number, whichever tickets sell. Leave empty for no limit.</small></div>' +
+        (paid
+          ? '<div class="tk-srow"><b>Booking fee</b>' + seg('absorb', 'Buyer pays it', 'We pay it', d.absorb) +
+            '<small>' + (d.absorb ? 'We pay: the buyer pays the ticket price and Dayli’s booking fee comes out of your money.' : 'Buyer pays: the fee is added on top of the ticket price, so you get the full price.') + '</small></div>'
+          : '') +
+        '<div class="pp-acts tk-acts"><span class="r"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" data-v="save">Save</button></span></div>';
+      $$('[data-close]', modal).forEach(function (b) {
+        b.onclick = pop.close;
+      });
+      $$('[data-seg]', modal).forEach(function (b) {
+        b.onclick = function () {
+          read();
+          var on = b.dataset.val === '1';
+          if (b.dataset.seg === 'start') d.startOn = on;
+          else if (b.dataset.seg === 'end') d.endOn = on;
+          else d.absorb = on;
+          draw();
+        };
+      });
+      $$('[data-step]', modal).forEach(function (b) {
+        b.onclick = function () {
+          read();
+          d.per = Math.max(1, Math.min(50, d.per + Number(b.dataset.step)));
+          draw();
+        };
+      });
+      $('[data-v=save]', modal).onclick = function () {
+        read();
+        if (d.startOn && !d.start) return toast('Choose when tickets go on sale.');
+        if (d.endOn && !d.end) return toast('Choose when to stop selling.');
+        var start = d.startOn ? fromLocal(d.start) : null;
+        var end = d.endOn ? fromLocal(d.end) : null;
+        if (start && end && new Date(end) <= new Date(start)) return toast('Sales must stop after they start.');
+        if (typeof d.cap === 'number' && isNaN(d.cap)) return toast('Total places must be a whole number.');
+        list.forEach(function (x) {
+          x.max_per_order = d.per;
+          x.sales_end = end;
+          if (!x.after) x.sales_start = start;
+        });
+        var settings = { capacity: d.cap || null };
+        if (paid) settings.absorb_fee = d.absorb;
+        save(list, settings, this, pop.close);
+      };
+    };
+    draw();
+  }
+
+  // --- Who's going ----------------------------------------------------------------------------
+
+  function whoHtml(s) {
+    var orders = s.orders || [];
+    return (
+      '<div class="card"><div class="tk-whohd"><h3>Who’s going</h3>' +
+      (orders.length ? '<button type="button" class="linkish" id="tk-csv">Download list</button>' : '') +
+      '</div>' +
+      (orders.length
+        ? '<input type="search" class="tk-search" id="tk-search" placeholder="Search by name" aria-label="Search by name" />' +
+          '<div class="scroll-x"><table class="tk-who"><thead><tr><th>Name</th><th>Tickets</th><th class="r">Paid</th><th></th></tr></thead><tbody>' +
+          orders
+            .map(function (o, i) {
+              var paid = Number(o.subtotal_pence || 0) - Math.min(Number(o.refunded_pence || 0), Number(o.subtotal_pence || 0));
+              var tags = '';
+              if (o.status === 'refunded') tags += ' <span class="tag warn">refunded</span>';
+              else if (o.status === 'part_refunded') tags += ' <span class="tag warn">part refunded</span>';
+              else if (o.ticket_count && o.checked_count >= o.ticket_count) tags += ' <span class="tag ok">checked in</span>';
+              else if (o.checked_count) tags += ' <span class="tag plain">' + o.checked_count + ' of ' + o.ticket_count + ' in</span>';
+              return (
+                '<tr data-name="' + esc(String(o.buyer || '').toLowerCase()) + '"><td>' + esc(o.buyer || '') + tags + '</td><td>' + esc(o.items || '') + '</td><td class="r">' +
+                (o.subtotal_pence ? money(paid) : '–') +
+                '</td><td class="r"><button type="button" class="tk-dots" data-menu="' + i + '" aria-label="More for ' + esc(o.buyer || 'this booking') + '">⋯</button></td></tr>'
+              );
+            })
+            .join('') +
+          '</tbody></table></div><p class="muted small" id="tk-none" hidden>No one by that name.</p>'
+        : '<p class="muted small">No one yet. Share the link to get people booking.</p>') +
+      '</div>'
+    );
+  }
+
+  function bindWho(id, s, ev) {
+    var orders = s.orders || [];
+    var search = $('#tk-search');
+    if (search)
+      search.oninput = function () {
+        var q = search.value.trim().toLowerCase();
+        var shown = 0;
+        $$('.tk-who tbody tr').forEach(function (tr) {
+          var hit = !q || tr.dataset.name.indexOf(q) >= 0;
+          tr.hidden = !hit;
+          if (hit) shown++;
+        });
+        $('#tk-none').hidden = shown > 0;
+      };
+    var menu = null;
+    var closeMenu = function () {
+      if (!menu) return;
+      menu.remove();
+      menu = null;
+      document.removeEventListener('click', outside, true);
+      window.removeEventListener('scroll', closeMenu, true);
+    };
+    var outside = function (e) {
+      if (menu && !menu.contains(e.target)) closeMenu();
+    };
+    $$('[data-menu]').forEach(function (b) {
+      b.onclick = function (e) {
+        e.stopPropagation();
+        var was = menu && menu.dataset.for === b.dataset.menu;
+        closeMenu();
+        if (was) return;
+        var o = orders[Number(b.dataset.menu)];
+        var live = o.status === 'paid' || o.status === 'part_refunded';
+        var owed = Number(o.subtotal_pence || 0) - Math.min(Number(o.refunded_pence || 0), Number(o.subtotal_pence || 0));
+        var items = [];
+        if (live && o.checked_count < o.ticket_count) items.push(['in', 'Mark as checked in']);
+        if (live && o.guest) items.push(['resend', 'Resend tickets']);
+        if (o.status === 'paid' && o.subtotal_pence > 0) items.push(['refund', 'Refund ' + money(owed)]);
+        menu = document.createElement('div');
+        menu.className = 'tk-menu';
+        menu.dataset.for = b.dataset.menu;
+        menu.innerHTML = items.length
+          ? items
+              .map(function (it) {
+                return (it[0] === 'refund' && items.length > 1 ? '<hr />' : '') + '<button type="button" data-act="' + it[0] + '"' + (it[0] === 'refund' ? ' class="red"' : '') + '>' + esc(it[1]) + '</button>';
+              })
+              .join('')
+          : '<p>' + (o.status === 'refunded' ? 'Refunded. Nothing more to do.' : 'All checked in.') + '</p>';
+        document.body.appendChild(menu);
+        var r = b.getBoundingClientRect();
+        var top = r.bottom + window.scrollY + 4;
+        if (r.bottom + menu.offsetHeight + 8 > window.innerHeight) top = r.top + window.scrollY - menu.offsetHeight - 4;
+        menu.style.top = top + 'px';
+        menu.style.left = Math.max(8, r.right + window.scrollX - menu.offsetWidth) + 'px';
+        setTimeout(function () {
+          document.addEventListener('click', outside, true);
+          window.addEventListener('scroll', closeMenu, true);
+        }, 0);
+        $$('[data-act]', menu).forEach(function (a) {
+          a.onclick = function () {
+            var act = a.dataset.act;
+            closeMenu();
+            if (act === 'in') {
+              rpc('organiser_order_check_in', { p_order: o.id }).then(
+                function (n) {
+                  toast(n ? (n === 1 ? 'Checked in' : n + ' tickets checked in') : 'Already checked in');
+                  eventScreen(id);
+                },
+                function (err) {
+                  toast(friendly(err));
+                },
+              );
+            } else if (act === 'resend') {
+              invoke('ticket-resend', { order_id: o.id }).then(
+                function () {
+                  toast('Tickets sent again to ' + (o.buyer || 'them') + '’s email');
+                },
+                function (err) {
+                  var m = String((err && err.message) || '');
+                  toast(/too_soon/.test(m) ? 'Their tickets were emailed in the last 10 minutes. Try again a bit later.' : /not_sent/.test(m) ? 'The email didn’t go. Try again in a moment.' : friendly(err));
+                },
+              );
+            } else if (act === 'refund') {
+              if (!confirm('Refund ' + (o.buyer || 'this booking') + ' ' + money(owed) + '? They get their ticket money back and their tickets stop working. Dayli’s booking fee isn’t refunded (buyers are told before they pay); cancelling the event refunds everything.')) return;
+              invoke('ticket-refund', { order_id: o.id }).then(
+                function () {
+                  toast('Refunded');
+                  eventScreen(id);
+                },
+                function (err) {
+                  toast(stripeError(err));
+                },
+              );
+            }
+          };
+        });
+      };
+    });
+    window.addEventListener('hashchange', closeMenu, { once: true });
+    var csv = $('#tk-csv');
+    if (csv)
+      csv.onclick = function () {
+        var lines = [['Name', 'Tickets', 'Paid (£)', 'Refunded (£)', 'Checked in', 'Status', 'Booked at']];
+        orders.forEach(function (o) {
+          lines.push([o.buyer || '', o.items || '', (o.subtotal_pence / 100).toFixed(2), ((o.refunded_pence || 0) / 100).toFixed(2), (o.checked_count || 0) + ' of ' + (o.ticket_count || 0), o.status, o.paid_at || '']);
+        });
+        var text =
+          '﻿' +
+          lines
+            .map(function (l) {
+              return l
+                .map(function (c) {
+                  c = String(c);
+                  return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c;
+                })
+                .join(',');
+            })
+            .join('\r\n');
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+        a.download = 'going-' + (ev.title || 'event').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () {
+          URL.revokeObjectURL(a.href);
+          a.remove();
+        }, 500);
+      };
   }
 
   // --- Paid tickets with no Stripe: set it up now -------------------------------------------------
@@ -996,8 +1000,6 @@ window.DayliTickets = function (ctx) {
       );
     };
   }
-
-  // --- The setup steps -------------------------------------------------------------------------
 
   // After saving tickets on a draft: "Publish your event now?", with the card
   // as people will see it and what's still missing. after() runs either way.
@@ -1124,398 +1126,6 @@ window.DayliTickets = function (ctx) {
         after();
       },
     );
-  }
-
-  function wizard(id, ev, s) {
-    var w = {
-      at: 0,
-      mode: 'paid',
-      // How many people can come, as the event form said.
-      places: s.capacity || null,
-      noLimit: false,
-      kinds: 'one',
-      price: null,
-      absorb: false,
-      early: false,
-      ebPrice: null,
-      ebQty: null,
-      rows: [
-        { name: 'Adult', price: null, quantity: null },
-        { name: 'Child', price: null, quantity: null },
-      ],
-      code: false,
-      codeName: 'Guest list',
-      codeValue: '',
-      end: false,
-      endAt: '',
-    };
-    var steps = function () {
-      var st = ['how', 'places'];
-      if (w.mode === 'paid' && w.kinds === 'few') st.push('kinds');
-      else if (w.mode !== 'free') st.push('price');
-      if (w.mode === 'paid' && w.kinds === 'one') st.push('early');
-      st.push('extras', 'check');
-      return st;
-    };
-    var plan = function () {
-      var p = blankPlan();
-      p.mode = w.mode;
-      p.absorb = w.absorb;
-      var places = w.noLimit ? null : w.places;
-      if (w.mode === 'free') p.main = { id: null, name: 'Free entry', price: 0, quantity: places, sold: 0 };
-      else if (w.mode === 'pwyl') p.main = { id: null, name: 'Pay what you like', price: w.price, quantity: places, sold: 0 };
-      else if (w.kinds === 'few') {
-        var rows = w.rows.map(function (r) {
-          return { id: null, name: r.name, price: r.price, quantity: r.quantity, sold: 0, code: '' };
-        });
-        p.main = rows.shift();
-        p.others = rows;
-      } else if (w.early) {
-        p.releasesOn = true;
-        p.main = null;
-        p.releases = [
-          { id: null, name: 'Early bird', price: w.ebPrice, quantity: w.ebQty, sold: 0, opens: '' },
-          { id: null, name: 'Standard', price: w.price, quantity: places && w.ebQty ? Math.max(1, places - w.ebQty) : null, sold: 0, opens: '' },
-        ];
-      } else p.main = { id: null, name: 'General admission', price: w.price, quantity: places, sold: 0 };
-      // The event's own limit follows the answer (also what the event form shows).
-      p.capacity = places;
-      if (w.code) p.others.push({ id: null, name: w.codeName || 'Guest list', price: 0, quantity: null, sold: 0, code: cleanCode(w.codeValue) });
-      if (w.end) p.salesEnd = w.endAt;
-      return p;
-    };
-    var opt = function (attr, val, on, title, sub, box) {
-      return '<button type="button" class="wopt' + (on ? ' on' : '') + '" ' + attr + '="' + val + '"><span><b>' + title + '</b>' + (sub ? '<span>' + sub + '</span>' : '') + '</span><i class="' + (box ? 'box' : 'rad') + '"></i></button>';
-    };
-    var screens = {
-      how: function () {
-        return (
-          '<div class="q">How will people get in?</div><p class="h">You can change this until the first ticket sells.</p>' +
-          opt('data-w-mode', 'free', w.mode === 'free', 'Free', 'People book a place, so you know who’s coming') +
-          opt('data-w-mode', 'paid', w.mode === 'paid', 'Paid', 'One price, or a few different tickets') +
-          opt('data-w-mode', 'pwyl', w.mode === 'pwyl', 'Pay what you like', 'You set the lowest price; people can pay more')
-        );
-      },
-      places: function () {
-        return (
-          '<div class="q">How many people can come?</div><p class="h">The most you can fit. Sales stop when it’s full.</p>' +
-          '<input type="number" min="1" class="bigin" data-w="places" placeholder="e.g. 200" value="' +
-          esc(w.noLimit ? '' : w.places || '') +
-          '"' +
-          (w.noLimit ? ' disabled' : '') +
-          ' />' +
-          (s.capacity && !w.noLimit && Number(w.places) === Number(s.capacity)
-            ? '<p class="w-from">From your event. Change it here and the event changes too.</p>'
-            : '') +
-          opt('data-w-nolimit', '1', w.noLimit, 'No limit', 'Keep selling until sales close', true) +
-          (w.mode === 'paid'
-            ? '<div class="lab" style="margin-top: 18px">Is there more than one kind of ticket?</div>' +
-              opt('data-w-kinds', 'one', w.kinds === 'one', 'Just one', 'Everyone pays the same') +
-              opt('data-w-kinds', 'few', w.kinds === 'few', 'A few kinds', 'e.g. adult and child, standard and VIP')
-            : '')
-        );
-      },
-      price: function () {
-        var p = plan();
-        return (
-          '<div class="q">' +
-          (w.mode === 'pwyl' ? 'What’s the lowest price?' : 'What does a ticket cost?') +
-          '</div><p class="h">' +
-          (w.mode === 'pwyl' ? 'People can pay this or more. £0 lets them come for free if they want.' : 'The price you want to get for each ticket.') +
-          '</p>' +
-          priceInput('class="bigin" data-w="price"', w.price) +
-          feeSeg(w.absorb, 'data-w-absorb') +
-          '<div id="w-receipt">' +
-          receiptHtml(p, s) +
-          '</div>'
-        );
-      },
-      kinds: function () {
-        return (
-          '<div class="q">Your tickets</div><p class="h">A name and price for each kind. Leave places empty to share the total.</p>' +
-          '<div class="oth-row hd w3"><span>Name</span><span>Price</span><span>Places</span><span></span></div>' +
-          w.rows
-            .map(function (r, i) {
-              return (
-                '<div class="oth-row w3"><input type="text" maxlength="60" data-w-row="' +
-                i +
-                '" data-k="name" value="' +
-                esc(r.name) +
-                '" />' +
-                priceInput('data-w-row="' + i + '" data-k="price" placeholder="0 = free"', r.price) +
-                '<input type="number" min="1" data-w-row="' +
-                i +
-                '" data-k="quantity" placeholder="Any" value="' +
-                esc(r.quantity || '') +
-                '" />' +
-                (w.rows.length > 2 ? '<button type="button" class="linkish" data-w-row-remove="' + i + '" aria-label="Remove">✕</button>' : '<span></span>') +
-                '</div>'
-              );
-            })
-            .join('') +
-          '<button type="button" class="btn small" id="w-row-add" style="margin-top: 6px">+ Add another kind</button>' +
-          feeSeg(w.absorb, 'data-w-absorb')
-        );
-      },
-      early: function () {
-        var places = w.noLimit ? null : w.places;
-        return (
-          '<div class="q">Want an early bird price?</div><p class="h">A cheaper first batch gets people buying early. The price goes up by itself when they’ve gone.</p>' +
-          opt('data-w-early', '1', w.early, 'Yes, start cheaper') +
-          (w.early
-            ? '<div class="two" style="margin: 4px 0 10px"><label class="field"><span>Early bird price</span>' +
-              priceInput('class="bigin" data-w="ebPrice"', w.ebPrice) +
-              '</label><label class="field"><span>How many</span><input type="number" min="1" class="bigin" data-w="ebQty" value="' +
-              esc(w.ebQty || '') +
-              '" /></label></div><div id="w-early-sum">' +
-              earlySum(places) +
-              '</div><p class="small muted">You can add more steps (a final release, say) on the next screen.</p>'
-            : '') +
-          opt('data-w-early', '0', !w.early, 'No, one price')
-        );
-      },
-      extras: function () {
-        return (
-          '<div class="q">Anything else?</div><p class="h">Tick what you want. You can add these later too.</p>' +
-          opt('data-w-extra', 'code', w.code, 'A ticket that needs a code', 'Free, for crew, friends or a guest list', true) +
-          (w.code
-            ? '<div class="two" style="margin: 0 0 10px"><label class="field"><span>Ticket name</span><input type="text" maxlength="60" data-w="codeName" value="' +
-              esc(w.codeName) +
-              '" /></label><label class="field"><span>The code</span><input type="text" maxlength="20" data-w="codeValue" placeholder="e.g. CROWN" value="' +
-              esc(w.codeValue) +
-              '" style="text-transform: uppercase" /></label></div>'
-            : '') +
-          opt('data-w-extra', 'end', w.end, 'A different end to sales', 'Normally when the event starts', true) +
-          (w.end ? '<label class="field" style="margin: 0 0 10px"><span>Sales close</span><input type="datetime-local" data-w="endAt" value="' + esc(w.endAt) + '" /></label>' : '') +
-          '<button type="button" class="wopt soon" disabled><span><b>Discount codes</b><span>Coming soon</span></span></button>' +
-          '<button type="button" class="wopt soon" disabled><span><b>A waiting list</b><span>Coming soon</span></span></button>' +
-          '<button type="button" class="wopt soon" disabled><span><b>Questions for buyers</b><span>Coming soon</span></span></button>'
-        );
-      },
-      check: function () {
-        var p = plan();
-        var st = steps();
-        var go = function (k) {
-          return '<button type="button" class="linkish small" data-w-go="' + st.indexOf(k) + '">Change</button>';
-        };
-        var rows = [];
-        var places = w.noLimit ? 'No limit' : String(w.places);
-        rows.push(['Places', places, go('places')]);
-        if (p.releasesOn)
-          p.releases.forEach(function (r) {
-            rows.push([esc(r.name) + (r.quantity ? ' · ' + r.quantity : ''), money(r.price), go('early')]);
-          });
-        else if (w.mode === 'paid' && w.kinds === 'few')
-          [p.main].concat(p.others.filter(function (o) {
-            return !o.code;
-          })).forEach(function (r) {
-            rows.push([esc(r.name) + (r.quantity ? ' · ' + r.quantity : ''), r.price ? money(r.price) : 'Free', go('kinds')]);
-          });
-        else rows.push([esc(p.main.name), w.mode === 'free' ? 'Free' : (w.mode === 'pwyl' ? 'From ' : '') + money(p.main.price), go(w.mode === 'free' ? 'how' : 'price')]);
-        if (w.code) rows.push([esc(w.codeName || 'Guest list'), 'Code ' + esc(cleanCode(w.codeValue)), go('extras')]);
-        if (w.mode !== 'free') rows.push(['Booking fee', w.absorb ? 'You pay it' : 'Buyer pays', go(w.kinds === 'few' && w.mode === 'paid' ? 'kinds' : 'price')]);
-        rows.push(['Sales close', w.end && w.endAt ? esc(whenText(w.endAt)) : 'When it starts', go('extras')]);
-        var all = ifAllSell(p, s);
-        return (
-          '<div class="q">Your tickets</div><p class="h">' +
-          esc(ev.title) +
-          '</p><div class="wsum">' +
-          rows
-            .map(function (r) {
-              return '<div><span>' + r[0] + '</span><b>' + r[1] + ' ' + r[2] + '</b></div>';
-            })
-            .join('') +
-          '</div>' +
-          (w.mode !== 'free' && all.places && !all.open ? '<div class="row between" style="margin-top: 12px"><span>If it all sells you get</span><b style="font-size: 20px">' + moneyRound(all.total) + '</b></div>' : '') +
-          '<p class="small muted" style="margin-top: 8px">Buyers get tickets on the event page, in the Dayli app or on the web. You can change anything afterwards on the Tickets screen.</p>' +
-          sellingNotice(p, s)
-        );
-      },
-    };
-    function earlySum(places) {
-      var later = places && w.ebQty ? Math.max(0, places - w.ebQty) : null;
-      return (
-        '<div class="wrel"><span class="n">1</span><b>Early bird' + (w.ebQty ? ' · ' + w.ebQty : '') + '</b><span>' + (w.ebPrice ? money(w.ebPrice) : '—') + '</span></div>' +
-        '<div class="wrel"><span class="n">2</span><b>Then ' + (later ? 'the other ' + later : 'the rest') + '</b><span>' + (w.price ? money(w.price) : '—') + '</span></div>'
-      );
-    }
-    function check(key) {
-      var bad = function (x) {
-        return x === null || (typeof x === 'number' && isNaN(x));
-      };
-      if (key === 'places' && !w.noLimit && bad(w.places)) return 'Enter how many people can come, or pick No limit.';
-      if (key === 'price') {
-        if (bad(w.price)) return 'Enter a price.';
-        if (w.mode === 'paid' && w.price < 50) return 'A paid ticket must be at least 50p.';
-        if (w.mode === 'pwyl' && w.price > 0 && w.price < 50) return 'The lowest price must be £0 or at least 50p.';
-      }
-      if (key === 'kinds') {
-        for (var i = 0; i < w.rows.length; i++) {
-          var r = w.rows[i];
-          if (!String(r.name || '').trim()) return 'Give every kind of ticket a name.';
-          if (bad(r.price)) return 'Enter a price for ' + r.name + ' (0 for free).';
-          if (r.price > 0 && r.price < 50) return 'A paid ticket must be at least 50p (' + r.name + ').';
-          if (typeof r.quantity === 'number' && isNaN(r.quantity)) return 'Places must be a whole number (' + r.name + ').';
-        }
-      }
-      if (key === 'early' && w.early) {
-        if (bad(w.ebPrice) || w.ebPrice < 50) return 'The early bird price must be at least 50p.';
-        if (bad(w.ebQty)) return 'Enter how many early bird tickets.';
-        if (!w.noLimit && w.places && w.ebQty >= w.places) return 'Leave some places for after the early bird.';
-      }
-      if (key === 'extras') {
-        if (w.code && !/^[A-Z0-9]{3,20}$/.test(cleanCode(w.codeValue))) return 'The code is 3 to 20 letters or numbers.';
-        if (w.end && !w.endAt) return 'Pick when sales close, or untick it.';
-      }
-      return null;
-    }
-    function draw() {
-      var st = steps();
-      if (w.at >= st.length) w.at = st.length - 1;
-      var key = st[w.at];
-      var last = key === 'check';
-      render(
-        '<div class="wiz"><div class="row between small muted"><button type="button" class="linkish" id="w-back">' +
-          (w.at ? '‹ Back' : '‹ ' + esc(ev.title)) +
-          '</button><span>Step ' +
-          (w.at + 1) +
-          ' of ' +
-          st.length +
-          '</span></div><div class="wdots">' +
-          st
-            .map(function (x, i) {
-              return '<i class="' + (i <= w.at ? 'on' : '') + '"></i>';
-            })
-            .join('') +
-          '</div>' +
-          screens[key]() +
-          '<button type="button" class="btn primary block" id="w-next" style="margin-top: 18px">' +
-          (last ? (s.event_status === 'published' ? 'Put tickets on sale' : 'Save tickets') : 'Continue') +
-          '</button>' +
-          (w.at === 0 ? '<button type="button" class="linkish block small" id="w-manual" style="margin-top: 12px">Set it up myself instead</button>' : '') +
-          '</div>',
-      );
-      bindWizard(key);
-    }
-    function bindWizard(key) {
-      var redraw = function () {
-        draw();
-      };
-      $('#w-back').onclick = function () {
-        if (w.at) {
-          w.at -= 1;
-          draw();
-        } else ctx.go ? ctx.go('#/payouts') : history.back();
-      };
-      var manual = $('#w-manual');
-      if (manual)
-        manual.onclick = function () {
-          editor(id, ev, s, blankPlan(), true);
-        };
-      $$('[data-w-mode]').forEach(function (b) {
-        b.onclick = function () {
-          w.mode = b.dataset.wMode;
-          redraw();
-        };
-      });
-      $$('[data-w-kinds]').forEach(function (b) {
-        b.onclick = function () {
-          w.kinds = b.dataset.wKinds;
-          redraw();
-        };
-      });
-      $$('[data-w-nolimit]').forEach(function (b) {
-        b.onclick = function () {
-          w.noLimit = !w.noLimit;
-          redraw();
-        };
-      });
-      $$('[data-w-absorb]').forEach(function (b) {
-        b.onclick = function () {
-          w.absorb = b.dataset.wAbsorb === '1';
-          redraw();
-        };
-      });
-      $$('[data-w-early]').forEach(function (b) {
-        b.onclick = function () {
-          w.early = b.dataset.wEarly === '1';
-          redraw();
-        };
-      });
-      $$('[data-w-extra]').forEach(function (b) {
-        b.onclick = function () {
-          w[b.dataset.wExtra] = !w[b.dataset.wExtra];
-          redraw();
-        };
-      });
-      $$('[data-w-go]').forEach(function (b) {
-        b.onclick = function () {
-          w.at = Math.max(0, Number(b.dataset.wGo));
-          redraw();
-        };
-      });
-      $$('[data-w]').forEach(function (el) {
-        el.oninput = function () {
-          var k = el.dataset.w;
-          if (k === 'price' || k === 'ebPrice') w[k] = penceOf(el.value);
-          else if (k === 'places' || k === 'ebQty') w[k] = countOf(el.value);
-          else w[k] = el.value;
-          var r = $('#w-receipt');
-          if (r) r.innerHTML = receiptHtml(plan(), s);
-          var e = $('#w-early-sum');
-          if (e) e.innerHTML = earlySum(w.noLimit ? null : w.places);
-        };
-      });
-      $$('[data-w-row]').forEach(function (el) {
-        el.oninput = function () {
-          var r = w.rows[Number(el.dataset.wRow)];
-          var k = el.dataset.k;
-          if (k === 'price') r.price = penceOf(el.value);
-          else if (k === 'quantity') r.quantity = countOf(el.value);
-          else r.name = el.value;
-        };
-      });
-      $$('[data-w-row-remove]').forEach(function (b) {
-        b.onclick = function () {
-          w.rows.splice(Number(b.dataset.wRowRemove), 1);
-          redraw();
-        };
-      });
-      var add = $('#w-row-add');
-      if (add)
-        add.onclick = function () {
-          w.rows.push({ name: '', price: null, quantity: null });
-          redraw();
-        };
-      $('#w-next').onclick = function () {
-        var why = check(key);
-        if (why) return toast(why);
-        if (key !== 'check') {
-          w.at += 1;
-          return draw();
-        }
-        var p = plan();
-        var problemText = problem(p);
-        if (problemText) return toast(problemText);
-        var btn = $('#w-next');
-        ctx.setBusy(btn, true, 'Saving…');
-        rpc('organiser_ticket_types_save', { p_event: id, p_types: toTypes(p), p_settings: { absorb_fee: p.absorb, capacity: p.capacity } }).then(
-          function () {
-            toast(s.event_status === 'published' && s.can_sell ? 'Tickets are on sale' : 'Tickets saved');
-            stripeFirst(p, s, function () {
-              offerPublish(id, function () {
-                eventScreen(id, { manual: '1' });
-              });
-            });
-          },
-          function (err) {
-            ctx.setBusy(btn, false);
-            toast(friendly(err));
-          },
-        );
-      };
-    }
-    draw();
   }
 
   // --- Check-in at the door ------------------------------------------------------------------------
