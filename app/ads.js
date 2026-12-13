@@ -152,6 +152,9 @@
   function mount(el, ctx, ev, query) {
     var esc = ctx.esc;
     query = query || {};
+    el.innerHTML = '<div class="ad-free-wrap"></div><div class="ad-paid-wrap"></div>';
+    var freeEl = el.firstChild;
+    el = el.lastChild;
     function invoke(body) {
       return ctx.sb.functions.invoke('credits', { body: body }).then(function (res) {
         if (!res.error) return res.data;
@@ -602,6 +605,245 @@
       );
     }
     load();
+    freeAdverts(freeEl, ctx, ev, function (n) {
+      // "Advertise this": that style, then the paid options.
+      style = n;
+      Array.prototype.slice.call(el.querySelectorAll('.ad-style')).forEach(function (x) {
+        var on = Number(x.dataset.style) === n;
+        x.classList.toggle('on', on);
+        x.setAttribute('aria-pressed', String(on));
+      });
+      var target = el.querySelector('#ad-keep') || el.querySelector('#ad-boost') || el.querySelector('#ads');
+      if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  // --- Free adverts: three videos made from the event's details ----------------------------
+  // Previews play straight away in the page (advert-kit/optN.html in a sandboxed
+  // frame, with the soundtrack); the MP4s to download are made by the ad-videos
+  // function's job and take a few minutes.
+  var POSTER_T = { 1: 10.5, 2: 9.6, 3: 4.2 };
+  function freeAdverts(box, ctx, ev, advertise) {
+    var esc = ctx.esc;
+    if (!window.DayliAdvert || ev.status === 'cancelled') return;
+    var finished = Date.parse(ev.ends_at || ev.starts_at) < Date.now();
+    if (finished) return;
+    var canAdvertise = ev.status === 'published';
+    var advert = null;
+    var files = {};
+    var state = null; // null | 'queued' | 'making' | 'done' | 'failed'
+    var shown = false;
+    var playing = null;
+    var timer = null;
+
+    function call(body) {
+      return ctx.sb.functions.invoke('ad-videos', { body: body }).then(function (res) {
+        if (!res.error) return res.data;
+        var c = res.error.context;
+        if (c && typeof c.json === 'function') {
+          return c.json().then(
+            function (b) {
+              throw new Error((b && b.error) || res.error.message);
+            },
+            function () {
+              throw res.error;
+            },
+          );
+        }
+        throw res.error;
+      });
+    }
+    function details() {
+      return Promise.all([
+        ctx.sb
+          .from('public_events')
+          .select('title, description, category, starts_at, ends_at, timezone, venue_name, address, is_free, price_from_pence, tagline, highlights, cover_image_path')
+          .eq('id', ev.id)
+          .maybeSingle(),
+        ctx.sb.auth.getUser().then(function (u) {
+          var id = u && u.data && u.data.user && u.data.user.id;
+          return id ? ctx.sb.from('organisers').select('name').eq('user_id', id).maybeSingle() : { data: null };
+        }),
+      ]).then(function (r) {
+        var row = r[0].data;
+        if (!row) throw new Error('not_found');
+        var photo = row.cover_image_path ? ctx.sb.storage.from('hero').getPublicUrl(row.cover_image_path).data.publicUrl : '';
+        var base = new URL('advert-kit/', location.href).href;
+        advert = window.DayliAdvert.build(row, { photo: photo, organiser: (r[1].data && r[1].data.name) || '', base: base });
+      });
+    }
+    function line() {
+      if (state === 'queued' || state === 'making') return 'Making your videos to download. It takes about 3 minutes, and you can leave this page.';
+      if (state === 'done') return 'Ready. Download them to post on your own Instagram, Facebook or TikTok.';
+      if (state === 'failed') return 'Your videos to download couldn’t be made this time.';
+      return '';
+    }
+    function draw() {
+      var html =
+        '<div class="card ad-card" id="ad-free"><h3>Your free adverts</h3>' +
+        '<p class="muted small">Three 12-second videos with music, made from your event’s details. Post them yourself, or let Dayli run one as a paid advert on Facebook and Instagram.</p>';
+      if (!shown) {
+        html += '<button type="button" class="btn primary block" data-free-make>Make my free adverts</button></div>';
+        box.innerHTML = html;
+        box.querySelector('[data-free-make]').onclick = function () {
+          make(this);
+        };
+        return;
+      }
+      html +=
+        '<div class="ad-free">' +
+        STYLES.slice(0, 3)
+          .map(function (st) {
+            var mp4 = files['advert-style' + st.n + '.mp4'];
+            return (
+              '<div class="ad-free-card"><div class="ad-free-frame"><iframe title="' + esc(st.name) + ' advert" sandbox="allow-scripts" tabindex="-1" src="advert-kit/opt' + st.n +
+              '.html#' + encodeURIComponent(JSON.stringify(advert)) + '" data-n="' + st.n + '"></iframe>' +
+              '<button type="button" class="ad-free-play" data-play="' + st.n + '" aria-label="Play with sound"><span aria-hidden="true"></span></button></div>' +
+              '<b>' + esc(st.name) + '</b>' +
+              (mp4 ? '<a class="btn small block" href="' + esc(mp4) + '" download="dayli-advert-' + st.n + '.mp4">Download video</a>' : '') +
+              (canAdvertise ? '<button type="button" class="btn small block" data-use="' + st.n + '">Advertise it from £10</button>' : '') +
+              '</div>'
+            );
+          })
+          .join('') +
+        '</div>' +
+        '<p class="muted small" data-free-line>' + esc(line()) + '</p>' +
+        (state === 'failed' ? '<button type="button" class="btn small" data-free-again>Try again</button> ' : '') +
+        (state === 'done' ? '<button type="button" class="btn small" data-free-again>Make them again</button> ' : '') +
+        '<p class="muted small">Changed your event? Make them again to update the videos. The words come from your event’s title, date, place, price and highlights.</p>' +
+        '</div>';
+      stop();
+      box.innerHTML = html;
+      wire();
+    }
+    function fit() {
+      Array.prototype.slice.call(box.querySelectorAll('.ad-free-frame')).forEach(function (f) {
+        var i = f.querySelector('iframe');
+        if (i) i.style.transform = 'scale(' + f.clientWidth / 1080 + ')';
+      });
+    }
+    function post(n, t) {
+      var i = box.querySelector('iframe[data-n="' + n + '"]');
+      if (i && i.contentWindow) i.contentWindow.postMessage({ t: t }, '*');
+    }
+    function stop() {
+      if (!playing) return;
+      playing.audio.pause();
+      cancelAnimationFrame(playing.raf);
+      var b = box.querySelector('[data-play="' + playing.n + '"]');
+      if (b) b.classList.remove('on');
+      post(playing.n, POSTER_T[playing.n]);
+      playing = null;
+    }
+    function play(n) {
+      var was = playing && playing.n;
+      stop();
+      if (was === n) return;
+      var audio = new Audio('advert-kit/track' + n + '.m4a');
+      var p = { n: n, audio: audio, raf: 0 };
+      playing = p;
+      var b = box.querySelector('[data-play="' + n + '"]');
+      if (b) b.classList.add('on');
+      function tick() {
+        if (playing !== p) return;
+        post(n, Math.min(12, audio.currentTime));
+        if (audio.ended) return stop();
+        p.raf = requestAnimationFrame(tick);
+      }
+      var go = audio.play();
+      if (go && go.catch) go.catch(function () {});
+      p.raf = requestAnimationFrame(tick);
+    }
+    function wire() {
+      fit();
+      Array.prototype.slice.call(box.querySelectorAll('iframe')).forEach(function (i) {
+        i.onload = function () {
+          post(Number(i.dataset.n), POSTER_T[i.dataset.n]);
+        };
+      });
+      Array.prototype.slice.call(box.querySelectorAll('[data-play]')).forEach(function (b) {
+        b.onclick = function () {
+          play(Number(b.dataset.play));
+        };
+      });
+      Array.prototype.slice.call(box.querySelectorAll('[data-use]')).forEach(function (b) {
+        b.onclick = function () {
+          stop();
+          advertise(Number(b.dataset.use));
+        };
+      });
+      var again = box.querySelector('[data-free-again]');
+      if (again) {
+        again.onclick = function () {
+          start(again);
+        };
+      }
+    }
+    function errText(err) {
+      var m = String((err && err.message) || err || '');
+      if (/too_many/.test(m)) return 'You’ve made a lot of videos today. Please try again tomorrow.';
+      if (/not_available/.test(m)) return 'Videos to download aren’t available right now. The previews above still work.';
+      return ctx.friendly(err);
+    }
+    function start(btn) {
+      if (btn) ctx.setBusy(btn, true, 'Starting…');
+      return call({ action: 'make', event_id: ev.id }).then(
+        function (r) {
+          state = (r && r.job && r.job.status) || 'queued';
+          files = {};
+          draw();
+          poll();
+        },
+        function (err) {
+          if (btn) ctx.setBusy(btn, false);
+          ctx.toast(errText(err));
+        },
+      );
+    }
+    function make(btn) {
+      ctx.setBusy(btn, true, 'Making…');
+      details().then(
+        function () {
+          shown = true;
+          draw();
+          start();
+        },
+        function (err) {
+          ctx.setBusy(btn, false);
+          ctx.toast(ctx.friendly(err));
+        },
+      );
+    }
+    function poll() {
+      clearTimeout(timer);
+      if (state !== 'queued' && state !== 'making') return;
+      timer = setTimeout(function () {
+        if (!document.body.contains(box)) return;
+        call({ action: 'status', event_id: ev.id }).then(function (r) {
+          var was = state;
+          state = (r && r.job && r.job.status) || state;
+          files = (r && r.files) || {};
+          if (state !== was) draw();
+          poll();
+        }, poll);
+      }, 15000);
+    }
+    window.addEventListener('resize', fit);
+    draw();
+    // Made before: show them straight away, with the downloads.
+    call({ action: 'status', event_id: ev.id }).then(
+      function (r) {
+        if (!r || !r.job) return;
+        return details().then(function () {
+          state = r.job.status;
+          files = r.files || {};
+          shown = true;
+          draw();
+          poll();
+        });
+      },
+      function () {},
+    );
   }
 
   // --- Admin: every paid advert ----------------------------------------------------------

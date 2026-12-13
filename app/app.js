@@ -2802,14 +2802,14 @@
             '<div class="sx-auto" id="cat-line"></div>' +
             '<div class="ef-photo" id="pv-cover"' +
             (cover ? ' style="background-image: url(&quot;' + esc(cover) + '&quot;)"' : '') +
-            '><div class="ef-photo-btns"><button type="button" class="ef-pbtn" id="cover-remove"' +
+            '></div><div class="ef-photo-btns ef-photo-row"><button type="button" class="ef-pbtn" id="cover-remove"' +
             (cover ? '' : ' hidden') +
             '>Remove</button><label class="ef-pbtn">' +
             CAM +
             ' <span id="cover-label">' +
             (cover ? 'Change picture' : 'Add a picture') +
             '</span><input type="file" name="cover" accept="image/*" hidden /></label>' +
-            '<button type="submit" class="ef-pbtn" data-go="design" title="Saves first, then Dayli Designer makes a poster with these details">Let Dayli make one</button></div></div>' +
+            '<button type="submit" class="ef-pbtn" data-go="design" title="Saves first, then Dayli Designer makes a poster with these details">Let Dayli make one</button></div>' +
             '<input type="hidden" name="cover_image_path" value="' + esc(ev.cover_image_path) + '" />',
         ) +
         // 2. When
