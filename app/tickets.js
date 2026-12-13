@@ -455,6 +455,9 @@ window.DayliTickets = function (ctx) {
       sh.onclick = function () {
         ctx.share(id);
       };
+    // #/tickets/<id>?share=1 (the weekly report's button) opens the share
+    // popup with the event's link and Copy button straight away.
+    if (sh && query && query.share != null) ctx.share(id);
     bindWho(id, s, ev);
   }
 
