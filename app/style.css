@@ -13020,6 +13020,54 @@ input.as-time {
 .tk-set .linkish {
   font-size: 13px;
 }
+/* Also selling on Eventbrite? (eventbrite.js) */
+.eb-card > h3 {
+  margin-bottom: 8px;
+}
+.eb-line {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 15px;
+}
+.eb-line .tk-bar {
+  max-width: 220px;
+}
+.eb-meta {
+  margin: 4px 0 0;
+}
+.eb-meta a {
+  color: inherit;
+}
+.eb-pick {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.eb-pick select {
+  flex: 1 1 240px;
+  width: auto;
+  max-width: 420px;
+}
+.eb-warn {
+  color: var(--warn);
+  margin: 10px 0 8px;
+}
+.eb-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 12px;
+}
+.eb-acts .linkish {
+  margin-left: auto;
+  font-size: 13px;
+}
+.evc-eb {
+  color: var(--ink);
+}
 .tk-whohd {
   display: flex;
   justify-content: space-between;

@@ -1923,7 +1923,15 @@
       rpc('my_event_series').then(null, function () {
         return [];
       }),
+      // Sales on Eventbrite, for events linked to one (eventbrite.js).
+      rpc('organiser_eventbrite_status').then(null, function () {
+        return null;
+      }),
     ]).then(function (out) {
+      state.ebLinks = {};
+      ((out[2] && out[2].links) || []).forEach(function (l) {
+        state.ebLinks[l.event_id] = l;
+      });
       state.series = {};
       (out[1] || []).forEach(function (s) {
         state.series[s.id] = s;
@@ -2188,6 +2196,8 @@
       ? '<div class="evc-cover pic" style="background-image: url(&quot;' + esc(coverUrl(ev.cover_image_path)) + '&quot;)">'
       : '<div class="evc-cover" style="background-image: ' + evTint(ev) + '"><span class="evc-letter">' + esc((ev.title || '?').trim().charAt(0).toUpperCase()) + '</span>';
     var price = fmtPrice(ev).replace(/\.00\b/, '');
+    var ebLink = (state.ebLinks || {})[ev.id];
+    var ebSold = ebLink && window.DayliEventbrite ? window.DayliEventbrite.soldLine(ebLink) : '';
     var bar = [];
     if (live && !past) bar.push(evBarItem('share', 'Share', 'data-act="share"', true));
     bar.push(evBarItem('edit', 'Edit', 'href="#/events/' + id + '"'));
@@ -2220,7 +2230,9 @@
       '<div class="evc-line">' +
       evIcon('ticket') +
       esc(price) +
-      '</div></div>' +
+      '</div>' +
+      (ebSold ? '<div class="evc-line evc-eb">' + evIcon('ticket') + esc(ebSold) + '</div>' : '') +
+      '</div>' +
       (ev.status === 'draft'
         ? '<div class="evc-pub"><p>Only you can see this. Publish it to get a link and go into Discover.</p><button type="button" class="btn primary" data-act="published">Publish</button></div>'
         : '<div class="evc-stats"><span><b>' +
