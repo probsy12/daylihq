@@ -196,7 +196,7 @@
       var canBuy = ev.status === 'published' && Date.parse(ev.ends_at || ev.starts_at) > Date.now();
       var html =
         '<div class="card ad-card" id="ads"><h3>Advertise on Facebook and Instagram</h3>' +
-        '<p class="muted small">Dayli runs an advert for this event to people near it on Facebook and Instagram, and emails you a report every week. Most of what you pay goes on the advert itself.</p>';
+        '<p class="muted small">Dayli’s marketing team makes and runs an advert for this event on Facebook and Instagram. It’s shown to people who live near the event and are in the age groups most likely to buy, to sell as many tickets as possible. You get a report by email every week. Most of what you pay goes on the advert itself.</p>';
       if (query.ad) html += '<div class="notice info">Thanks, your payment went through. We’ll start your advert and email you when it’s running.</div>';
       if (query.ad_cancelled) html += '<p class="muted small">Payment cancelled. Nothing was charged.</p>';
       if (orders.length) {
