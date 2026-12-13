@@ -41,9 +41,11 @@
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
 
     // "£5", "5 pounds", "£4.50 each" → pence; null when there's no price.
+    // A typed cost in pence: "£5" is 500, "150p" is 150 ("£10pp" stays £10).
     function sgPrice(cost) {
-      var m = /(\d+(?:\.\d{1,2})?)/.exec(String(cost || ''));
-      return m ? Math.round(parseFloat(m[1]) * 100) : null;
+      var m = /(\d+(?:\.\d{1,2})?)\s*(p(?![a-z]))?/.exec(String(cost || '').toLowerCase());
+      if (!m) return null;
+      return Math.round(m[2] ? Number(m[1]) : Number(m[1]) * 100);
     }
 
     // What a cost takes by card, read as the server does: "£5", "£4.50 each", "150p"; £1 to £100.
