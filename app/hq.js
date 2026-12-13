@@ -3365,7 +3365,7 @@
           '<div class="card"><h3>What it costs</h3><div class="pay-fees">' +
           '<div><b>Social games</b><span class="muted small">Players pay a small card fee on top: Stripe’s fee (1.5% + 20p on UK cards) and 20p to Dayli. A £5 game is £5.49 for them; you get the full £5.</span></div>' +
           '<div><b>Team subs and match fees</b><span class="muted small">The same card fee, which players can pay on top (you get it all) or the club can cover.</span></div>' +
-          '<div><b>Tickets</b><span class="muted small">A booking fee on top of each order (3.5% + 10p, or you can cover it); Stripe’s fee comes out of your sales.</span></div>' +
+          '<div><b>Tickets</b><span class="muted small">A booking fee on top of each order (5% + 20p, or you can cover it); Stripe’s fee comes out of your sales.</span></div>' +
           '</div></div>' +
           '<div class="card"><h3>Where you use it</h3><p class="muted small" style="margin:0">Once you’re set up, turn on card payments for a game (its Payments tab), for team subs and match fees (the team’s Payments page), or for event tickets. The same account is used for all of them.</p></div>',
       );

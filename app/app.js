@@ -459,6 +459,7 @@
         if (res.error) throw res.error;
         state.organiser = res.data || null;
         if (state.organiser) claimReferral();
+        sendSignupRef();
         return sb.rpc('is_admin').then(
           function (r) {
             state.admin = r.data === true;
@@ -486,6 +487,21 @@
       if (r.error) return;
       try {
         localStorage.removeItem(REF_KEY);
+      } catch (e) {
+        /* private mode: fine */
+      }
+    });
+  }
+  // A marketing link's ref (?ref=<channel>-<variant>-<code>, kept by
+  // ../ref.js): saved once on a new account so Admin → Tests can count it.
+  // Referral codes (no dash) are claimReferral's, not this.
+  function sendSignupRef() {
+    var ref = window.dayliRef ? window.dayliRef() : null;
+    if (!ref || ref.indexOf('-') < 0 || !uid()) return;
+    sb.rpc('set_signup_ref', { p_ref: ref }).then(function (r) {
+      if (r.error) return;
+      try {
+        localStorage.removeItem('dayli-ref');
       } catch (e) {
         /* private mode: fine */
       }

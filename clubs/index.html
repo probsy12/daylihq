@@ -1,0 +1,706 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dayli HQ for sports clubs: awards nights and club events, sorted</title>
+    <meta
+      name="description"
+      content="Put your club's awards night, Christmas do or quiz night on Dayli: tickets online, the door scanned on your phones, money straight to the club's bank. Free to set up."
+    />
+    <meta property="og:title" content="Your club's awards night, sorted" />
+    <meta
+      property="og:description"
+      content="Tickets online, the door scanned, and it lands in everyone's calendar. Free to set up."
+    />
+    <meta property="og:image" content="https://daylihq.co.uk/img/clubs-awards.webp" />
+    <meta property="og:url" content="https://daylihq.co.uk/clubs/" />
+    <link rel="canonical" href="https://daylihq.co.uk/clubs/" />
+    <link rel="icon" href="/img/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon-v2.png" />
+    <style>
+      :root {
+        --bg: #f7f6f2;
+        --ink: #16201b;
+        --muted: #55605a;
+        --border: #e4e2da;
+        --accent: #2f6b4f;
+        --soft: #e4efe8;
+        --dark: #10201a;
+        --lime: #c8f169;
+        --serif: Georgia, 'Times New Roman', serif;
+        --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Arial, sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        background: var(--bg);
+        color: var(--ink);
+        font-family: var(--sans);
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      .w {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 0 16px;
+      }
+      .ic {
+        width: 22px;
+        height: 22px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 15px 22px;
+        border-radius: 12px;
+        font-weight: 700;
+        font-size: 15px;
+        border: 0;
+        cursor: pointer;
+        font-family: inherit;
+        width: 100%;
+      }
+      .lime {
+        background: var(--lime);
+        color: var(--dark);
+      }
+      .lime:hover {
+        background: #d4f585;
+      }
+      .ghost {
+        border: 1px solid rgba(255, 255, 255, 0.35);
+        color: #fff;
+        background: transparent;
+      }
+      .ghost:hover {
+        background: rgba(255, 255, 255, 0.08);
+      }
+      .top {
+        background: radial-gradient(120% 80% at 80% 0%, #2f6b4f 0%, #10201a 60%);
+        color: #fff;
+        padding: 16px 0 36px;
+        overflow: hidden;
+      }
+      nav {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 14px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 700;
+        font-size: 17px;
+      }
+      .brand img {
+        width: 26px;
+        height: 26px;
+      }
+      .brand span {
+        color: var(--lime);
+      }
+      nav .signin {
+        opacity: 0.85;
+      }
+      .hero {
+        display: grid;
+        gap: 28px;
+        margin-top: 26px;
+      }
+      .tag {
+        display: inline-block;
+        background: rgba(200, 241, 105, 0.15);
+        color: var(--lime);
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        padding: 5px 10px;
+        border-radius: 99px;
+      }
+      h1 {
+        font: 600 34px/1.08 var(--serif);
+        margin-top: 12px;
+      }
+      h1 em {
+        color: var(--lime);
+      }
+      .sub {
+        margin-top: 12px;
+        font-size: 16px;
+        line-height: 1.5;
+        opacity: 0.88;
+        max-width: 520px;
+      }
+      .ctas {
+        display: grid;
+        gap: 10px;
+        margin-top: 22px;
+        max-width: 420px;
+      }
+      .ticks {
+        display: flex;
+        gap: 6px 14px;
+        margin-top: 14px;
+        font-size: 13px;
+        opacity: 0.85;
+        flex-wrap: wrap;
+      }
+      .vis {
+        position: relative;
+        height: 270px;
+      }
+      .ph {
+        position: absolute;
+        inset: 0 40px 34px 0;
+        border-radius: 16px;
+        background: url(/img/clubs-awards.webp) center 35% / cover;
+      }
+      .card {
+        position: absolute;
+        background: #fff;
+        color: var(--ink);
+        border-radius: 14px;
+        padding: 11px 13px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+        font-size: 13px;
+      }
+      .c1 {
+        right: 0;
+        top: 20px;
+        width: 190px;
+      }
+      .c2 {
+        left: 14px;
+        bottom: 0;
+        width: 230px;
+      }
+      .card b {
+        display: block;
+        font-size: 14px;
+      }
+      .mut {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      section {
+        padding: 34px 0 4px;
+      }
+      h2 {
+        font: 600 26px/1.15 var(--serif);
+      }
+      .k {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--accent);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        margin-bottom: 8px;
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 4px;
+      }
+      .chip {
+        background: #fff;
+        border: 1px solid var(--border);
+        border-radius: 99px;
+        padding: 7px 12px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .items {
+        display: grid;
+        gap: 10px;
+        margin-top: 12px;
+      }
+      .item {
+        display: flex;
+        gap: 12px;
+        background: #fff;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 14px;
+      }
+      .item.later {
+        border-style: dashed;
+      }
+      .ico {
+        flex: none;
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+        background: var(--soft);
+        color: var(--accent);
+        display: grid;
+        place-items: center;
+      }
+      .item b {
+        font-size: 15px;
+      }
+      .item p {
+        font-size: 14px;
+        color: var(--muted);
+        line-height: 1.45;
+        margin-top: 3px;
+      }
+      .steps {
+        counter-reset: s;
+        margin-top: 4px;
+      }
+      .st {
+        display: flex;
+        gap: 12px;
+        margin-top: 14px;
+        font-size: 15px;
+        line-height: 1.45;
+      }
+      .st::before {
+        counter-increment: s;
+        content: counter(s);
+        flex: none;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: var(--accent);
+        color: #fff;
+        display: grid;
+        place-items: center;
+        font-weight: 700;
+      }
+      .dfy {
+        margin-top: 34px;
+        background: var(--dark);
+        color: #fff;
+        border-radius: 18px;
+        padding: 22px 18px;
+      }
+      .dfy h2 {
+        color: #fff;
+        font-size: 24px;
+      }
+      .dfy p {
+        font-size: 15px;
+        opacity: 0.85;
+        line-height: 1.5;
+        margin-top: 8px;
+      }
+      .dfy form {
+        display: grid;
+        gap: 9px;
+        margin-top: 14px;
+        max-width: 520px;
+      }
+      .dfy input,
+      .dfy textarea {
+        width: 100%;
+        border: 0;
+        border-radius: 10px;
+        padding: 13px 12px;
+        font: inherit;
+        font-size: 16px;
+        color: var(--ink);
+        background: #fff;
+      }
+      .dfy textarea {
+        min-height: 84px;
+        resize: vertical;
+      }
+      .dfy .note {
+        font-size: 13px;
+        opacity: 0.7;
+      }
+      .dfy .msg {
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .dfy .msg.err {
+        color: #ffb4a8;
+      }
+      .dfy .msg.ok {
+        color: var(--lime);
+      }
+      .faq {
+        border-bottom: 1px solid var(--border);
+        padding: 14px 0;
+        font-size: 15px;
+      }
+      .faq p {
+        color: var(--muted);
+        font-size: 14px;
+        margin-top: 5px;
+        line-height: 1.5;
+      }
+      footer {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 18px;
+        padding: 30px 0 36px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .hp {
+        position: absolute;
+        left: -9999px;
+      }
+      @media (min-width: 860px) {
+        .w {
+          padding: 0 32px;
+        }
+        .top {
+          padding: 20px 0 64px;
+        }
+        .hero {
+          grid-template-columns: 1.05fr 1fr;
+          align-items: center;
+          margin-top: 48px;
+          gap: 48px;
+        }
+        h1 {
+          font-size: 54px;
+        }
+        .sub {
+          font-size: 18px;
+        }
+        .ctas {
+          grid-template-columns: 1fr 1fr;
+          max-width: 560px;
+        }
+        .vis {
+          height: 420px;
+        }
+        .c1 {
+          width: 220px;
+        }
+        .c2 {
+          width: 270px;
+        }
+        h2 {
+          font-size: 36px;
+        }
+        .items {
+          grid-template-columns: 1fr 1fr;
+        }
+        section {
+          padding-top: 56px;
+        }
+        .dfy {
+          padding: 36px;
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 36px;
+          align-items: start;
+        }
+        .dfy form {
+          margin-top: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="top">
+      <div class="w">
+        <nav>
+          <a class="brand" href="/"><img src="/img/icon.svg" alt="" />Dayli <span>HQ</span></a>
+          <a class="signin" href="/app/" data-keep-ref>Sign in</a>
+        </nav>
+        <div class="hero">
+          <div>
+            <span class="tag">FOR SPORTS CLUBS</span>
+            <h1>Your club's awards night, <em>sorted.</em></h1>
+            <p class="sub">
+              Put your next club event on Dayli: tickets online, the door scanned on your phones,
+              and it lands in everyone's calendar. Add your squad later when you're ready.
+            </p>
+            <div class="ctas">
+              <a class="btn lime" href="/app/#/create-account" data-keep-ref
+                >Set up my club's event, free</a
+              >
+              <a class="btn ghost" href="#setup">Or send us the details, we'll set it up</a>
+            </div>
+            <div class="ticks">
+              <span>Free to set up</span><span>Ticket money to your club's bank</span
+              ><span>Works on any phone</span>
+            </div>
+          </div>
+          <div class="vis" aria-hidden="true">
+            <div class="ph"></div>
+            <div class="card c1">
+              <span class="mut">JUST NOW</span><b>Sophie booked 2 tickets</b
+              ><span class="mut">Awards night · 64 going</span>
+            </div>
+            <div class="card c2">
+              <span class="mut">SAT 9 MAY · 19:00 · CLUBHOUSE</span
+              ><b>End of season awards night</b>
+              <div style="display: flex; justify-content: space-between; margin-top: 6px">
+                <span>64 going</span
+                ><span style="color: #2f6b4f; font-weight: 700">£25 · Get tickets</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="w">
+      <section>
+        <div class="k">Any club event</div>
+        <div class="chips">
+          <span class="chip">Awards night</span><span class="chip">Christmas do</span
+          ><span class="chip">Quiz night</span><span class="chip">Race night</span
+          ><span class="chip">Golf day</span><span class="chip">Presentation evening</span
+          ><span class="chip">Summer BBQ</span>
+        </div>
+      </section>
+
+      <section>
+        <div class="k">What your club gets</div>
+        <h2>One link for the whole club</h2>
+        <div class="items">
+          <div class="item">
+            <div class="ico">
+              <svg class="ic" viewBox="0 0 24 24">
+                <path d="M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3z" />
+                <path d="M14 6v12" stroke-dasharray="2 2" />
+              </svg>
+            </div>
+            <div>
+              <b>Tickets in minutes</b>
+              <p>
+                Members book online with just a name and email. The money goes straight to the
+                club's bank.
+              </p>
+            </div>
+          </div>
+          <div class="item">
+            <div class="ico">
+              <svg class="ic" viewBox="0 0 24 24">
+                <path
+                  d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M7 12h10"
+                />
+              </svg>
+            </div>
+            <div>
+              <b>Run the door</b>
+              <p>Helpers scan tickets on their own phones, no app needed. See who's arrived.</p>
+            </div>
+          </div>
+          <div class="item">
+            <div class="ico">
+              <svg class="ic" viewBox="0 0 24 24">
+                <rect x="3" y="5" width="18" height="16" rx="2" />
+                <path d="M3 10h18M8 3v4M16 3v4" />
+              </svg>
+            </div>
+            <div>
+              <b>In everyone's calendar</b>
+              <p>
+                Members who join Dayli get the night in their calendar with reminders, and see who
+                else is going.
+              </p>
+            </div>
+          </div>
+          <div class="item later">
+            <div class="ico">
+              <svg class="ic" viewBox="0 0 24 24">
+                <circle cx="9" cy="8" r="3.5" />
+                <path
+                  d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.9.7 3.1 2.4 3.5 5.2"
+                />
+              </svg>
+            </div>
+            <div>
+              <b>Then, your squad</b>
+              <p>
+                When you're ready: fixtures, who can play and the team sheet, in the same place as
+                your socials.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="k">How it works</div>
+        <h2>Ready in about two minutes</h2>
+        <div class="steps">
+          <div class="st">
+            <span><b>Add your event.</b> Your email and a code, no password to remember.</span>
+          </div>
+          <div class="st">
+            <span><b>Share one link</b> in the club's group chat.</span>
+          </div>
+          <div class="st">
+            <span
+              ><b>Members book.</b> Each ticket email invites them to add the night to their Dayli
+              calendar.</span
+            >
+          </div>
+        </div>
+      </section>
+
+      <div class="dfy" id="setup">
+        <div>
+          <h2>Busy? We'll set it up for you.</h2>
+          <p>
+            Tell us your club and what's coming up. We'll build your event page and email you one
+            link to check it and take it over. Nothing goes live until you say so.
+          </p>
+        </div>
+        <form id="setup-form" novalidate>
+          <input
+            name="club"
+            placeholder="Your club, e.g. Jesmond Rugby Club"
+            maxlength="120"
+            required
+            autocomplete="organization"
+          />
+          <input
+            name="email"
+            type="email"
+            placeholder="Your email"
+            maxlength="200"
+            required
+            autocomplete="email"
+          />
+          <textarea
+            name="details"
+            placeholder="Your event, e.g. awards night, Sat 9 May, 7pm at the clubhouse, £25 with a meal"
+            maxlength="2000"
+            required
+          ></textarea>
+          <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" />
+          <button class="btn lime" type="submit">Set it up for me</button>
+          <span class="note"
+            >We only use your email to send you the link and help with your event.</span
+          >
+          <span class="msg" id="setup-msg" role="status"></span>
+        </form>
+      </div>
+
+      <section>
+        <div class="k">Questions</div>
+        <div class="faq">
+          <b>Does it cost anything?</b>
+          <p>
+            Setting up your event and your squad is free. If you sell tickets, there's a booking fee
+            of 5% + 20p per order (70p on a £10 ticket), which the buyer pays, or the club can cover
+            it. Free events have no fee.
+          </p>
+        </div>
+        <div class="faq">
+          <b>Do members need the app?</b>
+          <p>
+            No, they can book on the website. If they join Dayli, the night goes in their calendar
+            with reminders.
+          </p>
+        </div>
+        <div class="faq">
+          <b>Who gets the ticket money?</b>
+          <p>Your club, paid straight to the club's own bank account through Stripe.</p>
+        </div>
+        <div class="faq">
+          <b>Can I add the rest of the season later?</b>
+          <p>
+            Yes. Your squad, fixtures and who's available all live in the same Dayli HQ account
+            whenever you want them.
+          </p>
+        </div>
+      </section>
+
+      <footer>
+        <a href="/">Dayli HQ</a>
+        <a href="https://daylicalendar.co.uk/">Part of Dayli calendar</a>
+        <a href="https://daylicalendar.co.uk/privacy.html">Privacy</a>
+        <a href="https://daylicalendar.co.uk/terms.html">Terms</a>
+        <a href="https://daylicalendar.co.uk/support.html">Support</a>
+      </footer>
+    </div>
+
+    <script src="/config.js"></script>
+    <script src="/ref.js"></script>
+    <script>
+      // Links into HQ carry the kept ref (?ref=…), so a new account counts
+      // for the test that brought it. The form asks Dayli to set the event up
+      // (club_setup_request), with the same ref.
+      (function () {
+        var ref = window.dayliRef ? window.dayliRef() : null;
+        if (ref) {
+          document.querySelectorAll('[data-keep-ref]').forEach(function (a) {
+            var h = a.getAttribute('href');
+            var i = h.indexOf('#');
+            var path = i < 0 ? h : h.slice(0, i);
+            a.setAttribute(
+              'href',
+              path + '?ref=' + encodeURIComponent(ref) + (i < 0 ? '' : h.slice(i)),
+            );
+          });
+        }
+        var form = document.getElementById('setup-form');
+        var msg = document.getElementById('setup-msg');
+        function say(text, ok) {
+          msg.textContent = text;
+          msg.className = 'msg ' + (ok ? 'ok' : 'err');
+        }
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var club = form.club.value.trim();
+          var email = form.email.value.trim();
+          var details = form.details.value.trim();
+          if (form.website.value) return say('Thanks, we’ll be in touch.', true);
+          if (!club || !details) return say('Please add your club and your event.', false);
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))
+            return say('Please check your email address.', false);
+          var cfg = window.DAYLI_CONFIG;
+          if (!cfg || !cfg.supabaseUrl)
+            return say('Something went wrong. Please try again in a minute.', false);
+          var btn = form.querySelector('button');
+          btn.disabled = true;
+          btn.textContent = 'Sending…';
+          fetch(cfg.supabaseUrl + '/rest/v1/rpc/club_setup_request', {
+            method: 'POST',
+            headers: {
+              apikey: cfg.supabaseAnonKey,
+              Authorization: 'Bearer ' + cfg.supabaseAnonKey,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              p_club: club,
+              p_email: email,
+              p_details: details,
+              p_ref: window.dayliRef ? window.dayliRef() : null,
+            }),
+          })
+            .then(function (r) {
+              if (!r.ok) throw new Error(String(r.status));
+              form.reset();
+              btn.textContent = 'Sent';
+              say('Thanks! We’ll build it and email you the link, usually the same day.', true);
+            })
+            .catch(function () {
+              btn.disabled = false;
+              btn.textContent = 'Set it up for me';
+              say('That didn’t send. Please try again in a minute.', false);
+            });
+        });
+      })();
+    </script>
+  </body>
+</html>
