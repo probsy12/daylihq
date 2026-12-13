@@ -20,7 +20,120 @@
 (function () {
   'use strict';
 
-  window.DayliHQ = function (ctx) {
+  // --- pure helpers ----------------------------------------------------------
+  // No page, no network: DayliHQ.logic (and module.exports, for the unit tests
+  // in scripts/site/hq.test.mjs).
+
+  function spaceOf(c) {
+    if (!c) return null;
+    if (c === 'games') return 'social';
+    if (c === 'events') return 'events';
+    return 'teams';
+  }
+  function cleanCode(c) {
+    return String(c || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+  }
+  function playerPage(token) {
+    return '../t/?p=' + encodeURIComponent(token);
+  }
+  function calHref(it) {
+    if (it.kind === 'game') return '#/games/' + it.id;
+    if (it.kind === 'event') return '#/events/' + it.id;
+    return '#/teams/' + it.calendar_id + '/fixture/' + it.id;
+  }
+  function ymd(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function hhmm(iso) {
+    return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  }
+  // A "new" link for a given day (yyyy-mm-dd): the form opens on that date.
+  function onDay(href, day) {
+    return day ? href + (href.indexOf('?') >= 0 ? '&' : '?') + 'd=' + day : href;
+  }
+  function timeOf(iso, tz) {
+    return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz || undefined });
+  }
+  function dayOf(iso, tz) {
+    return new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: tz || undefined });
+  }
+  function ordinalWord(n) {
+    var s = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th';
+    return n + s;
+  }
+  function sgShort(name) {
+    var w = String(name || '')
+      .split(/\s+/)
+      .filter(Boolean);
+    return w.length > 1 ? w[0] + ' ' + w[w.length - 1].charAt(0) + '.' : w[0] || '';
+  }
+  function sgHalf(n, top) {
+    var rest = n - 1;
+    var rows = rest > 1 ? [rest - Math.floor(rest / 2), Math.floor(rest / 2)] : rest === 1 ? [1] : [];
+    var spots = n > 0 ? [{ x: 50, y: top ? 9 : 91 }] : [];
+    var ys = top ? [25, 41] : [75, 59];
+    rows.forEach(function (cnt, r) {
+      for (var j = 0; j < cnt; j++) spots.push({ x: cnt === 1 ? 50 : 16 + (j * 68) / (cnt - 1), y: ys[r] });
+    });
+    return spots;
+  }
+  function gameFormat(s, f) {
+    return (
+      (s.f || []).filter(function (x) {
+        return x[0] === f;
+      })[0] || null
+    );
+  }
+  function ymdLocal(d) {
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  // The next time a past game's weekday and time comes round (from tomorrow on).
+  function nextLike(iso, tz) {
+    var then = new Date(iso);
+    var hm = then.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz || undefined });
+    var wd = Number(
+      ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(then.toLocaleDateString('en-GB', { weekday: 'short', timeZone: tz || undefined })),
+    );
+    var d = new Date();
+    d.setDate(d.getDate() + 1);
+    for (var i = 0; i < 7 && d.getDay() !== wd; i++) d.setDate(d.getDate() + 1);
+    return { day: ymdLocal(d), time: hm };
+  }
+  function sgAgo(iso) {
+    if (!iso) return '';
+    var m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+    if (m < 1) return 'just now';
+    if (m < 60) return m + 'm ago';
+    if (m < 60 * 24) return Math.round(m / 60) + 'h ago';
+    return Math.round(m / 1440) + 'd ago';
+  }
+  function sgFirst(name) {
+    return String(name || '').split(/\s+/)[0] || name;
+  }
+
+  var logic = {
+    spaceOf: spaceOf,
+    cleanCode: cleanCode,
+    playerPage: playerPage,
+    calHref: calHref,
+    ymd: ymd,
+    hhmm: hhmm,
+    onDay: onDay,
+    timeOf: timeOf,
+    dayOf: dayOf,
+    ordinalWord: ordinalWord,
+    sgShort: sgShort,
+    sgHalf: sgHalf,
+    gameFormat: gameFormat,
+    ymdLocal: ymdLocal,
+    nextLike: nextLike,
+    sgAgo: sgAgo,
+    sgFirst: sgFirst,
+  };
+
+  var DayliHQ = function (ctx) {
     var esc = ctx.esc;
     var $ = ctx.$;
     var $$ = ctx.$$;
@@ -96,12 +209,6 @@
       return SPACES.filter(function (x) {
         return x.key === k;
       })[0];
-    }
-    function spaceOf(c) {
-      if (!c) return null;
-      if (c === 'games') return 'social';
-      if (c === 'events') return 'events';
-      return 'teams';
     }
     var LAST_TEAM = 'dayli_hq_last_team';
     // Where a space opens: the team you were last on, your games, your events.
@@ -1983,14 +2090,6 @@
       }
       return null;
     }
-    function cleanCode(c) {
-      return String(c || '')
-        .toUpperCase()
-        .replace(/[^A-Z0-9]/g, '');
-    }
-    function playerPage(token) {
-      return '../t/?p=' + encodeURIComponent(token);
-    }
     function bareTop(signedIn) {
       return (
         '<div class="hq-top"><div class="hq-brand"><img src="../img/icon.svg" alt="" /> Dayli <span>HQ</span></div>' +
@@ -2370,11 +2469,6 @@
     function calColour(it) {
       return it.kind === 'match' && it.color ? it.color : calKind(it).colour;
     }
-    function calHref(it) {
-      if (it.kind === 'game') return '#/games/' + it.id;
-      if (it.kind === 'event') return '#/events/' + it.id;
-      return '#/teams/' + it.calendar_id + '/fixture/' + it.id;
-    }
     function calTitle(it) {
       if (it.kind === 'match' && it.opponent) return (it.home ? 'v ' : '@ ') + it.opponent;
       return it.title || calKind(it).label;
@@ -2388,17 +2482,7 @@
       if (it.location) bits.push(it.location);
       return bits.join(' · ');
     }
-    function ymd(d) {
-      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    }
-    function hhmm(iso) {
-      return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-    }
 
-    // A "new" link for a given day (yyyy-mm-dd): the form opens on that date.
-    function onDay(href, day) {
-      return day ? href + (href.indexOf('?') >= 0 ? '&' : '?') + 'd=' + day : href;
-    }
     function screenCalendar(query) {
       query = query || {};
       var today = new Date();
@@ -2667,12 +2751,6 @@
         d.toLocaleDateString('en-GB', Object.assign({ day: 'numeric' }, opt)) +
         '</b></div>'
       );
-    }
-    function timeOf(iso, tz) {
-      return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz || undefined });
-    }
-    function dayOf(iso, tz) {
-      return new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: tz || undefined });
     }
 
     // The game chat (players and the organiser), also on the organiser's game page.
@@ -3046,10 +3124,6 @@
             screenPlayerGame(g.code, { t: tab, paid: 1, tries: tries + 1 });
           }, 1500);
       }
-    }
-    function ordinalWord(n) {
-      var s = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th';
-      return n + s;
     }
 
     // #/play: a player's home. What they owe, what's coming up (games and team
@@ -3516,12 +3590,6 @@
             esc(ini) +
             '</span>';
     }
-    function sgShort(name) {
-      var w = String(name || '')
-        .split(/\s+/)
-        .filter(Boolean);
-      return w.length > 1 ? w[0] + ' ' + w[w.length - 1].charAt(0) + '.' : w[0] || '';
-    }
     // "£5", "5 pounds", "£4.50 each" → pence; null when there's no price.
     function sgPrice(cost) {
       var m = /(\d+(?:\.\d{1,2})?)/.exec(String(cost || ''));
@@ -3618,16 +3686,6 @@
       return '<div class="sg-pitch gt-pitch court-' + k + '">' + lines;
     }
 
-    function sgHalf(n, top) {
-      var rest = n - 1;
-      var rows = rest > 1 ? [rest - Math.floor(rest / 2), Math.floor(rest / 2)] : rest === 1 ? [1] : [];
-      var spots = n > 0 ? [{ x: 50, y: top ? 9 : 91 }] : [];
-      var ys = top ? [25, 41] : [75, 59];
-      rows.forEach(function (cnt, r) {
-        for (var j = 0; j < cnt; j++) spots.push({ x: cnt === 1 ? 50 : 16 + (j * 68) / (cnt - 1), y: ys[r] });
-      });
-      return spots;
-    }
 
     function screenGames(gameId, query) {
       if (gameId === 'new') return screenNewGame(query);
@@ -3959,22 +4017,12 @@
         })[0] || GAME_SPORTS[0]
       );
     }
-    function gameFormat(s, f) {
-      return (
-        (s.f || []).filter(function (x) {
-          return x[0] === f;
-        })[0] || null
-      );
-    }
     // "5 v 5", "5 v 6", "2 v 2" for games with sides; otherwise "6 players".
     function sidesLabel(sportKey, places) {
       var s = gameSport(sportKey);
       if (!s.f) return places + ' players';
       var a = Math.floor(places / 2);
       return a + ' v ' + (places - a);
-    }
-    function ymdLocal(d) {
-      return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
     }
     function chips(name, items, on) {
       return (
@@ -4013,18 +4061,6 @@
         (SPORT_ICON[k] || SPORT_ICON.other) +
         '</svg>'
       );
-    }
-    // The next time a past game's weekday and time comes round (from tomorrow on).
-    function nextLike(iso, tz) {
-      var then = new Date(iso);
-      var hm = then.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz || undefined });
-      var wd = Number(
-        ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(then.toLocaleDateString('en-GB', { weekday: 'short', timeZone: tz || undefined })),
-      );
-      var d = new Date();
-      d.setDate(d.getDate() + 1);
-      for (var i = 0; i < 7 && d.getDay() !== wd; i++) d.setDate(d.getDate() + 1);
-      return { day: ymdLocal(d), time: hm };
     }
 
     // Start a game: your recent games at the top (again, like last time: one
@@ -4858,17 +4894,6 @@
           if (it) it[1]();
         };
       });
-    }
-    function sgAgo(iso) {
-      if (!iso) return '';
-      var m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-      if (m < 1) return 'just now';
-      if (m < 60) return m + 'm ago';
-      if (m < 60 * 24) return Math.round(m / 60) + 'h ago';
-      return Math.round(m / 1440) + 'd ago';
-    }
-    function sgFirst(name) {
-      return String(name || '').split(/\s+/)[0] || name;
     }
 
     function drawGame(g, mine) {
@@ -6158,4 +6183,8 @@
       screenMore: screenMore,
     };
   };
+
+  DayliHQ.logic = logic;
+  if (typeof window !== 'undefined') window.DayliHQ = DayliHQ;
+  if (typeof module !== 'undefined' && module.exports) module.exports = logic;
 })();

@@ -10,8 +10,93 @@
  * files here in the browser (design-poster.js, design-kit.js); prices come
  * from design-credits.js. Designs made before posters (recipes,
  * design-canvas.js) can still be downloaded. Plain browser JavaScript. */
-window.DayliDesigns = function (ctx) {
+(function () {
   'use strict';
+
+  // --- pure helpers ----------------------------------------------------------
+  // No page, no network: DayliDesigns.logic (and module.exports, for the unit
+  // tests in scripts/site/designs.test.mjs).
+
+  function previewWidth(size, box) {
+    var aspect = size.w / size.h;
+    var maxH = box === 'big' ? 520 : box === 'thumb' ? 150 : 340;
+    var maxW = box === 'big' ? 640 : box === 'thumb' ? 170 : 250;
+    return Math.round(Math.min(maxW, maxH * aspect));
+  }
+  function isPoster(x) {
+    return Boolean(x && x.recipe && x.recipe.kind === 'poster');
+  }
+  /** Width (CSS pixels) for a poster's frame in a box. */
+  function frameWidth(frame, box) {
+    var aspect = frame.w / frame.h;
+    var maxH = box === 'big' ? 620 : box === 'thumb' ? 150 : box === 'chip' ? 64 : 560;
+    var maxW = box === 'big' ? 720 : box === 'thumb' ? 170 : box === 'chip' ? 84 : 460;
+    return Math.round(Math.min(maxW, maxH * aspect));
+  }
+  function eventLabel(e) {
+    var when = e.starts_at ? new Date(e.starts_at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: e.timezone || 'Europe/London' }) : '';
+    return [e.title, when, e.venue_name].filter(Boolean).join(', ');
+  }
+  /** "14 January, 8pm" from a date and a time picker. */
+  function whenText(date, time) {
+    if (!date) return '';
+    var d = new Date(date + 'T' + (time || '12:00'));
+    if (isNaN(d.getTime())) return '';
+    var day = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+    if (!time) return day;
+    var h = d.getHours();
+    var m = d.getMinutes();
+    return day + ', ' + ((h % 12) || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? 'am' : 'pm');
+  }
+  /** The selling points as a list (kept as "a | b | c" with the details). */
+  function pointsOf(v) {
+    return (Array.isArray(v) ? v : String(v || '').split('|'))
+      .map(function (x) {
+        return String(x).trim();
+      })
+      .filter(Boolean)
+      .slice(0, 30);
+  }
+  /** A list (a line-up of bands, the stalls, the times): one per line, as many as they need (60 at most). */
+  function lineupOf(v) {
+    return (Array.isArray(v) ? v : String(v || '').split(/\||\n/))
+      .map(function (x) {
+        return String(x).trim();
+      })
+      .filter(Boolean)
+      .slice(0, 60);
+  }
+  /** Light (up to 5 things), some (6 to 8) or lots (9 or more), as the server picks designs. */
+  function levelForWords(n) {
+    return n <= 5 ? 'light' : n <= 8 ? 'medium' : 'busy';
+  }
+  /** Their answers in a sentence: "your logo, small, at the top". */
+  function placeWords(place) {
+    var role = { logo: 'your logo', sponsor: 'the sponsor’s logo', photo: 'your photo', other: 'your picture' }[place.role] || 'your picture';
+    var where = { top: 'at the top', title: 'next to the title', bottom: 'at the bottom', auto: 'where it looks best' }[place.where] || 'where it looks best';
+    return role + ', ' + (place.size || 'medium') + ', ' + where;
+  }
+  /** The request never got an answer (the connection dropped), as opposed to an error from Dayli. */
+  function lostReply(err) {
+    var name = (err && err.name) || '';
+    return name === 'FunctionsFetchError' || name === 'FunctionsRelayError' || name === 'FunctionsHttpError' || /failed to send|load failed|network|fetch/i.test((err && err.message) || '');
+  }
+
+  var logic = {
+    previewWidth: previewWidth,
+    isPoster: isPoster,
+    frameWidth: frameWidth,
+    eventLabel: eventLabel,
+    whenText: whenText,
+    pointsOf: pointsOf,
+    lineupOf: lineupOf,
+    levelForWords: levelForWords,
+    placeWords: placeWords,
+    lostReply: lostReply,
+  };
+
+  // The page itself. (Not indented a further level, to keep this change small.)
+var DayliDesigns = function (ctx) {
   var esc = ctx.esc;
   var $ = ctx.$;
   var $$ = ctx.$$;
@@ -156,12 +241,6 @@ window.DayliDesigns = function (ctx) {
       });
   }
 
-  function previewWidth(size, box) {
-    var aspect = size.w / size.h;
-    var maxH = box === 'big' ? 520 : box === 'thumb' ? 150 : 340;
-    var maxW = box === 'big' ? 640 : box === 'thumb' ? 170 : 250;
-    return Math.round(Math.min(maxW, maxH * aspect));
-  }
 
   // --- the list -----------------------------------------------------------------
 
@@ -359,17 +438,7 @@ window.DayliDesigns = function (ctx) {
   function posterSize(entry) {
     return L().sizeFor(entry.size_key, entry.width_mm, entry.height_mm) || L().sizeFor('a4');
   }
-  function isPoster(x) {
-    return Boolean(x && x.recipe && x.recipe.kind === 'poster');
-  }
 
-  /** Width (CSS pixels) for a poster's frame in a box. */
-  function frameWidth(frame, box) {
-    var aspect = frame.w / frame.h;
-    var maxH = box === 'big' ? 620 : box === 'thumb' ? 150 : box === 'chip' ? 64 : 560;
-    var maxW = box === 'big' ? 720 : box === 'thumb' ? 170 : box === 'chip' ? 84 : 460;
-    return Math.round(Math.min(maxW, maxH * aspect));
-  }
 
   /** Draws a poster with SAMPLE across it (and its QR code). */
   /** The poster's painted artwork, loaded (null for posters drawn whole). */
@@ -1245,10 +1314,6 @@ window.DayliDesigns = function (ctx) {
 
   // --- Dayli Designer, a marketing and design expert, talks the design through ------------------
 
-  function eventLabel(e) {
-    var when = e.starts_at ? new Date(e.starts_at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: e.timezone || 'Europe/London' }) : '';
-    return [e.title, when, e.venue_name].filter(Boolean).join(', ');
-  }
   /** Their words, safe, with **bold** kept. */
   function said(text) {
     return esc(text)
@@ -1480,26 +1545,6 @@ window.DayliDesigns = function (ctx) {
     var d = f.details || {};
     return !(d.headline && d.when && d.where);
   }
-  /** "14 January, 8pm" from a date and a time picker. */
-  function whenText(date, time) {
-    if (!date) return '';
-    var d = new Date(date + 'T' + (time || '12:00'));
-    if (isNaN(d.getTime())) return '';
-    var day = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-    if (!time) return day;
-    var h = d.getHours();
-    var m = d.getMinutes();
-    return day + ', ' + ((h % 12) || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? 'am' : 'pm');
-  }
-  /** The selling points as a list (kept as "a | b | c" with the details). */
-  function pointsOf(v) {
-    return (Array.isArray(v) ? v : String(v || '').split('|'))
-      .map(function (x) {
-        return String(x).trim();
-      })
-      .filter(Boolean)
-      .slice(0, 30);
-  }
   // A safety ceiling only: as many as they need, really.
   var MAX_POINTS = 30;
   var POINT_EG = ['10 local breweries', 'Live music', 'Street food', 'Meet the brewers'];
@@ -1534,15 +1579,6 @@ window.DayliDesigns = function (ctx) {
       added.focus();
       if (n + 1 >= MAX_POINTS) more.remove();
     };
-  }
-  /** A list (a line-up of bands, the stalls, the times): one per line, as many as they need (60 at most). */
-  function lineupOf(v) {
-    return (Array.isArray(v) ? v : String(v || '').split(/\||\n/))
-      .map(function (x) {
-        return String(x).trim();
-      })
-      .filter(Boolean)
-      .slice(0, 60);
   }
   function lineupField(lines) {
     return (
@@ -1699,10 +1735,6 @@ window.DayliDesigns = function (ctx) {
       (val('extra') ? 1 : 0) +
       Math.ceil((list ? lineupOf(list.value).length : 0) / 2)
     );
-  }
-  /** Light (up to 5 things), some (6 to 8) or lots (9 or more), as the server picks designs. */
-  function levelForWords(n) {
-    return n <= 5 ? 'light' : n <= 8 ? 'medium' : 'busy';
   }
   /**
    * Dayli Designer's ideas for the words, as chips to tap into the form
@@ -2450,12 +2482,6 @@ window.DayliDesigns = function (ctx) {
       });
     })(0);
   }
-  /** Their answers in a sentence: "your logo, small, at the top". */
-  function placeWords(place) {
-    var role = { logo: 'your logo', sponsor: 'the sponsor’s logo', photo: 'your photo', other: 'your picture' }[place.role] || 'your picture';
-    var where = { top: 'at the top', title: 'next to the title', bottom: 'at the bottom', auto: 'where it looks best' }[place.where] || 'where it looks best';
-    return role + ', ' + (place.size || 'medium') + ', ' + where;
-  }
 
   /** Asks how to use a picture (one clear question, three answers); then(k) with their answer. */
   function askPictureUse(intro, then, extra) {
@@ -2670,11 +2696,6 @@ window.DayliDesigns = function (ctx) {
     });
   }
 
-  /** The request never got an answer (the connection dropped), as opposed to an error from Dayli. */
-  function lostReply(err) {
-    var name = (err && err.name) || '';
-    return name === 'FunctionsFetchError' || name === 'FunctionsRelayError' || name === 'FunctionsHttpError' || /failed to send|load failed|network|fetch/i.test((err && err.message) || '');
-  }
   /**
    * A new design whose reply was lost: its poster, once the artwork is saved
    * (the painting may still be going), checked every few seconds for up to
@@ -4195,3 +4216,8 @@ window.DayliDesigns = function (ctx) {
 
   return { screen: screen };
 };
+
+  DayliDesigns.logic = logic;
+  if (typeof window !== 'undefined') window.DayliDesigns = DayliDesigns;
+  if (typeof module !== 'undefined' && module.exports) module.exports = logic;
+})();
