@@ -14455,3 +14455,51 @@ input.as-time {
     grid-template-columns: 1fr;
   }
 }
+
+/* New event: Your event page (tagline, highlights, questions) */
+.x-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.x-row {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr 22px;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.x-row input,
+.x-row1 input,
+.x-faq textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.x-faq {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+  margin-bottom: 8px;
+}
+.x-row1 {
+  display: grid;
+  grid-template-columns: 1fr 22px;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+@media (max-width: 760px) {
+  .x-row {
+    grid-template-columns: 1fr 22px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px;
+  }
+  .x-row input[data-k='detail'] {
+    grid-column: 1;
+    grid-row: 2;
+  }
+}

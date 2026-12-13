@@ -2710,6 +2710,14 @@
     var published = editing && ev.status === 'published';
     var where0 = [ev.venue_name, ev.address].filter(Boolean).join(', ');
     var detailsOpen = !!(ev.description || ev.min_age != null || ev.accessibility || (ev.tags || []).length);
+    // The event page's extras: a line under the title, highlights, questions.
+    var xHigh = (Array.isArray(ev.highlights) ? ev.highlights : []).map(function (h) {
+      return { title: (h && h.title) || '', detail: (h && h.detail) || '' };
+    });
+    var xFaqs = (Array.isArray(ev.faqs) ? ev.faqs : []).map(function (f) {
+      return { q: (f && f.q) || '', a: (f && f.a) || '' };
+    });
+    var extrasOpen = !!(ev.tagline || xHigh.length || xFaqs.length);
     var CAM =
       '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
     var sec = function (title, body, id, hint) {
@@ -2837,6 +2845,20 @@
             field('Tags <i>help people find it, comma separated</i>', '<input type="text" name="tags" placeholder="jazz, live, outdoors" value="' + esc((ev.tags || []).join(', ')) + '" />') +
             '</div>',
           'more',
+          'Optional',
+        ) +
+        // Your event page: the parts that help it sell (event page, e/index.html).
+        sec(
+          'Your event page',
+          '<button type="button" class="sx-more" id="x-open"' + (extrasOpen ? ' hidden' : '') + '><b>Tagline, highlights, questions</b><span>Add ›</span></button>' +
+            '<div id="x-box"' + (extrasOpen ? '' : ' hidden') + '>' +
+            '<div class="sx-morehd"><span class="muted small">Shown on your event page when filled in.</span><a href="#" class="sx-link" id="x-hide" style="margin: 0">Hide</a></div>' +
+            '<div class="x-suggest"><button type="button" class="btn small" id="x-suggest">Suggest from your description</button><span class="muted small" id="x-status"></span></div>' +
+            field('Tagline <i>one line under the title</i>', '<input type="text" name="tagline" maxlength="80" placeholder="e.g. Back after a sell-out first year" value="' + esc(ev.tagline) + '" />') +
+            '<div class="ef-f"><span>Highlights <i>the best things about it, up to 8</i></span><div id="x-high"></div><a href="#" class="sx-link" id="x-high-add">+ Add a highlight</a></div>' +
+            '<div class="ef-f"><span>Questions <i>what people ask before they buy, up to 8</i></span><div id="x-faqs"></div><a href="#" class="sx-link" id="x-faq-add">+ Add a question</a></div>' +
+            '</div>',
+          'extras',
           'Optional',
         ) +
         '</div><aside class="ef-side">' +
@@ -3112,6 +3134,147 @@
       $('#more-box').hidden = true;
       $('#more-open').hidden = false;
     };
+    function drawExtras() {
+      $('#x-high').innerHTML = xHigh
+        .map(function (h, i) {
+          return (
+            '<div class="x-row"><input type="text" maxlength="40" data-xh="' + i + '" data-k="title" placeholder="e.g. Live music" value="' + esc(h.title) + '" />' +
+            '<input type="text" maxlength="80" data-xh="' + i + '" data-k="detail" placeholder="e.g. all day (optional)" value="' + esc(h.detail) + '" />' +
+            '<button type="button" class="linkish sx-x" data-xh-remove="' + i + '" aria-label="Remove">×</button></div>'
+          );
+        })
+        .join('');
+      $('#x-faqs').innerHTML = xFaqs
+        .map(function (f, i) {
+          return (
+            '<div class="x-faq"><div class="x-row1"><input type="text" maxlength="120" data-xf="' + i + '" data-k="q" placeholder="e.g. Can I bring the kids?" value="' + esc(f.q) + '" />' +
+            '<button type="button" class="linkish sx-x" data-xf-remove="' + i + '" aria-label="Remove">×</button></div>' +
+            '<textarea maxlength="400" rows="2" data-xf="' + i + '" data-k="a" placeholder="The answer">' + esc(f.a) + '</textarea></div>'
+          );
+        })
+        .join('');
+      $('#x-high-add').hidden = xHigh.length >= 8;
+      $('#x-faq-add').hidden = xFaqs.length >= 8;
+      $$('[data-xh]').forEach(function (el) {
+        el.oninput = function () {
+          xHigh[Number(el.dataset.xh)][el.dataset.k] = el.value;
+        };
+      });
+      $$('[data-xf]').forEach(function (el) {
+        el.oninput = function () {
+          xFaqs[Number(el.dataset.xf)][el.dataset.k] = el.value;
+        };
+      });
+      $$('[data-xh-remove]').forEach(function (b) {
+        b.onclick = function () {
+          xHigh.splice(Number(b.dataset.xhRemove), 1);
+          drawExtras();
+        };
+      });
+      $$('[data-xf-remove]').forEach(function (b) {
+        b.onclick = function () {
+          xFaqs.splice(Number(b.dataset.xfRemove), 1);
+          drawExtras();
+        };
+      });
+    }
+    drawExtras();
+    $('#x-open').onclick = function () {
+      $('#x-box').hidden = false;
+      $('#x-open').hidden = true;
+    };
+    $('#x-hide').onclick = function (e) {
+      e.preventDefault();
+      $('#x-box').hidden = true;
+      $('#x-open').hidden = false;
+    };
+    $('#x-high-add').onclick = function (e) {
+      e.preventDefault();
+      if (xHigh.length >= 8) return;
+      xHigh.push({ title: '', detail: '' });
+      drawExtras();
+      var ins = $$('#x-high [data-k=title]');
+      if (ins.length) ins[ins.length - 1].focus();
+    };
+    $('#x-faq-add').onclick = function (e) {
+      e.preventDefault();
+      if (xFaqs.length >= 8) return;
+      xFaqs.push({ q: '', a: '' });
+      drawExtras();
+      var ins = $$('#x-faqs [data-k=q]');
+      if (ins.length) ins[ins.length - 1].focus();
+    };
+    // Dayli reads the description and suggests them; the organiser keeps,
+    // changes or removes each one. Empty parts are filled; ones already
+    // written stay, with new highlights and questions added after them.
+    $('#x-suggest').onclick = function () {
+      var v = function (name) {
+        var el = $('[name=' + name + ']');
+        return el ? el.value.trim() : '';
+      };
+      var st = $('#x-status');
+      var desc = v('description');
+      if (desc.length < 40) {
+        st.textContent = 'Write a few lines in the description first (under More details).';
+        openMore();
+        return;
+      }
+      var b = this;
+      setBusy(b, true, 'Reading…');
+      st.textContent = '';
+      var priceText = '';
+      if (mode === 'external' && v('price')) priceText = 'From £' + v('price');
+      sb.functions
+        .invoke('organiser-assistant', {
+          body: {
+            action: 'extras',
+            event: {
+              title: v('title'),
+              description: desc,
+              venue_name: v('venue_name') || v('where'),
+              when: [v('starts_date'), v('starts_time'), v('ends_time') ? 'to ' + v('ends_time') : ''].filter(Boolean).join(' '),
+              price: priceText,
+              accessibility: v('accessibility'),
+              min_age: v('min_age') === '' ? null : Number(v('min_age')),
+            },
+          },
+        })
+        .then(function (res) {
+          setBusy(b, false);
+          var d = res.data || {};
+          if (res.error || !d.ok) {
+            var code = d.error || (res.error && res.error.context && res.error.context.status === 429 ? 'rate_limited' : '');
+            st.textContent =
+              d.reason === 'too_short'
+                ? 'Write a few lines in the description first.'
+                : code === 'rate_limited'
+                  ? 'That’s all the suggestions for today. Try again tomorrow.'
+                  : 'Dayli couldn’t suggest anything just now. Try again in a moment.';
+            return;
+          }
+          var tl = $('[name=tagline]');
+          if (!tl.value.trim() && d.tagline) tl.value = d.tagline;
+          var haveH = xHigh.map(function (h) {
+            return h.title.trim().toLowerCase();
+          });
+          (d.highlights || []).forEach(function (h) {
+            if (xHigh.length < 8 && haveH.indexOf(String(h.title).toLowerCase()) < 0) xHigh.push({ title: h.title, detail: h.detail || '' });
+          });
+          var haveQ = xFaqs.map(function (f) {
+            return f.q.trim().toLowerCase();
+          });
+          (d.faqs || []).forEach(function (f) {
+            if (xFaqs.length < 8 && haveQ.indexOf(String(f.q).toLowerCase()) < 0) xFaqs.push({ q: f.q, a: f.a });
+          });
+          drawExtras();
+          var n = (d.highlights || []).length + (d.faqs || []).length + (d.tagline ? 1 : 0);
+          st.textContent = n ? 'Suggested from your description. Check each one, change or remove what isn’t right.' : 'Nothing to suggest from this description.';
+        })
+        .catch(function () {
+          setBusy(b, false);
+          st.textContent = 'Dayli couldn’t suggest anything just now. Try again in a moment.';
+        });
+    };
     $('#end-add').onclick = function (e) {
       e.preventDefault();
       syncEnd();
@@ -3284,7 +3447,16 @@
         .then(function (coverPath) {
           savedCover = coverPath;
           return checkLinks(
-            [title, v('description'), v('venue_name'), v('address'), v('accessibility'), tags.join(' ')].concat(
+            [title, v('description'), v('venue_name'), v('address'), v('accessibility'), tags.join(' '), v('tagline')]
+              .concat(
+                xHigh.map(function (h) {
+                  return h.title + ' ' + h.detail;
+                }),
+                xFaqs.map(function (f) {
+                  return f.q + ' ' + f.a;
+                }),
+              )
+              .concat(
               (newTypes || []).map(function (t) {
                 return t.name;
               }),
@@ -3337,6 +3509,27 @@
               ev.id = id;
               return saved;
             });
+        })
+        .then(function (saved) {
+          // The event page's extras (with a repeating event, its later dates too).
+          var id = (saved && saved.id) || ev.id;
+          var high = xHigh.filter(function (h) {
+            return h.title.trim();
+          });
+          var faqs = xFaqs.filter(function (f) {
+            return f.q.trim() && f.a.trim();
+          });
+          var tagline = v('tagline');
+          var had = !!(ev.tagline || (ev.highlights || []).length || (ev.faqs || []).length);
+          if (!had && !tagline && !high.length && !faqs.length) return saved;
+          return rpc('public_event_extras_set', { p_id: id, p_tagline: tagline, p_highlights: high, p_faqs: faqs }).then(function (x) {
+            if (x) {
+              ev.tagline = x.tagline;
+              ev.highlights = x.highlights;
+              ev.faqs = x.faqs;
+            }
+            return saved;
+          });
         })
         .then(function (saved) {
           // Repeating: the later dates are made, moved or taken away, and
