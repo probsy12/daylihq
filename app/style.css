@@ -14585,3 +14585,76 @@ input.as-time {
   font-size: 16px;
   line-height: 1.2;
 }
+
+/* Advert styles (ads.js): three preview videos and "my own". */
+.ad-styles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+@media (min-width: 640px) {
+  .ad-styles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.ad-style {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ad-style video,
+.ad-style-own {
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  border-radius: 8px;
+  background: #111;
+  object-fit: cover;
+}
+.ad-style-own {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 40px;
+}
+.ad-style b {
+  font-size: 14px;
+}
+.ad-style > span:last-child {
+  font-size: 12px;
+  color: var(--muted);
+}
+.ad-style.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.ad-row-btns {
+  gap: 6px;
+  flex-shrink: 0;
+}
+.ad-edit {
+  padding: 10px 0 14px;
+  border-bottom: 1px solid var(--border);
+}
+.ad-radio {
+  display: block;
+  padding: 4px 0;
+  font-size: 14px;
+}
+.ad-consent {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 8px 0 12px;
+  font-size: 14px;
+}

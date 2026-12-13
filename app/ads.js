@@ -20,6 +20,14 @@
   var RECOMMENDED = { keep: 20, boost: 25 };
   // People reached per £1, from Dayli's own adverts so far (an estimate).
   var PER_POUND = 95;
+  // Advert styles: Dayli's three free 12-second videos, or their own file.
+  var STYLES = [
+    { n: 1, name: 'Punchy facts', text: 'Big numbers and points pop up one by one, then the price.' },
+    { n: 2, name: 'Ticket', text: 'A ticket slides up and the price stub tears off.' },
+    { n: 3, name: 'Dayli calendar', text: 'The date lights up in a calendar and your event drops in.' },
+    { n: 4, name: 'My own video or picture', text: 'Upload it after paying. You can change it any time.' },
+  ];
+  var MAX_BYTES = 50 * 1024 * 1024;
 
   // --- pure helpers (unit-tested) -------------------------------------------------
 
@@ -98,6 +106,29 @@
     return WHY[code] || '';
   }
 
+  function styleName(n) {
+    var st = STYLES.filter(function (x) {
+      return x.n === n;
+    })[0];
+    return st ? st.name : STYLES[0].name;
+  }
+
+  // Why an uploaded file can't be used, or '' if it can. m: { type, size,
+  // duration (seconds, video), width (pixels, picture) }.
+  function mediaProblem(kind, m) {
+    if (!m) return 'Choose a file.';
+    if (kind === 'video') {
+      if (m.type !== 'video/mp4' && m.type !== 'video/quicktime') return 'The video needs to be an MP4 or MOV file.';
+      if (m.size > MAX_BYTES) return 'The video is too big. Please keep it under 50 MB.';
+      if (m.duration && m.duration > 60.5) return 'The video is longer than 60 seconds. Please trim it.';
+      return '';
+    }
+    if (m.type !== 'image/jpeg' && m.type !== 'image/png') return 'The picture needs to be a JPG or PNG.';
+    if (m.size > MAX_BYTES) return 'The picture is too big. Please keep it under 50 MB.';
+    if (m.width && m.width < 1080) return 'The picture is too small. It needs to be at least 1080 pixels wide.';
+    return '';
+  }
+
   var logic = {
     pounds: pounds,
     reach: reach,
@@ -108,6 +139,8 @@
     orderLine: orderLine,
     whyNot: whyNot,
     longDate: longDate,
+    styleName: styleName,
+    mediaProblem: mediaProblem,
   };
 
   // --- the section on the Tickets page ------------------------------------------------
@@ -147,6 +180,51 @@
     };
     var own = { keep: KEEP.indexOf(pick.keep) < 0, boost: BOOST.indexOf(pick.boost) < 0 };
     var endOn = range.max;
+    var style = 1;
+    var byId = {};
+
+    function styleCards() {
+      return (
+        '<div class="ad-styles">' +
+        STYLES.map(function (st) {
+          var on = style === st.n;
+          var pic =
+            st.n < 4
+              ? '<video src="ad-styles/style' + st.n + '.mp4" poster="ad-styles/style' + st.n + '.jpg" muted playsinline loop preload="none"></video>'
+              : '<span class="ad-style-own" aria-hidden="true">+</span>';
+          return (
+            '<button type="button" class="ad-style' + (on ? ' on' : '') + '" data-style="' + st.n + '" aria-pressed="' + on + '">' +
+            pic +
+            '<b>' + esc(st.name) + '</b><span>' + esc(st.text) + '</span></button>'
+          );
+        }).join('') +
+        '</div>'
+      );
+    }
+
+    // The panel under a running advert: change its style, or upload their own file.
+    function editPanel(o) {
+      var radios = STYLES.map(function (st) {
+        return (
+          '<label class="ad-radio"><input type="radio" name="st-' + esc(o.id) + '" value="' + st.n + '"' +
+          (o.style === st.n ? ' checked' : '') + ' /> ' + esc(st.name) + '</label>'
+        );
+      }).join('');
+      return (
+        '<div class="ad-edit" id="ad-edit-' + esc(o.id) + '" hidden>' +
+        radios +
+        '<div class="ad-own-files"' + (o.style === 4 ? '' : ' hidden') + '>' +
+        '<label class="field"><span>Video (MP4 or MOV, up to 60 seconds and 50 MB)' + (o.has_video ? ' · uploaded' : '') + '</span>' +
+        '<input type="file" accept="video/mp4,video/quicktime" data-file="video" /></label>' +
+        '<label class="field"><span>Picture (JPG or PNG, at least 1080 pixels wide)' + (o.has_image ? ' · uploaded' : '') + '</span>' +
+        '<input type="file" accept="image/jpeg,image/png" data-file="image" /></label>' +
+        '<p class="muted small">Upright (9:16), 4:5 or square all work. Dayli’s marketing team checks it before it goes on Facebook and Instagram. If it can’t be used, your advert runs with Punchy facts instead.</p>' +
+        '<label class="ad-consent"><input type="checkbox" data-consent /> I own this or have permission to use it, and it can be shown on Facebook and Instagram.</label>' +
+        '</div>' +
+        '<button type="button" class="btn small primary" data-save="' + esc(o.id) + '">Save</button> <span class="muted small" data-msg></span>' +
+        '</div>'
+      );
+    }
 
     function options(kind, list, perWeek) {
       var html = list
@@ -204,14 +282,22 @@
           '<div class="ad-list">' +
           orders
             .map(function (o) {
+              byId[o.id] = o;
+              var running = !o.refunded && o.run_state !== 'done' && (o.status === 'paid' || o.status === 'active' || o.status === 'cancelled');
               return (
                 '<div class="row between ad-row"><span>' +
                 esc(orderLine(o)) +
-                '</span>' +
+                (running
+                  ? '<br><span class="muted small">Advert style: ' + esc(styleName(o.style)) +
+                    (o.style === 4 && !o.has_video && !o.has_image ? ' · waiting for your file' : '') + '</span>'
+                  : '') +
+                '</span><span class="row ad-row-btns">' +
+                (running ? '<button type="button" class="btn small" data-edit="' + esc(o.id) + '">Change</button>' : '') +
                 (o.kind === 'keep' && o.status === 'active'
                   ? '<button type="button" class="btn small" data-cancel="' + esc(o.id) + '">Cancel</button>'
                   : '') +
-                '</div>'
+                '</span></div>' +
+                (running ? editPanel(o) : '')
               );
             })
             .join('') +
@@ -223,6 +309,10 @@
         wire(live);
         return;
       }
+      html +=
+        '<div class="ad-block" id="ad-style"><h4>Pick your advert style</h4><p class="muted small">We make a 12-second video from your event page for Facebook and Instagram, free with any advert. Tap one to see it.</p>' +
+        styleCards() +
+        '</div>';
       if (range.ok && !hasWeekly) {
         html +=
           '<div class="ad-block" id="ad-keep"><h4>Keep advertising</h4><p class="muted small">A weekly amount, until the date you choose. Cancel any time.</p>' +
@@ -254,6 +344,14 @@
         '<p class="muted small">Pay securely by card, Apple Pay or Google Pay with Stripe. Numbers of people are estimates from Dayli’s adverts so far, not a promise. If an advert can’t run, you get your money back.</p></div>';
       el.innerHTML = html;
       wire(live);
+      var paidNow = query.ad && byId[query.ad];
+      if (paidNow && paidNow.style === 4 && !paidNow.has_video && !paidNow.has_image) {
+        var panel = document.getElementById('ad-edit-' + paidNow.id);
+        if (panel) {
+          panel.hidden = false;
+          if (panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
       if (query.ads) {
         var target = document.getElementById(query.ads === 'boost' ? 'ad-boost' : 'ad-keep');
         if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -307,6 +405,40 @@
       Array.prototype.slice.call(el.querySelectorAll('[data-own-input], #ad-end')).forEach(function (i) {
         i.oninput = refresh;
       });
+      Array.prototype.slice.call(el.querySelectorAll('.ad-style')).forEach(function (b) {
+        b.onclick = function () {
+          style = Number(b.dataset.style);
+          Array.prototype.slice.call(el.querySelectorAll('.ad-style')).forEach(function (x) {
+            var on = x === b;
+            x.classList.toggle('on', on);
+            x.setAttribute('aria-pressed', String(on));
+            var v = x.querySelector('video');
+            if (v) {
+              if (on) {
+                var p = v.play();
+                if (p && p.catch) p.catch(function () {});
+              } else v.pause();
+            }
+          });
+        };
+      });
+      Array.prototype.slice.call(el.querySelectorAll('[data-edit]')).forEach(function (b) {
+        b.onclick = function () {
+          var panel = document.getElementById('ad-edit-' + b.dataset.edit);
+          if (panel) panel.hidden = !panel.hidden;
+        };
+      });
+      Array.prototype.slice.call(el.querySelectorAll('.ad-edit input[type="radio"]')).forEach(function (r) {
+        r.onchange = function () {
+          var files = r.closest('.ad-edit').querySelector('.ad-own-files');
+          if (files) files.hidden = r.value !== '4';
+        };
+      });
+      Array.prototype.slice.call(el.querySelectorAll('[data-save]')).forEach(function (b) {
+        b.onclick = function () {
+          save(b.dataset.save, b);
+        };
+      });
       Array.prototype.slice.call(el.querySelectorAll('[data-pay]')).forEach(function (b) {
         b.onclick = function () {
           var kind = b.dataset.pay;
@@ -315,7 +447,7 @@
           var end = el.querySelector('#ad-end');
           if (kind === 'keep' && !(end && end.value >= range.min && end.value <= range.max)) return ctx.toast(whyNot('bad_end'));
           ctx.setBusy(b, true, 'Opening payment…');
-          invoke({ action: 'ad', event_id: ev.id, kind: kind, pounds: a, ends_on: kind === 'keep' ? end.value : undefined }).then(
+          invoke({ action: 'ad', event_id: ev.id, kind: kind, pounds: a, ends_on: kind === 'keep' ? end.value : undefined, style: style }).then(
             function (r) {
               if (r && r.url) location.href = r.url;
               else throw new Error('failed');
@@ -350,6 +482,115 @@
       });
       refresh();
     }
+    // Reads what's needed to check a file: a video's length, a picture's width.
+    function measure(kind, file) {
+      return new Promise(function (resolve) {
+        var m = { type: file.type, size: file.size };
+        var url = URL.createObjectURL(file);
+        var done = function () {
+          URL.revokeObjectURL(url);
+          resolve(m);
+        };
+        if (kind === 'video') {
+          var v = document.createElement('video');
+          v.preload = 'metadata';
+          v.onloadedmetadata = function () {
+            m.duration = v.duration;
+            done();
+          };
+          v.onerror = done;
+          v.src = url;
+        } else {
+          var img = new Image();
+          img.onload = function () {
+            m.width = img.naturalWidth;
+            done();
+          };
+          img.onerror = done;
+          img.src = url;
+        }
+        setTimeout(done, 8000);
+      });
+    }
+    function extOf(kind, file) {
+      if (kind === 'video') return file.type === 'video/quicktime' ? 'mov' : 'mp4';
+      return file.type === 'image/png' ? 'png' : 'jpg';
+    }
+    function save(orderId, btn) {
+      var panel = document.getElementById('ad-edit-' + orderId);
+      var o = byId[orderId] || {};
+      var msg = panel.querySelector('[data-msg]');
+      var picked = panel.querySelector('input[type="radio"]:checked');
+      var st = picked ? Number(picked.value) : o.style || 1;
+      var files = {};
+      ['video', 'image'].forEach(function (k) {
+        var input = panel.querySelector('[data-file="' + k + '"]');
+        if (input && input.files && input.files[0]) files[k] = input.files[0];
+      });
+      var consent = panel.querySelector('[data-consent]');
+      if (st === 4) {
+        if (!files.video && !files.image && !o.has_video && !o.has_image) return (msg.textContent = 'Add a video or a picture.');
+        if (!consent || !consent.checked) return (msg.textContent = 'Please tick to confirm you can use it.');
+      }
+      ctx.setBusy(btn, true, 'Saving…');
+      var kinds = st === 4 ? Object.keys(files) : [];
+      Promise.all(
+        kinds.map(function (k) {
+          return measure(k, files[k]).then(function (m) {
+            var why = mediaProblem(k, m);
+            if (why) throw new Error(why);
+          });
+        }),
+      )
+        .then(function () {
+          return ctx.sb.auth.getUser();
+        })
+        .then(function (u) {
+          var uid = u && u.data && u.data.user && u.data.user.id;
+          if (kinds.length && !uid) throw new Error('Please sign in again.');
+          var paths = {};
+          return Promise.all(
+            kinds.map(function (k) {
+              var path = uid + '/' + orderId + '/' + k + '.' + extOf(k, files[k]);
+              paths[k] = path;
+              return ctx.sb.storage
+                .from('ad-media')
+                .upload(path, files[k], { upsert: true, contentType: files[k].type })
+                .then(function (r) {
+                  if (r.error) throw new Error('That file didn’t upload. Please try again.');
+                });
+            }),
+          ).then(function () {
+            return ctx.rpc('ad_set_style', {
+              p_order: orderId,
+              p_style: st,
+              p_video: paths.video || null,
+              p_image: paths.image || null,
+              p_consent: st === 4,
+            });
+          });
+        })
+        .then(
+          function () {
+            ctx.toast('Saved. Dayli’s marketing team will use it from their next check.');
+            load();
+          },
+          function (err) {
+            ctx.setBusy(btn, false);
+            msg.textContent = String((err && err.message) || err || '').replace(/^.*?(needs_file|needs_consent|bad_file|finished)$/, function (_, c) {
+              return (
+                {
+                  needs_file: 'Add a video or a picture.',
+                  needs_consent: 'Please tick to confirm you can use it.',
+                  bad_file: 'That file didn’t save. Please try again.',
+                  finished: 'This advert has finished.',
+                }[c] || c
+              );
+            });
+          },
+        );
+    }
+
     function load() {
       ctx.rpc('my_ad_orders', { p_event: ev.id }).then(
         function (orders) {
