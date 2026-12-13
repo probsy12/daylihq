@@ -153,11 +153,6 @@ window.DayliAssistant = function (ctx) {
       .replace(/\s/g, '')
       .toLowerCase();
   }
-  // 'YYYY-MM-DD' as "Thu 31 Dec".
-  function dayOf(date) {
-    var d = new Date(date + 'T12:00:00Z');
-    return isNaN(d.getTime()) ? '' : day(d.toISOString(), 'UTC');
-  }
   function money(pence) {
     var p = pence / 100;
     return '£' + (p % 1 ? p.toFixed(2) : String(p));

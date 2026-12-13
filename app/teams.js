@@ -3523,11 +3523,11 @@
             ? notice('info', 'Only your team can see this page at the moment: the team isn’t open to followers. Turn that on in the app (team settings → Let people follow) to make it public.')
             : '') +
           '<div id="pfe">' +
-          DayliProfile.html(t, { base: base, edit: true }) +
+          window.DayliProfile.html(t, { base: base, edit: true }) +
           '</div>',
       );
       var root = $('#pfe');
-      DayliProfile.wire(root, {
+      window.DayliProfile.wire(root, {
         tab: pageTab,
         onTab: function (n) {
           pageTab = n;
