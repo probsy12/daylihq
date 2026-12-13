@@ -4,7 +4,10 @@
  *                     any time (it stops at the end of the week paid for).
  *   Boost it          a one-off amount (£10, £25 recommended, £50 or their own).
  * Dayli's marketing team runs the Facebook and Instagram advert and emails a
- * weekly report. Paying goes through the credits Edge Function (actions 'ad'
+ * weekly report. Layout: a banner for the advert that's running (its video,
+ * amount, dates, Boost / Change video / Cancel), then one card in three steps:
+ * 1 pick a video (the three free adverts, or their own file), 2 every week or
+ * just once and how much, 3 pay. Paying goes through the credits Edge Function (actions 'ad'
  * and 'ad_cancel', Stripe Checkout in the same tab, back here with ?ad=<id>);
  * the organiser's orders come from my_ad_orders. Links from emails can pick
  * an option: #/tickets/<id>?ads=keep&amount=20 (or ads=boost).
@@ -152,9 +155,23 @@
   function mount(el, ctx, ev, query) {
     var esc = ctx.esc;
     query = query || {};
-    el.innerHTML = '<div class="ad-free-wrap"></div><div class="ad-paid-wrap"></div>';
-    var freeEl = el.firstChild;
-    el = el.lastChild;
+    // Layout (option B): a banner for the advert that's running, then one card
+    // in three steps: 1 pick a video (the free adverts), 2 how much, 3 pay.
+    // The free adverts box is drawn once and kept; the rest redraws on load().
+    el.innerHTML =
+      '<div class="ad-live-wrap"></div>' +
+      '<div class="card ad-card" id="ads"><div class="ad-head"></div>' +
+      '<div class="ad-block ad-step" id="ad-step1"><h4><span class="ad-num">1</span>Pick a video</h4>' +
+      '<div class="ad-free-wrap"></div><div class="ad-own-wrap"></div><div class="ad-dl-wrap"></div></div>' +
+      '<div class="ad-rest"></div></div>';
+    var liveEl = el.querySelector('.ad-live-wrap');
+    var card = el.querySelector('#ads');
+    var headEl = card.querySelector('.ad-head');
+    var stepOne = card.querySelector('#ad-step1');
+    var freeEl = card.querySelector('.ad-free-wrap');
+    var ownEl = card.querySelector('.ad-own-wrap');
+    var dlEl = card.querySelector('.ad-dl-wrap');
+    var restEl = card.querySelector('.ad-rest');
     function invoke(body) {
       return ctx.sb.functions.invoke('credits', { body: body }).then(function (res) {
         if (!res.error) return res.data;
@@ -184,26 +201,59 @@
     var own = { keep: KEEP.indexOf(pick.keep) < 0, boost: BOOST.indexOf(pick.boost) < 0 };
     var endOn = range.max;
     var style = 1;
+    var mode = query.ads === 'boost' ? 'boost' : 'keep';
+    var canPick = false;
+    var picked = false; // they chose a video themselves
     var byId = {};
+    var free = null;
 
-    function styleCards() {
+    // Without the free adverts (no event details yet), the stock style videos.
+    function stockCards() {
       return (
-        '<div class="ad-styles">' +
-        STYLES.map(function (st) {
-          var on = style === st.n;
-          var pic =
-            st.n < 4
-              ? '<video src="ad-styles/style' + st.n + '.mp4" poster="ad-styles/style' + st.n + '.jpg" muted playsinline loop preload="none"></video>'
-              : '<span class="ad-style-own" aria-hidden="true">+</span>';
-          return (
-            '<button type="button" class="ad-style' + (on ? ' on' : '') + '" data-style="' + st.n + '" aria-pressed="' + on + '">' +
-            pic +
-            '<b>' + esc(st.name) + '</b><span>' + esc(st.text) + '</span></button>'
-          );
-        }).join('') +
+        '<div class="ad-free">' +
+        STYLES.slice(0, 3)
+          .map(function (st) {
+            return (
+              '<div class="ad-free-card ad-pick-card" data-n="' + st.n + '"><span class="ad-uses">In your advert</span>' +
+              '<div class="ad-free-frame"><video src="ad-styles/style' + st.n + '.mp4" poster="ad-styles/style' + st.n +
+              '.jpg" muted playsinline loop preload="none"></video></div>' +
+              '<b>' + esc(st.name) + '</b>' +
+              '<button type="button" class="btn small block" data-pick="' + st.n + '">Pick this one</button></div>'
+            );
+          })
+          .join('') +
         '</div>'
       );
     }
+    // Shows which video is picked, in step 1 and the stock cards.
+    function markPick() {
+      Array.prototype.slice.call(card.querySelectorAll('.ad-pick-card')).forEach(function (c) {
+        var on = canPick && Number(c.dataset.n) === style;
+        c.classList.toggle('on', on);
+        var b = c.querySelector('[data-pick]');
+        if (b) {
+          b.hidden = !canPick;
+          b.textContent = on ? 'Chosen' : 'Pick this one';
+          b.classList.toggle('primary', on);
+          b.setAttribute('aria-pressed', String(on));
+        }
+      });
+    }
+    // On a phone the videos are a row to swipe: start it at the chosen one.
+    function showChosen() {
+      var row = freeEl.querySelector('.ad-free');
+      var on = row && row.querySelector('.ad-pick-card.on');
+      if (on && row.scrollWidth > row.clientWidth) row.scrollLeft = on.offsetLeft - row.firstChild.offsetLeft;
+    }
+    card.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-pick]');
+      if (!b || !card.contains(b)) return;
+      if (free) free.stop();
+      style = Number(b.dataset.pick);
+      picked = true;
+      markPick();
+      refresh();
+    });
 
     // The panel under a running advert: change its style, or upload their own file.
     function editPanel(o) {
@@ -267,58 +317,146 @@
       return '<div class="ad-opts">' + html + '</div>';
     }
 
+    // Running now: still being paid for or shown. The banner shows the weekly
+    // one if there is one, otherwise the newest boost.
+    function isRunning(o) {
+      return !o.refunded && o.run_state !== 'done' && (o.status === 'paid' || o.status === 'active' || o.status === 'cancelled');
+    }
+    function banner(main, others) {
+      var weekly = main.kind === 'keep';
+      var stats = weekly
+        ? [
+            [pounds(main.pence), 'a week'],
+            [main.ends_on ? shortDay(main.ends_on) : '–', main.status === 'cancelled' ? 'cancelled, runs until' : 'stops after'],
+            [pounds(main.paid_pence || 0), 'paid so far'],
+            ['Weekly', 'report by email'],
+          ]
+        : [
+            [pounds(main.pence), 'boost'],
+            [main.run_state === 'to_start' ? 'Soon' : 'Now', main.run_state === 'to_start' ? 'starting' : 'running'],
+            [pounds(main.paid_pence || main.pence), 'paid'],
+            ['Weekly', 'report by email'],
+          ];
+      var starting = main.run_state === 'to_start';
+      return (
+        '<div class="ad-live">' +
+        '<div class="ad-live-frame ad-free-frame" data-live-style="' + esc(String(main.style || 1)) + '"></div>' +
+        '<div class="ad-live-body"><div class="row between ad-live-top"><h2>' +
+        (starting ? 'Your advert starts soon' : 'Your advert is running') +
+        '</h2><span class="ad-chip">' + (starting ? 'Starting soon' : 'Running') + '</span></div>' +
+        '<p class="small">On Facebook and Instagram, shown to people near the event who are most likely to buy. Video: ' +
+        esc(styleName(main.style)) +
+        (main.style === 4 && !main.has_video && !main.has_image ? ' (waiting for your file)' : '') +
+        '.</p>' +
+        '<div class="ad-live-stats">' +
+        stats
+          .map(function (s) {
+            return '<div><b>' + esc(s[0]) + '</b>' + esc(s[1]) + '</div>';
+          })
+          .join('') +
+        '</div>' +
+        '<div class="row ad-live-btns">' +
+        (canBuy() ? '<button type="button" class="btn small" data-go-boost>Boost it</button>' : '') +
+        '<button type="button" class="btn small" data-edit="' + esc(main.id) + '">Change video</button>' +
+        (weekly && main.status === 'active' ? '<button type="button" class="btn small" data-cancel="' + esc(main.id) + '">Cancel weekly</button>' : '') +
+        '</div>' +
+        editPanel(main) +
+        (others.length
+          ? '<div class="ad-live-more">' +
+            others
+              .map(function (o) {
+                return (
+                  '<div class="row between ad-row"><span>' + esc(orderLine(o)) + '</span>' +
+                  (isRunning(o) ? '<button type="button" class="btn small" data-edit="' + esc(o.id) + '">Change video</button>' : '') +
+                  '</div>' + (isRunning(o) ? editPanel(o) : '')
+                );
+              })
+              .join('') +
+            '</div>'
+          : '') +
+        '</div></div>'
+      );
+    }
+    // "16 Jan" from "2027-01-16".
+    function shortDay(iso) {
+      return new Date(String(iso).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: TZ });
+    }
+    function canBuy() {
+      return ev.status === 'published' && Date.parse(ev.ends_at || ev.starts_at) > Date.now();
+    }
+
     function draw(orders) {
-      var live = orders.filter(function (o) {
-        return o.status === 'active' || o.status === 'cancelled' || (o.kind === 'boost' && o.status === 'paid' && o.run_state !== 'done');
+      orders.forEach(function (o) {
+        byId[o.id] = o;
+      });
+      var running = orders.filter(isRunning);
+      var main =
+        running.filter(function (o) {
+          return o.kind === 'keep';
+        })[0] || running[running.length - 1];
+      var others = orders.filter(function (o) {
+        return o !== main;
       });
       var hasWeekly = orders.some(function (o) {
         return o.kind === 'keep' && o.status === 'active';
       });
-      var canBuy = ev.status === 'published' && Date.parse(ev.ends_at || ev.starts_at) > Date.now();
-      var html =
-        '<div class="card ad-card" id="ads"><h3>Advertise on Facebook and Instagram</h3>' +
-        '<p class="muted small">Dayli’s marketing team makes and runs an advert for this event on Facebook and Instagram. It’s shown to people who live near the event and are in the age groups most likely to buy, to sell as many tickets as possible. You get a report by email every week. Most of what you pay goes on the advert itself.</p>';
-      if (query.ad) html += '<div class="notice info">Thanks, your payment went through. We’ll start your advert and email you when it’s running.</div>';
-      if (query.ad_cancelled) html += '<p class="muted small">Payment cancelled. Nothing was charged.</p>';
-      if (orders.length) {
-        html +=
+      var weeklyOk = range.ok && !hasWeekly;
+      if (!weeklyOk) mode = 'boost';
+      canPick = canBuy();
+      // A boost starts with the running advert's video.
+      if (main && !picked && main.style) style = main.style;
+
+      if (!free) {
+        if (canPick) {
+          if (!freeEl.firstChild) freeEl.innerHTML = stockCards();
+        } else stepOne.hidden = true;
+      }
+      liveEl.innerHTML = main ? banner(main, others) : '';
+      if (main && free) free.showIn(liveEl.querySelector('[data-live-style]'));
+
+      var head =
+        '<h3>' + (!canPick ? 'Your free adverts' : main ? 'Boost your advert' : 'Create an advert') + '</h3>' +
+        '<p class="muted small">' +
+        (canPick
+          ? 'Free videos made from your event. Download them to post yourself, or let Dayli’s marketing team run one as an advert on Facebook and Instagram, shown to people near the event who are most likely to buy. Most of what you pay goes on the advert itself.'
+          : 'Free videos made from your event, to download and post yourself.') +
+        '</p>';
+      if (query.ad) head += '<div class="notice info">Thanks, your payment went through. We’ll start your advert and email you when it’s running.</div>';
+      if (query.ad_cancelled) head += '<p class="muted small">Payment cancelled. Nothing was charged.</p>';
+      if (!main && others.length) {
+        head +=
           '<div class="ad-list">' +
-          orders
+          others
             .map(function (o) {
-              byId[o.id] = o;
-              var running = !o.refunded && o.run_state !== 'done' && (o.status === 'paid' || o.status === 'active' || o.status === 'cancelled');
-              return (
-                '<div class="row between ad-row"><span>' +
-                esc(orderLine(o)) +
-                (running
-                  ? '<br><span class="muted small">Advert style: ' + esc(styleName(o.style)) +
-                    (o.style === 4 && !o.has_video && !o.has_image ? ' · waiting for your file' : '') + '</span>'
-                  : '') +
-                '</span><span class="row ad-row-btns">' +
-                (running ? '<button type="button" class="btn small" data-edit="' + esc(o.id) + '">Change</button>' : '') +
-                (o.kind === 'keep' && o.status === 'active'
-                  ? '<button type="button" class="btn small" data-cancel="' + esc(o.id) + '">Cancel</button>'
-                  : '') +
-                '</span></div>' +
-                (running ? editPanel(o) : '')
-              );
+              return '<div class="row between ad-row"><span>' + esc(orderLine(o)) + '</span></div>';
             })
             .join('') +
           '</div>';
       }
-      if (!canBuy) {
-        html += '<p class="muted small">' + (ev.status === 'published' ? 'This event has finished.' : 'Publish your event to advertise it.') + '</p></div>';
-        el.innerHTML = html;
-        wire(live);
+      headEl.innerHTML = head;
+      stepOne.querySelector('h4').innerHTML = canPick ? '<span class="ad-num">1</span>Pick a video' : 'Videos';
+      ownEl.innerHTML = canPick
+        ? '<div class="ad-pick-card ad-own-pick" data-n="4"><span class="ad-style-own" aria-hidden="true">+</span>' +
+          '<span><b>My own video or picture</b><span class="muted small">Upload it after paying. You can change it any time.</span></span>' +
+          '<button type="button" class="btn small" data-pick="4">Pick this one</button></div>'
+        : '';
+      markPick();
+      showChosen();
+
+      if (!canPick) {
+        restEl.innerHTML =
+          '<p class="muted small">' + (ev.status === 'published' ? 'This event has finished.' : 'Publish your event to advertise it.') + '</p>';
+        wire();
         return;
       }
-      html +=
-        '<div class="ad-block" id="ad-style"><h4>Pick your advert style</h4><p class="muted small">We make a 12-second video from your event page for Facebook and Instagram, free with any advert. Tap one to see it.</p>' +
-        styleCards() +
-        '</div>';
-      if (range.ok && !hasWeekly) {
+      var html = '<div class="ad-block ad-step" id="ad-step2"><h4><span class="ad-num">2</span>Choose how much</h4>';
+      if (weeklyOk) {
         html +=
-          '<div class="ad-block" id="ad-keep"><h4>Keep advertising</h4><p class="muted small">A weekly amount, until the date you choose. Cancel any time.</p>' +
+          '<div class="ad-seg" role="group" aria-label="How often">' +
+          '<button type="button" data-mode="keep" aria-pressed="' + (mode === 'keep') + '"' + (mode === 'keep' ? ' class="on"' : '') + '>Every week</button>' +
+          '<button type="button" data-mode="boost" aria-pressed="' + (mode === 'boost') + '"' + (mode === 'boost' ? ' class="on"' : '') + '>Just once</button></div>';
+        html +=
+          '<div id="ad-keep"' + (mode === 'keep' ? '' : ' hidden') + '><p class="muted small">A weekly amount, until the date you choose. Cancel any time.</p>' +
           options('keep', KEEP, true) +
           '<label class="field ad-own" data-own="keep"' +
           (own.keep ? '' : ' hidden') +
@@ -331,22 +469,25 @@
           range.max +
           '" value="' +
           endOn +
-          '" /></label>' +
-          '<p class="muted small" id="ad-keep-sum"></p>' +
-          '<button type="button" class="btn primary block" data-pay="keep"></button></div>';
+          '" /></label></div>';
       }
       html +=
-        '<div class="ad-block" id="ad-boost"><h4>Boost it</h4><p class="muted small">A one-off top-up to show your advert to more people, for example before an early-bird deadline.</p>' +
+        '<div id="ad-boost"' + (mode === 'boost' ? '' : ' hidden') + '><p class="muted small">' +
+        (main ? 'A one-off top-up to show your advert to more people, for example before an early-bird deadline.' : 'A one-off amount, shown over the next few days.') +
+        '</p>' +
         options('boost', BOOST, false) +
         '<label class="field ad-own" data-own="boost"' +
         (own.boost ? '' : ' hidden') +
         '><span>Amount (£10 to £500)</span><input type="number" inputmode="numeric" min="10" max="500" step="1" value="' +
         (own.boost ? pick.boost : '') +
-        '" data-own-input="boost" /></label>' +
-        '<button type="button" class="btn block" data-pay="boost"></button></div>' +
-        '<p class="muted small">Pay securely by card, Apple Pay or Google Pay with Stripe. Numbers of people are estimates from Dayli’s adverts so far, not a promise. If an advert can’t run, you get your money back.</p></div>';
-      el.innerHTML = html;
-      wire(live);
+        '" data-own-input="boost" /></label></div></div>';
+      html +=
+        '<div class="ad-paybar"><div class="ad-paybar-sum"><span class="ad-num">3</span><span><b id="ad-sum"></b>' +
+        '<span class="muted small" id="ad-keep-sum"></span></span></div>' +
+        '<button type="button" class="btn primary" data-pay></button></div>' +
+        '<p class="muted small">Pay securely by card, Apple Pay or Google Pay with Stripe. Numbers of people are estimates from Dayli’s adverts so far, not a promise. If an advert can’t run, you get your money back.</p>';
+      restEl.innerHTML = html;
+      wire();
       var paidNow = query.ad && byId[query.ad];
       if (paidNow && paidNow.style === 4 && !paidNow.has_video && !paidNow.has_image) {
         var panel = document.getElementById('ad-edit-' + paidNow.id);
@@ -356,7 +497,7 @@
         }
       }
       if (query.ads) {
-        var target = document.getElementById(query.ads === 'boost' ? 'ad-boost' : 'ad-keep');
+        var target = document.getElementById('ad-step2');
         if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
     }
@@ -367,25 +508,43 @@
       return cleanAmount(input && input.value);
     }
     function refresh() {
-      ['keep', 'boost'].forEach(function (kind) {
-        var btn = el.querySelector('[data-pay="' + kind + '"]');
-        if (!btn) return;
-        var a = amountOf(kind);
-        btn.disabled = !a;
-        btn.textContent = a ? (kind === 'keep' ? 'Pay £' + a + ' a week' : 'Pay £' + a) : 'Choose an amount';
-      });
-      var sum = el.querySelector('#ad-keep-sum');
+      var btn = el.querySelector('[data-pay]');
+      if (!btn) return;
+      var a = amountOf(mode);
+      var sum = el.querySelector('#ad-sum');
+      var note = el.querySelector('#ad-keep-sum');
       var end = el.querySelector('#ad-end');
-      if (sum && end) {
-        var a = amountOf('keep');
-        var ok = end.value && end.value >= range.min && end.value <= range.max;
-        sum.textContent =
+      note.textContent = '';
+      if (mode === 'keep') {
+        var ok = end && end.value && end.value >= range.min && end.value <= range.max;
+        btn.disabled = !a || !ok;
+        btn.textContent = a ? 'Pay £' + a + ' and start' : 'Choose an amount';
+        sum.textContent = a ? '£' + a + ' a week' + (ok ? ' until ' + longDate(end.value) : '') : 'Choose an amount';
+        note.textContent =
           a && ok
-            ? 'Up to ' + weeksUntil(end.value) + ' weekly payments of £' + a + ', the first today. It stops after ' + longDate(end.value) + '.'
+            ? 'Up to ' + weeksUntil(end.value) + ' weekly payments, the first today. Video: ' + styleName(style) + '.'
             : ok
               ? ''
               : 'Choose a date between ' + longDate(range.min) + ' and ' + longDate(range.max) + '.';
+      } else {
+        btn.disabled = !a;
+        btn.textContent = a ? 'Pay £' + a : 'Choose an amount';
+        sum.textContent = a ? '£' + a + (el.querySelector('.ad-live') ? ' boost, ' + reach(a).replace(/ people$/, ' more people') : ' once, ' + reach(a)) : 'Choose an amount';
+        note.textContent = a ? 'One payment. Video: ' + styleName(style) + '.' : '';
       }
+    }
+    function setMode(m) {
+      mode = m;
+      Array.prototype.slice.call(el.querySelectorAll('[data-mode]')).forEach(function (x) {
+        var on = x.dataset.mode === m;
+        x.classList.toggle('on', on);
+        x.setAttribute('aria-pressed', String(on));
+      });
+      var k = el.querySelector('#ad-keep');
+      var b = el.querySelector('#ad-boost');
+      if (k) k.hidden = m !== 'keep';
+      if (b) b.hidden = m !== 'boost';
+      refresh();
     }
     function wire() {
       Array.prototype.slice.call(el.querySelectorAll('.ad-opt')).forEach(function (b) {
@@ -408,23 +567,19 @@
       Array.prototype.slice.call(el.querySelectorAll('[data-own-input], #ad-end')).forEach(function (i) {
         i.oninput = refresh;
       });
-      Array.prototype.slice.call(el.querySelectorAll('.ad-style')).forEach(function (b) {
+      Array.prototype.slice.call(el.querySelectorAll('[data-mode]')).forEach(function (b) {
         b.onclick = function () {
-          style = Number(b.dataset.style);
-          Array.prototype.slice.call(el.querySelectorAll('.ad-style')).forEach(function (x) {
-            var on = x === b;
-            x.classList.toggle('on', on);
-            x.setAttribute('aria-pressed', String(on));
-            var v = x.querySelector('video');
-            if (v) {
-              if (on) {
-                var p = v.play();
-                if (p && p.catch) p.catch(function () {});
-              } else v.pause();
-            }
-          });
+          setMode(b.dataset.mode);
         };
       });
+      var go = el.querySelector('[data-go-boost]');
+      if (go) {
+        go.onclick = function () {
+          setMode('boost');
+          var target = document.getElementById('ad-step1');
+          if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        };
+      }
       Array.prototype.slice.call(el.querySelectorAll('[data-edit]')).forEach(function (b) {
         b.onclick = function () {
           var panel = document.getElementById('ad-edit-' + b.dataset.edit);
@@ -442,27 +597,28 @@
           save(b.dataset.save, b);
         };
       });
-      Array.prototype.slice.call(el.querySelectorAll('[data-pay]')).forEach(function (b) {
-        b.onclick = function () {
-          var kind = b.dataset.pay;
+      var pay = el.querySelector('[data-pay]');
+      if (pay) {
+        pay.onclick = function () {
+          var kind = mode;
           var a = amountOf(kind);
           if (!a) return ctx.toast(whyNot('bad_amount'));
           var end = el.querySelector('#ad-end');
           if (kind === 'keep' && !(end && end.value >= range.min && end.value <= range.max)) return ctx.toast(whyNot('bad_end'));
-          ctx.setBusy(b, true, 'Opening payment…');
+          ctx.setBusy(pay, true, 'Opening payment…');
           invoke({ action: 'ad', event_id: ev.id, kind: kind, pounds: a, ends_on: kind === 'keep' ? end.value : undefined, style: style }).then(
             function (r) {
               if (r && r.url) location.href = r.url;
               else throw new Error('failed');
             },
             function (err) {
-              ctx.setBusy(b, false);
+              ctx.setBusy(pay, false);
               refresh();
               ctx.toast(errText(err));
             },
           );
         };
-      });
+      }
       Array.prototype.slice.call(el.querySelectorAll('[data-cancel]')).forEach(function (b) {
         b.onclick = function () {
           if (b.dataset.sure !== '1') {
@@ -604,37 +760,42 @@
         },
       );
     }
-    load();
-    freeAdverts(freeEl, ctx, ev, function (n) {
-      // "Advertise this": that style, then the paid options.
-      style = n;
-      Array.prototype.slice.call(el.querySelectorAll('.ad-style')).forEach(function (x) {
-        var on = Number(x.dataset.style) === n;
-        x.classList.toggle('on', on);
-        x.setAttribute('aria-pressed', String(on));
-      });
-      var target = el.querySelector('#ad-keep') || el.querySelector('#ad-boost') || el.querySelector('#ads');
-      if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    free = freeAdverts(freeEl, dlEl, ctx, ev, function (ok) {
+      if (!ok) {
+        // No previews: the stock style videos instead.
+        free = null;
+        if (canPick) freeEl.innerHTML = stockCards();
+        else if (!ownEl.firstChild) stepOne.hidden = true;
+      } else {
+        // The previews are in: the running advert's video in the banner too.
+        var spot = liveEl.querySelector('[data-live-style]');
+        if (spot && !spot.firstChild) free.showIn(spot);
+      }
+      markPick();
+      showChosen();
     });
+    load();
   }
 
   // --- Free adverts: three videos made from the event's details ----------------------------
   // Previews play straight away in the page (advert-kit/optN.html in a sandboxed
   // frame, with the soundtrack); the MP4s to download are made by the ad-videos
-  // function's job and take a few minutes.
+  // function's job and take a few minutes. They are step 1 of the advert card:
+  // the pick buttons are wired by mount. drawn(ok) runs after each drawing
+  // (ok false: the event's details couldn't be read). Gives { stop, showIn },
+  // or null when there's nothing to show.
   var POSTER_T = { 1: 10.5, 2: 9.6, 3: 4.2 };
-  function freeAdverts(box, ctx, ev, advertise) {
+  function freeAdverts(box, dlBox, ctx, ev, drawn) {
     var esc = ctx.esc;
-    if (!window.DayliAdvert || ev.status === 'cancelled') return;
+    if (!window.DayliAdvert || ev.status === 'cancelled') return null;
     var finished = Date.parse(ev.ends_at || ev.starts_at) < Date.now();
-    if (finished) return;
-    var canAdvertise = ev.status === 'published';
+    if (finished) return null;
     var advert = null;
     var files = {};
     var state = null; // null | 'queued' | 'making' | 'done' | 'failed'
-    var shown = false;
     var playing = null;
     var timer = null;
+    var spots = []; // other places showing a preview (the running advert's banner)
 
     function call(body) {
       return ctx.sb.functions.invoke('ad-videos', { body: body }).then(function (res) {
@@ -676,77 +837,89 @@
       if (state === 'queued' || state === 'making') return 'Making your videos to download. It takes about 3 minutes, and you can leave this page.';
       if (state === 'done') return 'Ready. Download them to post on your own Instagram, Facebook or TikTok.';
       if (state === 'failed') return 'Your videos to download couldn’t be made this time.';
-      return '';
+      return 'Want to post them yourself? Make them as videos to download. It takes about 3 minutes.';
+    }
+    function frameHtml(n) {
+      var st = STYLES[n - 1];
+      return (
+        '<iframe title="' + esc(st.name) + ' advert" sandbox="allow-scripts" tabindex="-1" src="advert-kit/opt' + n +
+        '.html#' + encodeURIComponent(JSON.stringify(advert)) + '" data-n="' + n + '"></iframe>' +
+        '<button type="button" class="ad-free-play" data-play="' + n + '" aria-label="Play with sound"><span aria-hidden="true"></span></button>'
+      );
     }
     function draw() {
-      var html =
-        '<div class="card ad-card" id="ad-free"><h3>Your free adverts</h3>' +
-        '<p class="muted small">Three 12-second videos with music, made from your event’s details. Post them yourself, or let Dayli run one as a paid advert on Facebook and Instagram.</p>';
-      if (!shown) {
-        html += '<button type="button" class="btn primary block" data-free-make>Make my free adverts</button></div>';
-        box.innerHTML = html;
-        box.querySelector('[data-free-make]').onclick = function () {
-          make(this);
-        };
+      if (!advert) {
+        box.innerHTML = '<p class="muted small">Loading your videos…</p>';
         return;
       }
-      html +=
+      var html =
         '<div class="ad-free">' +
         STYLES.slice(0, 3)
           .map(function (st) {
             var mp4 = files['advert-style' + st.n + '.mp4'];
             return (
-              '<div class="ad-free-card"><div class="ad-free-frame"><iframe title="' + esc(st.name) + ' advert" sandbox="allow-scripts" tabindex="-1" src="advert-kit/opt' + st.n +
-              '.html#' + encodeURIComponent(JSON.stringify(advert)) + '" data-n="' + st.n + '"></iframe>' +
-              '<button type="button" class="ad-free-play" data-play="' + st.n + '" aria-label="Play with sound"><span aria-hidden="true"></span></button></div>' +
+              '<div class="ad-free-card ad-pick-card" data-n="' + st.n + '"><span class="ad-uses">In your advert</span>' +
+              '<div class="ad-free-frame">' + frameHtml(st.n) + '</div>' +
               '<b>' + esc(st.name) + '</b>' +
               (mp4 ? '<a class="btn small block" href="' + esc(mp4) + '" download="dayli-advert-' + st.n + '.mp4">Download video</a>' : '') +
-              (canAdvertise ? '<button type="button" class="btn small block" data-use="' + st.n + '">Advertise it from £10</button>' : '') +
+              '<button type="button" class="btn small block" data-pick="' + st.n + '" hidden>Pick this one</button>' +
               '</div>'
             );
           })
           .join('') +
         '</div>' +
+        '<p class="muted small ad-swipe">Swipe to see all 3 videos.</p>';
+      var dl =
         '<p class="muted small" data-free-line>' + esc(line()) + '</p>' +
+        (!state ? '<button type="button" class="btn small" data-free-again>Make videos to download</button> ' : '') +
         (state === 'failed' ? '<button type="button" class="btn small" data-free-again>Try again</button> ' : '') +
         (state === 'done' ? '<button type="button" class="btn small" data-free-again>Make them again</button> ' : '') +
-        '<p class="muted small">Changed your event? Make them again to update the videos. The words come from your event’s title, date, place, price and highlights.</p>' +
-        '</div>';
+        '<p class="muted small">Changed your event? The videos use its title, date, place, price and highlights' +
+        (state ? ', so make them again to update the downloads.' : '.') +
+        '</p>';
       stop();
       box.innerHTML = html;
+      dlBox.innerHTML = dl;
       wire();
+      drawn(true);
+    }
+    function frames() {
+      spots = spots.filter(function (s) {
+        return document.body.contains(s);
+      });
+      return Array.prototype.slice.call(box.querySelectorAll('.ad-free-frame')).concat(spots);
     }
     function fit() {
-      Array.prototype.slice.call(box.querySelectorAll('.ad-free-frame')).forEach(function (f) {
+      frames().forEach(function (f) {
         var i = f.querySelector('iframe');
-        if (i) i.style.transform = 'scale(' + f.clientWidth / 1080 + ')';
+        if (i && f.clientWidth) i.style.transform = 'scale(' + f.clientWidth / 1080 + ')';
       });
     }
-    function post(n, t) {
-      var i = box.querySelector('iframe[data-n="' + n + '"]');
+    function post(frame, t) {
+      var i = frame && frame.querySelector('iframe');
       if (i && i.contentWindow) i.contentWindow.postMessage({ t: t }, '*');
     }
     function stop() {
       if (!playing) return;
       playing.audio.pause();
       cancelAnimationFrame(playing.raf);
-      var b = box.querySelector('[data-play="' + playing.n + '"]');
-      if (b) b.classList.remove('on');
-      post(playing.n, POSTER_T[playing.n]);
+      playing.btn.classList.remove('on');
+      post(playing.frame, POSTER_T[playing.n]);
       playing = null;
     }
-    function play(n) {
-      var was = playing && playing.n;
+    function play(btn) {
+      var frame = btn.closest('.ad-free-frame');
+      var n = Number(btn.dataset.play);
+      var was = playing && playing.btn;
       stop();
-      if (was === n) return;
+      if (was === btn) return;
       var audio = new Audio('advert-kit/track' + n + '.m4a');
-      var p = { n: n, audio: audio, raf: 0 };
+      var p = { n: n, frame: frame, btn: btn, audio: audio, raf: 0 };
       playing = p;
-      var b = box.querySelector('[data-play="' + n + '"]');
-      if (b) b.classList.add('on');
+      btn.classList.add('on');
       function tick() {
         if (playing !== p) return;
-        post(n, Math.min(12, audio.currentTime));
+        post(frame, Math.min(12, audio.currentTime));
         if (audio.ended) return stop();
         p.raf = requestAnimationFrame(tick);
       }
@@ -754,29 +927,39 @@
       if (go && go.catch) go.catch(function () {});
       p.raf = requestAnimationFrame(tick);
     }
+    function wireFrames(root) {
+      Array.prototype.slice.call(root.querySelectorAll('iframe')).forEach(function (i) {
+        i.onload = function () {
+          post(i.parentNode, POSTER_T[i.dataset.n]);
+        };
+      });
+      Array.prototype.slice.call(root.querySelectorAll('[data-play]')).forEach(function (b) {
+        b.onclick = function () {
+          play(b);
+        };
+      });
+    }
     function wire() {
       fit();
-      Array.prototype.slice.call(box.querySelectorAll('iframe')).forEach(function (i) {
-        i.onload = function () {
-          post(Number(i.dataset.n), POSTER_T[i.dataset.n]);
-        };
-      });
-      Array.prototype.slice.call(box.querySelectorAll('[data-play]')).forEach(function (b) {
-        b.onclick = function () {
-          play(Number(b.dataset.play));
-        };
-      });
-      Array.prototype.slice.call(box.querySelectorAll('[data-use]')).forEach(function (b) {
-        b.onclick = function () {
-          stop();
-          advertise(Number(b.dataset.use));
-        };
-      });
-      var again = box.querySelector('[data-free-again]');
+      wireFrames(box);
+      var again = dlBox.querySelector('[data-free-again]');
       if (again) {
         again.onclick = function () {
           start(again);
         };
+      }
+    }
+    // A preview of style n (from the spot's data-live-style) somewhere else.
+    function showIn(spot) {
+      if (!spot || !advert) return;
+      var n = Number(spot.dataset.liveStyle);
+      if (n >= 1 && n <= 3) {
+        spot.innerHTML = frameHtml(n);
+        if (spots.indexOf(spot) < 0) spots.push(spot);
+        wireFrames(spot);
+        fit();
+      } else {
+        spot.innerHTML = '<span class="ad-live-own">Your own video or picture</span>';
       }
     }
     function errText(err) {
@@ -800,20 +983,6 @@
         },
       );
     }
-    function make(btn) {
-      ctx.setBusy(btn, true, 'Making…');
-      details().then(
-        function () {
-          shown = true;
-          draw();
-          start();
-        },
-        function (err) {
-          ctx.setBusy(btn, false);
-          ctx.toast(ctx.friendly(err));
-        },
-      );
-    }
     function poll() {
       clearTimeout(timer);
       if (state !== 'queued' && state !== 'making') return;
@@ -830,20 +999,29 @@
     }
     window.addEventListener('resize', fit);
     draw();
-    // Made before: show them straight away, with the downloads.
-    call({ action: 'status', event_id: ev.id }).then(
+    // The previews need only the event's details; downloads made before show too.
+    Promise.all([
+      details(),
+      call({ action: 'status', event_id: ev.id }).catch(function () {
+        return null;
+      }),
+    ]).then(
       function (r) {
-        if (!r || !r.job) return;
-        return details().then(function () {
-          state = r.job.status;
-          files = r.files || {};
-          shown = true;
-          draw();
-          poll();
-        });
+        var job = r[1] && r[1].job;
+        if (job) {
+          state = job.status;
+          files = r[1].files || {};
+        }
+        draw();
+        poll();
       },
-      function () {},
+      function () {
+        box.innerHTML = '';
+        dlBox.innerHTML = '';
+        drawn(false);
+      },
     );
+    return { stop: stop, showIn: showIn };
   }
 
   // --- Admin: every paid advert ----------------------------------------------------------

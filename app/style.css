@@ -13575,3 +13575,287 @@ input.as-time {
 .ad-free-play.on span {
   opacity: 0;
 }
+
+/* Advert card (option B): a banner for the running advert, then three
+   numbered steps: pick a video, choose how much, pay. */
+.ad-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 13px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+.ad-step h4 {
+  display: flex;
+  align-items: center;
+}
+.ad-free-card.ad-pick-card {
+  padding: 8px;
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.ad-pick-card.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.ad-uses {
+  display: block;
+  visibility: hidden;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+}
+.ad-pick-card.on .ad-uses {
+  visibility: visible;
+}
+.ad-free-frame video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ad-own-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 6px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.ad-own-pick .ad-style-own {
+  width: 44px;
+  height: 44px;
+  aspect-ratio: auto;
+  border-radius: 10px;
+  font-size: 26px;
+  flex-shrink: 0;
+}
+.ad-own-pick > span:nth-child(2) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+}
+.ad-own-pick .btn {
+  flex-shrink: 0;
+}
+.ad-swipe {
+  display: none;
+}
+.ad-seg {
+  display: inline-flex;
+  gap: 3px;
+  margin: 6px 0 4px;
+  padding: 3px;
+  border: 1.5px solid var(--border);
+  border-radius: 99px;
+  background: var(--surface);
+}
+.ad-seg button {
+  padding: 7px 16px;
+  border: 0;
+  border-radius: 99px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ad-seg button.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.ad-paybar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 14px 0 8px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+}
+.ad-paybar-sum {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.ad-paybar-sum > span:last-child {
+  display: flex;
+  flex-direction: column;
+}
+.ad-paybar-sum b {
+  font-size: 16px;
+}
+.ad-paybar .btn {
+  flex-shrink: 0;
+}
+.ad-live {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: 22px;
+  margin-bottom: 16px;
+  padding: 20px;
+  border-radius: 18px;
+  background: #1f3d30;
+  color: #fff;
+}
+.ad-live-frame {
+  align-self: start;
+}
+.ad-live-own {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  color: #cfe0d6;
+  font-size: 13px;
+  text-align: center;
+}
+.ad-live-top {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ad-live h2 {
+  margin: 0;
+  color: #fff;
+  font-size: 22px;
+}
+.ad-live .small,
+.ad-live .muted {
+  color: #cfe0d6;
+}
+.ad-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: #dff3e6;
+  color: #17703d;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.ad-chip::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #1f8a4c;
+}
+.ad-live-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.ad-live-stats div {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cfe0d6;
+  font-size: 12.5px;
+}
+.ad-live-stats b {
+  display: block;
+  color: #fff;
+  font-size: 18px;
+}
+.ad-live-btns {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ad-live .btn {
+  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.ad-live .ad-edit,
+.ad-live-more {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.ad-live .ad-edit .btn,
+.ad-live-more .btn {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--ink);
+}
+.ad-live .ad-edit .btn.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.ad-live .ad-edit .small,
+.ad-live .ad-edit .muted {
+  color: var(--muted);
+}
+@media (max-width: 640px) {
+  .ad-live {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 16px;
+  }
+  .ad-live-frame {
+    width: 150px;
+    justify-self: center;
+  }
+  .ad-live h2 {
+    font-size: 20px;
+  }
+  .ad-live-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ad-live-btns .btn {
+    flex: 1 1 auto;
+  }
+  .ad-free {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    gap: 10px;
+    margin-right: -16px;
+    padding-right: 16px;
+  }
+  .ad-free-card {
+    flex: 0 0 62%;
+    scroll-snap-align: start;
+  }
+  .ad-swipe {
+    display: block;
+  }
+  .ad-paybar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ad-paybar .btn {
+    width: 100%;
+  }
+  .ad-own-pick {
+    flex-wrap: wrap;
+  }
+  .ad-own-pick .btn {
+    width: 100%;
+  }
+}
