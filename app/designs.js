@@ -166,10 +166,6 @@ var DayliDesigns = function (ctx) {
   function money(p) {
     return '£' + (p / 100).toFixed(2);
   }
-  function priceFor(size, s) {
-    if (!size || !s) return 0;
-    return size.tier === 'banner' ? s.price_banner_pence : size.tier === 'online' ? s.price_online_pence : s.price_print_pence;
-  }
   function sizeOf(p) {
     return L().sizeFor(p.size_key, p.width_mm, p.height_mm) || L().sizeFor('a4');
   }
@@ -574,12 +570,6 @@ var DayliDesigns = function (ctx) {
   }
   function balanceNow() {
     return cs ? Number(cs.balance) || 0 : 0;
-  }
-  /** What a size costs to download on its own (credit_settings). */
-  function sizePrice(size) {
-    var p = prices();
-    if (size.tier === 'banner') return size.key === 'custom' ? p.bespoke : p.banner;
-    return size.tier === 'online' ? p.online : p.print;
   }
   function chatLeft() {
     return Math.max(0, view.settings.chat_limit + (view.project.changes_bought || 0) - view.project.messages_used);

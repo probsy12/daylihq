@@ -81,6 +81,35 @@
     return w.length > 1 ? w[0] + ' ' + w[w.length - 1].charAt(0) + '.' : w[0] || '';
   }
 
+  // Money: what is shown as owed and paid. Pinned by tests; change with care.
+  function pounds(p) {
+    var v = (Number(p) || 0) / 100;
+    return '£' + (v % 1 ? v.toFixed(2) : v.toFixed(0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+  function owingCount(pay) {
+    var who = {};
+    (pay.charges || []).forEach(function (c) {
+      (c.dues || []).forEach(function (u) {
+        if (u.status === 'owed') who[u.player_id] = 1;
+      });
+    });
+    return Object.keys(who).length;
+  }
+  function duesFor(pay, playerId) {
+    var out = [];
+    ((pay && pay.charges) || []).forEach(function (c) {
+      (c.dues || []).forEach(function (u) {
+        if (u.player_id === playerId) out.push({ charge: c, due: u });
+      });
+    });
+    return out;
+  }
+  function owedBy(pay, playerId) {
+    return duesFor(pay, playerId).reduce(function (sum, x) {
+      return sum + (x.due.status === 'owed' ? (x.due.price_pence != null ? x.due.price_pence : x.charge.amount_pence) : 0);
+    }, 0);
+  }
+
   var logic = {
     daysAway: daysAway,
     initials: initials,
@@ -91,6 +120,10 @@
     spotsFor: spotsFor,
     posShort: posShort,
     shortName: shortName,
+    pounds: pounds,
+    owingCount: owingCount,
+    duesFor: duesFor,
+    owedBy: owedBy,
   };
 
   var DayliTeams = function (ctx) {
@@ -142,10 +175,6 @@
         }
         return res.data;
       });
-    }
-    function pounds(p) {
-      var v = (Number(p) || 0) / 100;
-      return '£' + (v % 1 ? v.toFixed(2) : v.toFixed(0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     }
     function day(iso, tz) {
       return new Date(iso).toLocaleDateString('en-GB', {
@@ -517,15 +546,6 @@
         sub +
         '</div></div>'
       );
-    }
-    function owingCount(pay) {
-      var who = {};
-      (pay.charges || []).forEach(function (c) {
-        (c.dues || []).forEach(function (u) {
-          if (u.status === 'owed') who[u.player_id] = 1;
-        });
-      });
-      return Object.keys(who).length;
     }
     function copy(text, done) {
       (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(
@@ -2259,20 +2279,6 @@
 
     // --- squad: a searchable list beside the chosen player's profile ------------
 
-    function duesFor(pay, playerId) {
-      var out = [];
-      ((pay && pay.charges) || []).forEach(function (c) {
-        (c.dues || []).forEach(function (u) {
-          if (u.player_id === playerId) out.push({ charge: c, due: u });
-        });
-      });
-      return out;
-    }
-    function owedBy(pay, playerId) {
-      return duesFor(pay, playerId).reduce(function (sum, x) {
-        return sum + (x.due.status === 'owed' ? x.due.price_pence || x.charge.amount_pence : 0);
-      }, 0);
-    }
 
     function drawSquadPage(d, query) {
       var t = d.team;

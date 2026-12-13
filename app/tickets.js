@@ -8,8 +8,76 @@
  * Admin: the Tickets tab (who may sell, the booking fee, the takings).
  * Data from supabase/migrations/20261101000100_tickets.sql and the
  * stripe-connect, ticket-refund, ticket-resend Edge Functions. */
-window.DayliTickets = function (ctx) {
+(function () {
   'use strict';
+
+  // --- pure helpers ----------------------------------------------------------
+  // No page, no network: DayliTickets.logic (and module.exports, for the unit
+  // tests in scripts/site/tickets.test.mjs). Prices and fees as HQ shows and
+  // reads them: pinned by those tests, so change with care.
+
+  function pounds(pence) {
+    return '£' + (Number(pence || 0) / 100).toFixed(2);
+  }
+  function fee(s) {
+    return Number(s.fee_percent) + '% + ' + Number(s.fee_fixed_pence) + 'p';
+  }
+  /** When Stripe pays sales into their bank, from the account's own payout schedule. */
+  function payoutWhen(s) {
+    var first = ' A new account’s first payout can take longer; your Stripe dashboard shows the dates.';
+    var d = s ? Number(s.delay_days) : 0;
+    if (s && s.interval === 'daily' && d > 0) return 'Stripe pays your sales into your bank about ' + d + ' day' + (d === 1 ? '' : 's') + ' after each payment.' + first;
+    if (s && s.interval === 'weekly') return 'Stripe pays your sales into your bank once a week.' + first;
+    if (s && s.interval === 'monthly') return 'Stripe pays your sales into your bank once a month.' + first;
+    return 'Stripe sets when it pays your sales into your bank.' + first;
+  }
+  function money(pence) {
+    return '£' + (Number(pence || 0) / 100).toFixed(2);
+  }
+  function penceOf(v) {
+    v = String(v == null ? '' : v).replace(/[£,\s]/g, '');
+    if (v === '') return null;
+    // Only a plain amount like 5, 5.5 or 5.50: "5p" or "1e2" is refused, not guessed.
+    if (!/^(\d+(\.\d*)?|\.\d+)$/.test(v)) return NaN;
+    return Math.round(parseFloat(v) * 100);
+  }
+  function countOf(v) {
+    v = String(v == null ? '' : v).trim();
+    if (!v) return null;
+    var x = parseInt(v, 10);
+    return isNaN(x) || x < 1 || String(x) !== v.replace(/^0+(?=\d)/, '') ? NaN : x;
+  }
+  function poundsIn(p) {
+    return p == null || isNaN(p) ? '' : (p / 100).toFixed(2);
+  }
+  function cleanCode(v) {
+    return String(v || '').replace(/\s/g, '').toUpperCase();
+  }
+  function priceLabel(t) {
+    if (t.pay_what_you_like) return 'Pay what you like' + (t.price_pence ? ', from ' + money(t.price_pence) : '');
+    return t.price_pence ? money(t.price_pence) : 'Free';
+  }
+  function anyPaid(list) {
+    return list.some(function (t) {
+      return t.price_pence > 0 || t.pay_what_you_like;
+    });
+  }
+
+  var logic = {
+    pounds: pounds,
+    fee: fee,
+    payoutWhen: payoutWhen,
+    money: money,
+    penceOf: penceOf,
+    countOf: countOf,
+    poundsIn: poundsIn,
+    cleanCode: cleanCode,
+    priceLabel: priceLabel,
+    anyPaid: anyPaid,
+  };
+
+  // The page itself. (Not indented a further level, to keep this change small.)
+var DayliTickets = function (ctx) {
   var esc = ctx.esc;
   var $ = ctx.$;
   var $$ = ctx.$$;
@@ -20,12 +88,6 @@ window.DayliTickets = function (ctx) {
   var toast = ctx.toast;
   var sb = ctx.sb;
 
-  function pounds(pence) {
-    return '£' + (Number(pence || 0) / 100).toFixed(2);
-  }
-  function fee(s) {
-    return Number(s.fee_percent) + '% + ' + Number(s.fee_fixed_pence) + 'p';
-  }
   function invoke(name, body) {
     return sb.functions.invoke(name, { body: body }).then(function (res) {
       if (res.error) {
@@ -64,15 +126,6 @@ window.DayliTickets = function (ctx) {
 
   // --- Payouts: connect Stripe ---------------------------------------------------------------
 
-  /** When Stripe pays sales into their bank, from the account's own payout schedule. */
-  function payoutWhen(s) {
-    var first = ' A new account’s first payout can take longer; your Stripe dashboard shows the dates.';
-    var d = s ? Number(s.delay_days) : 0;
-    if (s && s.interval === 'daily' && d > 0) return 'Stripe pays your sales into your bank about ' + d + ' day' + (d === 1 ? '' : 's') + ' after each payment.' + first;
-    if (s && s.interval === 'weekly') return 'Stripe pays your sales into your bank once a week.' + first;
-    if (s && s.interval === 'monthly') return 'Stripe pays your sales into your bank once a month.' + first;
-    return 'Stripe sets when it pays your sales into your bank.' + first;
-  }
 
   function payouts(query) {
     ctx.loading();
@@ -212,24 +265,6 @@ window.DayliTickets = function (ctx) {
 
   // --- One event's tickets: small helpers ----------------------------------------------------
 
-  function money(pence) {
-    return '£' + (Number(pence || 0) / 100).toFixed(2);
-  }
-  function penceOf(v) {
-    v = String(v == null ? '' : v).replace(/[£,\s]/g, '');
-    if (v === '') return null;
-    var x = Math.round(parseFloat(v) * 100);
-    return isNaN(x) || x < 0 ? NaN : x;
-  }
-  function countOf(v) {
-    v = String(v == null ? '' : v).trim();
-    if (!v) return null;
-    var x = parseInt(v, 10);
-    return isNaN(x) || x < 1 || String(x) !== v.replace(/^0+(?=\d)/, '') ? NaN : x;
-  }
-  function poundsIn(p) {
-    return p == null || isNaN(p) ? '' : (p / 100).toFixed(2);
-  }
   function localInput(iso) {
     if (!iso) return '';
     var d = new Date(iso);
@@ -240,9 +275,6 @@ window.DayliTickets = function (ctx) {
   }
   function whenText(v) {
     return v ? new Date(v).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
-  }
-  function cleanCode(v) {
-    return String(v || '').replace(/\s/g, '').toUpperCase();
   }
 
   // --- The Tickets screen ------------------------------------------------------------------------
@@ -319,15 +351,6 @@ window.DayliTickets = function (ctx) {
         sales_end: t.sales_end,
         after: t.after && pos.has(t.after) ? pos.get(t.after) : null,
       };
-    });
-  }
-  function priceLabel(t) {
-    if (t.pay_what_you_like) return 'Pay what you like' + (t.price_pence ? ', from ' + money(t.price_pence) : '');
-    return t.price_pence ? money(t.price_pence) : 'Free';
-  }
-  function anyPaid(list) {
-    return list.some(function (t) {
-      return t.price_pence > 0 || t.pay_what_you_like;
     });
   }
   function settingsLine(list, s) {
@@ -1624,3 +1647,8 @@ window.DayliTickets = function (ctx) {
     refundAll: refundAll,
   };
 };
+
+  DayliTickets.logic = logic;
+  if (typeof window !== 'undefined') window.DayliTickets = DayliTickets;
+  if (typeof module !== 'undefined' && module.exports) module.exports = logic;
+})();
