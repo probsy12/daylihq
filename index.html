@@ -19,37 +19,44 @@
         } catch (e) {}
       })();
     </script>
-    <title>Dayli HQ: run your team, games and events</title>
+    <title>Dayli HQ: event tickets, venue pages and teams for organisers</title>
     <meta
       name="description"
-      content="Dayli HQ is where organisers run teams, social games and events. Set it up once and it lands in every player's Dayli calendar, with who's in, the team sheet and who's paid."
+      content="Dayli HQ is where venues, event organisers and team captains run everything: sell event tickets, scan them at the door, run your venue page, fill social games and manage your team. Free to start."
     />
-    <meta property="og:title" content="Dayli HQ: run your team, games and events" />
+    <meta property="og:title" content="Dayli HQ: fill the room, fill the pitch, skip the admin" />
     <meta
       property="og:description"
-      content="Organise in HQ. Everyone else just checks their calendar."
+      content="Event tickets, venue pages, door check-in, social games and teams, in one place. Free to start."
     />
     <meta property="og:image" content="https://daylihq.co.uk/img/hq-teams.webp" />
     <meta property="og:url" content="https://daylihq.co.uk/" />
+    <link rel="canonical" href="https://daylihq.co.uk/" />
     <link rel="icon" href="/img/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-v2.png" />
     <style>
       :root {
-        --bg: #f6f5f1;
-        --ink: #1c1a17;
-        --muted: #6f6a60;
-        --border: #e6e3da;
+        --bg: #f7f6f2;
+        --alt: #efede6;
+        --ink: #16201b;
+        --muted: #55605a;
+        --border: #e4e2da;
         --accent: #2f6b4f;
         --soft: #e4efe8;
-        --card: #fff;
+        --dark: #10201a;
+        --lime: #c8f169;
         --serif: Georgia, 'Times New Roman', serif;
         --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Arial, sans-serif;
       }
       * {
         box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html {
+        scroll-behavior: smooth;
       }
       body {
-        margin: 0;
         background: var(--bg);
         color: var(--ink);
         font-family: var(--sans);
@@ -59,1364 +66,1427 @@
         color: inherit;
         text-decoration: none;
       }
-      .wrap {
+      img {
+        max-width: 100%;
+      }
+      .w {
         max-width: 1180px;
         margin: 0 auto;
-        padding: 0 32px;
+        padding: 0 36px;
       }
-      /* nav */
-      .nav {
-        display: flex;
-        align-items: center;
-        gap: 28px;
-        padding: 22px 0;
-      }
-      .brand {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
-      .brand img {
-        width: 40px;
-        height: 40px;
-      }
-      .brand b {
-        font: 700 26px var(--serif);
-      }
-      .brand span {
-        font: 800 14px var(--sans);
-        color: var(--accent);
-        letter-spacing: 0.6px;
-        margin-top: 4px;
-      }
-      .links {
-        display: flex;
-        gap: 26px;
-        margin-left: 24px;
-        font-size: 15px;
-        color: #4a463e;
-        font-weight: 600;
-      }
-      .nav .grow {
-        flex: 1;
+      .ic {
+        width: 22px;
+        height: 22px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex: none;
       }
       .btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 8px;
-        border-radius: 12px;
-        padding: 13px 20px;
-        font-weight: 700;
+        padding: 13px 22px;
+        border-radius: 99px;
+        font-weight: 600;
         font-size: 15px;
-        border: 1.5px solid var(--border);
-        background: #fff;
-      }
-      .btn.p {
-        background: var(--accent);
-        border-color: var(--accent);
-        color: #fff;
+        border: 0;
+        cursor: pointer;
+        font-family: inherit;
       }
       .btn.big {
-        padding: 16px 26px;
+        padding: 16px 28px;
         font-size: 16px;
-        border-radius: 14px;
       }
-      .btn.ghost {
-        background: transparent;
-        border-color: transparent;
-        color: var(--accent);
+      .lime {
+        background: var(--lime);
+        color: var(--dark);
       }
-      /* hero */
-      .hero {
-        display: grid;
-        grid-template-columns: 1fr 1.15fr;
-        gap: 48px;
-        align-items: center;
-        padding: 40px 0 70px;
+      .lime:hover {
+        background: #d4f585;
       }
-      .eyebrow {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        background: var(--soft);
-        color: var(--accent);
-        border-radius: 999px;
-        padding: 7px 14px;
-        font-size: 13px;
-        font-weight: 800;
-        letter-spacing: 0.3px;
+      .ghost {
+        border: 1px solid rgba(255, 255, 255, 0.32);
+        color: #fff;
       }
-      h1 {
-        font: 700 58px/1.04 var(--serif);
-        margin: 18px 0 18px;
-        letter-spacing: -0.5px;
-      }
-      h1 em {
-        font-style: normal;
-        color: var(--accent);
-      }
-      .lead {
-        font-size: 19px;
-        line-height: 1.55;
-        color: #4d493f;
-        margin: 0 0 28px;
-        max-width: 520px;
-      }
-      .cta {
-        display: flex;
-        gap: 12px;
-        flex-wrap: wrap;
-        align-items: center;
-      }
-      .small {
-        font-size: 13.5px;
-        color: var(--muted);
-        margin-top: 14px;
-      }
-      .shots {
-        position: relative;
-        height: 500px;
-      }
-      .laptop {
-        position: absolute;
-        right: 0;
-        top: 20px;
-        width: 580px;
-        border-radius: 16px;
-        overflow: hidden;
-        box-shadow:
-          0 30px 60px rgba(28, 26, 23, 0.18),
-          0 0 0 8px #1c1a17;
-      }
-      .laptop img {
-        display: block;
-        width: 100%;
-        height: auto;
-      }
-      .phone {
-        position: absolute;
-        left: -30px;
-        bottom: -40px;
-        width: 196px;
-        border-radius: 34px;
-        overflow: hidden;
-        box-shadow:
-          0 26px 50px rgba(28, 26, 23, 0.25),
-          0 0 0 7px #1c1a17;
-        background: #fff;
-      }
-      .phone img {
-        display: block;
-        width: 100%;
-        height: auto;
-      }
-      .tag {
-        position: absolute;
-        background: #fff;
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        padding: 10px 14px;
-        font-size: 13px;
-        font-weight: 700;
-        box-shadow: 0 10px 24px rgba(28, 26, 23, 0.12);
-        display: flex;
-        gap: 10px;
-        align-items: center;
-      }
-      .tag i {
-        width: 28px;
-        height: 28px;
-        border-radius: 50%;
-        background: var(--soft);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex: none;
-        font-style: normal;
-        color: var(--accent);
-        font-weight: 800;
-      }
-      .tag small {
-        display: block;
-        color: var(--muted);
-        font-weight: 600;
-        margin-top: 1px;
-      }
-      /* for */
-      .for {
-        display: flex;
-        gap: 10px;
-        flex-wrap: wrap;
-        align-items: center;
-        padding: 22px 0 8px;
-        border-top: 1px solid var(--border);
-      }
-      .for b {
-        font-size: 13px;
-        letter-spacing: 0.6px;
-        color: var(--muted);
-        margin-right: 8px;
-      }
-      .for span {
-        background: #fff;
-        border: 1px solid var(--border);
-        border-radius: 999px;
-        padding: 8px 14px;
-        font-size: 14px;
-        font-weight: 600;
-      }
-      /* sections */
-      section {
-        padding: 84px 0 0;
+      .ghost:hover {
+        background: rgba(255, 255, 255, 0.08);
       }
       .kick {
         font-size: 13px;
-        font-weight: 800;
-        letter-spacing: 0.8px;
+        font-weight: 700;
+        letter-spacing: 0.1em;
         color: var(--accent);
+        text-transform: uppercase;
+        margin-bottom: 14px;
       }
       h2 {
-        font: 700 42px/1.1 var(--serif);
-        margin: 10px 0 14px;
-        letter-spacing: -0.3px;
+        font: 600 46px/1.06 var(--serif);
+        letter-spacing: -0.01em;
+        margin-bottom: 18px;
+      }
+
+      /* header */
+      .top {
+        background: radial-gradient(1200px 600px at 75% 20%, #24513d 0%, #10201a 55%, #0b1611 100%);
+        color: #fff;
+        padding-bottom: 96px;
+        overflow: hidden;
+      }
+      nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 78px;
+        gap: 20px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font: 700 22px var(--serif);
+      }
+      .brand img {
+        width: 30px;
+        height: 30px;
+      }
+      .brand span {
+        font: 700 13px var(--sans);
+        color: #8fd1ad;
+        letter-spacing: 0.04em;
+      }
+      .links {
+        display: flex;
+        gap: 30px;
+        color: #b8c7bf;
+        font-size: 15px;
+      }
+      .links a:hover,
+      .signin:hover {
+        color: #fff;
+      }
+      .signin {
+        color: #c3d0c9;
+        margin-right: 8px;
+        font-size: 15px;
+      }
+      .navr {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .hero {
+        display: grid;
+        grid-template-columns: 1.05fr 0.95fr;
+        gap: 40px;
+        align-items: center;
+        padding-top: 50px;
+      }
+      h1 {
+        font: 600 76px/1 var(--serif);
+        letter-spacing: -0.02em;
+      }
+      h1 em {
+        color: var(--lime);
       }
       .sub {
-        font-size: 18px;
-        color: #57524a;
+        font-size: 20px;
         line-height: 1.55;
-        max-width: 680px;
-        margin: 0;
+        color: #c3d0c9;
+        margin: 26px 0 34px;
+        max-width: 540px;
+      }
+      .ctas {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .ticks {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 22px;
+        margin-top: 28px;
+        color: #9fb3a8;
+        font-size: 14px;
+      }
+      .ticks span {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .ticks .ic {
+        width: 16px;
+        height: 16px;
+        color: var(--lime);
+      }
+
+      /* the phone and its cards */
+      .stage {
+        position: relative;
+        height: 580px;
+      }
+      .phone {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 280px;
+        border-radius: 42px;
+        border: 10px solid #050a08;
+        background: #fff;
+        color: var(--ink);
+        box-shadow: 0 40px 90px rgba(0, 0, 0, 0.5);
+        overflow: hidden;
+      }
+      .ph-cover {
+        height: 250px;
+        background: #222 center/cover no-repeat;
+        position: relative;
+      }
+      .ph-cover::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, transparent 40%, rgba(0, 0, 0, 0.75));
+      }
+      .ph-title {
+        position: absolute;
+        left: 16px;
+        right: 16px;
+        bottom: 14px;
+        z-index: 1;
+        color: #fff;
+      }
+      .ph-title small {
+        display: block;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        color: #f2c14e;
+        margin-bottom: 4px;
+      }
+      .ph-title b {
+        font: 600 23px/1.1 var(--serif);
+      }
+      .ph-body {
+        padding: 14px 16px 18px;
+        font-size: 13px;
+      }
+      .ph-row {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        padding: 9px 0;
+        border-bottom: 1px solid #eee;
+        color: #3d3a34;
+      }
+      .ph-row .ic {
+        width: 17px;
+        height: 17px;
+        color: var(--accent);
+      }
+      .ph-buy {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 14px;
+      }
+      .ph-buy b {
+        font-size: 16px;
+      }
+      .ph-buy span {
+        background: var(--accent);
+        color: #fff;
+        border-radius: 99px;
+        padding: 10px 16px;
+        font-weight: 700;
+        font-size: 13px;
+      }
+      .float {
+        position: absolute;
+        background: #fff;
+        color: var(--ink);
+        border-radius: 16px;
+        padding: 13px 15px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+        font-size: 14px;
+        display: flex;
+        gap: 11px;
+        align-items: center;
+        min-width: 214px;
+        max-width: 228px;
+      }
+      .float small {
+        display: block;
+        color: #6f6a60;
+        font-size: 12px;
+        margin-top: 2px;
+      }
+      .float .dot {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        display: grid;
+        place-items: center;
+        font-weight: 700;
+        flex: none;
+      }
+      /* Beside the phone, never over its words */
+      .f1 {
+        right: 0;
+        top: 40px;
+      }
+      .f2 {
+        right: 0;
+        top: 200px;
+        display: block;
+      }
+      .f3 {
+        right: 0;
+        top: 360px;
+      }
+      .meter {
+        height: 8px;
+        border-radius: 99px;
+        background: var(--soft);
+        overflow: hidden;
+        margin-top: 8px;
+      }
+      .meter i {
+        display: block;
+        height: 100%;
+        background: var(--accent);
+        border-radius: 99px;
+      }
+
+      /* the strip */
+      .band {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        background: #fff;
+        border-radius: 20px;
+        margin-top: -52px;
+        position: relative;
+        box-shadow: 0 20px 60px rgba(16, 32, 26, 0.12);
+      }
+      .band div {
+        padding: 28px 26px;
+        border-right: 1px solid #ecebe5;
+      }
+      .band div:last-child {
+        border: 0;
+      }
+      .band b {
+        display: block;
+        font-size: 17px;
+        margin-bottom: 6px;
+      }
+      .band span {
+        color: #6f6a60;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+
+      section {
+        padding: 96px 0;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 70px;
+        align-items: center;
+      }
+      .row p,
+      .lead {
+        font-size: 18px;
+        line-height: 1.6;
+        color: var(--muted);
+      }
+      .list {
+        margin-top: 22px;
+        list-style: none;
+      }
+      .list li {
+        padding: 11px 0;
+        border-top: 1px solid var(--border);
+        font-size: 16px;
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+      }
+      .list li::before {
+        content: '';
+        flex: none;
+        width: 7px;
+        height: 12px;
+        border: solid var(--accent);
+        border-width: 0 2.5px 2.5px 0;
+        transform: rotate(45deg);
+        margin: 2px 6px 0 4px;
+      }
+      .frame {
+        border-radius: 18px;
+        overflow: hidden;
+        box-shadow: 0 30px 70px rgba(16, 32, 26, 0.18);
+        border: 1px solid var(--border);
+        background: #fff;
+      }
+      .frame img {
+        display: block;
+        width: 100%;
+      }
+
+      /* event stats card (drawn, like HQ's Event stats) */
+      .stats {
+        padding: 26px;
+      }
+      .stats .hd {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 18px;
+        gap: 10px;
+      }
+      .stats .hd b {
+        font: 600 22px var(--serif);
+      }
+      .pill {
+        background: var(--soft);
+        color: var(--accent);
+        border-radius: 99px;
+        padding: 4px 10px;
+        font-size: 12px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .nums {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+        margin-bottom: 16px;
+      }
+      .nums div {
+        border: 1px solid #ecebe5;
+        border-radius: 12px;
+        padding: 12px;
+      }
+      .nums b {
+        display: block;
+        font-size: 24px;
+      }
+      .nums span {
+        color: #6f6a60;
+        font-size: 12px;
+      }
+      .chart {
+        display: flex;
+        align-items: flex-end;
+        gap: 5px;
+        height: 90px;
+        padding: 0 2px 2px;
+        border-bottom: 1px solid #ecebe5;
+        margin-bottom: 16px;
+      }
+      .chart i {
+        flex: 1;
+        background: var(--accent);
+        border-radius: 4px 4px 0 0;
+        opacity: 0.85;
+      }
+      .from div {
+        display: grid;
+        grid-template-columns: 90px 1fr 34px;
+        gap: 10px;
+        align-items: center;
+        font-size: 13px;
+        padding: 5px 0;
+        color: #3d3a34;
+      }
+      .from b {
+        text-align: right;
+        font-size: 13px;
+      }
+
+      /* venues */
+      .claim {
+        background: var(--dark);
+        color: #fff;
+        border-radius: 28px;
+        padding: 64px;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 60px;
+        align-items: center;
+      }
+      .claim h2 {
+        color: #fff;
+      }
+      .claim .kick {
+        color: var(--lime);
+      }
+      .claim p {
+        color: #b9c6bf;
+        font-size: 18px;
+        line-height: 1.6;
+      }
+      .find {
+        margin-top: 26px;
+        position: relative;
+      }
+      .find label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 10px;
+      }
+      .find input {
+        width: 100%;
+        font: inherit;
+        font-size: 17px;
+        padding: 16px 18px;
+        border-radius: 14px;
+        border: 2px solid transparent;
+        background: #fff;
+        color: var(--ink);
+        outline: none;
+      }
+      .find input:focus {
+        border-color: var(--lime);
+      }
+      .hits {
+        list-style: none;
+        margin-top: 10px;
+        background: #fff;
+        color: var(--ink);
+        border-radius: 14px;
+        overflow: hidden;
+      }
+      .hits:empty {
+        display: none;
+      }
+      .hits li {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding: 13px 16px;
+        border-top: 1px solid #eee;
+      }
+      .hits li:first-child {
+        border-top: 0;
+      }
+      .hits small {
+        display: block;
+        color: #6f6a60;
+        font-size: 13px;
+      }
+      .hits a.go {
+        background: var(--accent);
+        color: #fff;
+        border-radius: 99px;
+        padding: 8px 14px;
+        font-weight: 700;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+      .hits .done {
+        color: #6f6a60;
+        font-size: 13px;
+        white-space: nowrap;
+      }
+      .hits .none {
+        display: block;
+        color: #55605a;
+        font-size: 15px;
+        line-height: 1.5;
+      }
+      .hits .none a {
+        color: var(--accent);
+        font-weight: 700;
+        text-decoration: underline;
+      }
+      .claim ol {
+        list-style: none;
+        margin: 26px 0 0;
+        counter-reset: s;
+      }
+      .claim ol li {
+        counter-increment: s;
+        display: flex;
+        gap: 14px;
+        padding: 11px 0;
+        color: #dce6e0;
+        font-size: 16px;
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      .claim ol li::before {
+        content: counter(s);
+        flex: none;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: var(--lime);
+        color: var(--dark);
+        font-weight: 700;
+        font-size: 13px;
+        display: grid;
+        place-items: center;
+      }
+      .vp {
+        background: #1c1a17;
+        border-radius: 22px;
+        overflow: hidden;
+        box-shadow: 0 30px 70px rgba(0, 0, 0, 0.45);
+        max-width: 400px;
+        margin-left: auto;
+        width: 100%;
+      }
+      .vp .cv {
+        height: 150px;
+        background: #333 center/cover no-repeat;
+      }
+      .vp .in {
+        padding: 20px 22px 24px;
+      }
+      .vp .tag {
+        color: #f2c14e;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+      }
+      .vp h3 {
+        font: 700 30px var(--serif);
+        margin: 4px 0 14px;
+      }
+      .vp .bt {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .vp .bt span {
+        flex: 1;
+        text-align: center;
+        background: #2a2723;
+        border-radius: 99px;
+        padding: 9px;
+        font-size: 13px;
+      }
+      .vp .nx {
+        background: #2a2723;
+        border-radius: 14px;
+        padding: 14px;
+      }
+      .vp .nx small {
+        color: #f2c14e;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+      }
+      .vp .nx b {
+        display: block;
+        font: 700 18px var(--serif);
+        margin-top: 4px;
+      }
+      .vp .box {
+        background: #fff;
+        color: var(--ink);
+        border: 2px solid var(--accent);
+        border-radius: 14px;
+        padding: 12px 14px;
+        margin-bottom: 14px;
+        font-size: 13px;
+      }
+      .vp .box span {
+        display: inline-block;
+        background: var(--accent);
+        color: #fff;
+        border-radius: 99px;
+        padding: 7px 14px;
+        font-weight: 700;
+        font-size: 12px;
+        margin-top: 9px;
+      }
+
+      /* tools */
+      .alt {
+        background: var(--alt);
+      }
+      .grid4 {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 18px;
+        margin-top: 40px;
+      }
+      .grid4 > div {
+        background: #fff;
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 24px;
+      }
+      .grid4 .ic {
+        color: var(--accent);
+        width: 24px;
+        height: 24px;
+      }
+      .grid4 b {
+        display: block;
+        font-size: 16px;
+        margin: 14px 0 6px;
+      }
+      .grid4 p {
+        color: #5b616b;
+        font-size: 14px;
+        line-height: 1.5;
       }
       .center {
         text-align: center;
       }
-      .center .sub {
-        margin: 0 auto;
-      }
-      .three {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 20px;
-        margin-top: 36px;
-      }
-      .card {
-        background: var(--card);
-        border: 1px solid var(--border);
-        border-radius: 22px;
-        padding: 28px;
-      }
-      .ic {
-        width: 52px;
-        height: 52px;
-        border-radius: 14px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin-bottom: 18px;
-      }
-      .card h3 {
-        font: 700 24px var(--serif);
-        margin: 0 0 8px;
-      }
-      .card p {
-        margin: 0 0 16px;
-        color: #5d584f;
-        line-height: 1.5;
-        font-size: 15.5px;
-      }
-      .card ul {
-        list-style: none;
-        padding: 0;
-        margin: 0;
-        border-top: 1px solid #efece5;
-        padding-top: 14px;
-      }
-      .card li {
-        display: flex;
-        gap: 10px;
-        align-items: flex-start;
-        font-size: 15px;
-        padding: 5px 0;
-        line-height: 1.4;
-      }
-      .card li:before {
-        content: '';
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: var(--accent);
-        margin-top: 7px;
-        flex: none;
-      }
-      .card .like {
-        font-size: 13px;
-        color: var(--muted);
-        margin-top: 14px;
-      }
-      /* link section */
-      .link {
-        display: grid;
-        grid-template-columns: 1fr 120px 1fr;
-        gap: 0;
-        align-items: stretch;
-        margin-top: 40px;
-      }
-      .side {
-        background: #fff;
-        border: 1px solid var(--border);
-        border-radius: 24px;
-        padding: 28px;
-      }
-      .side.dark {
-        background: #1f3a2e;
-        border-color: #1f3a2e;
-        color: #fff;
-      }
-      .side .hd {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        margin-bottom: 6px;
-      }
-      .side .hd img {
-        width: 34px;
-        height: 34px;
-      }
-      .side .hd b {
-        font: 700 23px var(--serif);
-      }
-      .side .who {
-        font-size: 14px;
-        color: var(--muted);
-        margin-bottom: 18px;
-      }
-      .side.dark .who {
-        color: #b9d1c3;
-      }
-      .row {
-        display: flex;
-        gap: 14px;
-        align-items: flex-start;
-        padding: 12px 0;
-        border-top: 1px solid #efece5;
-      }
-      .side.dark .row {
-        border-top-color: rgba(255, 255, 255, 0.12);
-      }
-      .row .n {
-        width: 30px;
-        height: 30px;
-        border-radius: 50%;
-        background: var(--soft);
-        color: var(--accent);
-        font-weight: 800;
-        font-size: 14px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex: none;
-      }
-      .side.dark .row .n {
-        background: rgba(255, 255, 255, 0.14);
-        color: #fff;
-      }
-      .row b {
-        display: block;
-        font-size: 16px;
-        margin-bottom: 2px;
-      }
-      .row span {
-        font-size: 14px;
-        color: #6f6a60;
-        line-height: 1.45;
-      }
-      .side.dark .row span {
-        color: #cfe0d6;
-      }
-      .mid {
-        display: flex;
-        flex-direction: column;
-        justify-content: space-around;
-        align-items: center;
-        padding: 30px 0;
-      }
-      .arrow {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 6px;
-        font-size: 11.5px;
-        font-weight: 800;
-        letter-spacing: 0.4px;
-        color: var(--accent);
-        text-align: center;
-      }
-      .arrow svg {
-        display: block;
-      }
-      .sync {
-        margin-top: 22px;
-        background: var(--soft);
-        border-radius: 18px;
-        padding: 18px 22px;
-        display: flex;
-        gap: 16px;
-        align-items: center;
-        font-size: 15.5px;
-        line-height: 1.5;
-      }
-      .sync b {
-        color: var(--accent);
-      }
-      /* features */
-      .feat {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 18px;
-        margin-top: 36px;
-      }
-      .f {
-        background: #fff;
-        border: 1px solid var(--border);
-        border-radius: 18px;
-        padding: 22px;
-      }
-      .f .fi {
-        width: 40px;
-        height: 40px;
-        border-radius: 12px;
-        background: var(--soft);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin-bottom: 14px;
-      }
-      .f b {
-        font-size: 17px;
-        display: block;
-        margin-bottom: 6px;
-      }
-      .f span {
-        font-size: 14.5px;
-        color: #625d54;
-        line-height: 1.5;
-      }
-      /* showcase */
-      .show {
-        display: grid;
-        grid-template-columns: 1.2fr 1fr;
-        gap: 44px;
-        align-items: center;
-        margin-top: 30px;
-      }
-      .show .shot {
-        border-radius: 18px;
-        overflow: hidden;
-        box-shadow:
-          0 24px 50px rgba(28, 26, 23, 0.15),
-          0 0 0 1px var(--border);
-      }
-      .show .shot img {
-        display: block;
-        width: 100%;
-        height: auto;
-      }
-      .show.show-ev {
-        grid-template-columns: 1.3fr 1fr;
-      }
-      .ev-phone {
-        max-width: 300px;
-        margin: 0 auto;
-        border-radius: 34px;
-        overflow: hidden;
-        border: 8px solid #1c1a17;
-        box-shadow: 0 24px 50px rgba(28, 26, 23, 0.18);
-      }
-      .ev-phone img {
-        display: block;
-        width: 100%;
-        height: auto;
-      }
-      @media (max-width: 900px) {
-        .show.show-ev {
-          grid-template-columns: 1fr;
-        }
-        .ev-phone {
-          max-width: 250px;
-        }
-      }
-      .ticks {
-        list-style: none;
-        padding: 0;
-        margin: 20px 0 0;
-      }
-      .ticks li {
-        display: flex;
-        gap: 12px;
-        padding: 9px 0;
-        font-size: 16px;
-        line-height: 1.45;
-      }
-      .ticks li svg {
-        flex: none;
-        margin-top: 2px;
-      }
-      /* steps */
       .steps {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
-        gap: 20px;
-        margin-top: 36px;
-        counter-reset: s;
+        gap: 22px;
+        margin-top: 40px;
+        text-align: left;
       }
       .step {
         background: #fff;
         border: 1px solid var(--border);
-        border-radius: 20px;
-        padding: 26px;
+        border-radius: 18px;
+        padding: 28px;
       }
-      .step .num {
-        font: 700 40px var(--serif);
-        color: var(--accent);
-        line-height: 1;
+      .step .n {
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        background: var(--dark);
+        color: var(--lime);
+        font: 700 18px var(--serif);
+        display: grid;
+        place-items: center;
+        margin-bottom: 16px;
       }
       .step b {
         display: block;
-        font-size: 18px;
-        margin: 12px 0 6px;
+        font-size: 19px;
+        margin-bottom: 6px;
       }
       .step span {
-        font-size: 15px;
-        color: #5d584f;
-        line-height: 1.5;
-      }
-      /* final */
-      .final {
-        margin: 90px 0 0;
-        background: #1f3a2e;
-        color: #fff;
-        border-radius: 30px;
-        padding: 56px;
-        display: grid;
-        grid-template-columns: 1.3fr 1fr;
-        gap: 40px;
-        align-items: center;
-      }
-      .final h2 {
-        color: #fff;
-        margin-top: 0;
-      }
-      .final p {
-        color: #cfe0d6;
-        font-size: 18px;
+        color: #5b616b;
         line-height: 1.55;
-        margin: 0 0 24px;
       }
-      .final .btn.p {
-        background: #fff;
-        color: #1f3a2e;
-        border-color: #fff;
+      .faq {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0 50px;
+        margin-top: 34px;
       }
-      .final .btn {
-        background: transparent;
+      .faq div {
+        padding: 22px 0;
+        border-top: 1px solid #e0ddd3;
+      }
+      .faq h3 {
+        font-size: 17px;
+        margin-bottom: 8px;
+      }
+      .faq p {
+        color: #5b616b;
+        line-height: 1.6;
+      }
+      .cta {
+        background: radial-gradient(900px 400px at 80% 0%, #24513d 0%, #10201a 70%);
         color: #fff;
-        border-color: rgba(255, 255, 255, 0.35);
+        border-radius: 28px;
+        padding: 76px 40px;
+        text-align: center;
       }
-      .qa {
-        background: rgba(255, 255, 255, 0.07);
-        border-radius: 20px;
-        padding: 22px 24px;
-      }
-      .qa div {
-        padding: 10px 0;
-        border-top: 1px solid rgba(255, 255, 255, 0.12);
-        font-size: 14.5px;
-        color: #cfe0d6;
-        line-height: 1.5;
-      }
-      .qa div:first-child {
-        border-top: 0;
-      }
-      .qa b {
+      .cta h2 {
         color: #fff;
-        display: block;
-        font-size: 15.5px;
-        margin-bottom: 2px;
+      }
+      .cta p {
+        color: #b9c6bf;
+        font-size: 18px;
+        margin-bottom: 30px;
+      }
+      .cta .ctas {
+        justify-content: center;
       }
       footer {
+        border-top: 1px solid var(--border);
+        margin-top: 90px;
+        padding: 34px 0 40px;
         display: flex;
+        justify-content: space-between;
         align-items: center;
         gap: 20px;
-        padding: 40px 0 50px;
-        color: var(--muted);
+        color: #6f6a60;
         font-size: 14px;
+        flex-wrap: wrap;
       }
-      footer .grow {
-        flex: 1;
+      footer .brand {
+        color: var(--ink);
+      }
+      footer .brand span {
+        color: var(--accent);
+      }
+      footer .fl {
+        display: flex;
+        gap: 24px;
+        flex-wrap: wrap;
+      }
+      footer .fl a:hover {
+        color: var(--ink);
       }
 
-      /* phone width */
-      @media (max-width: 760px) {
-        .wrap {
-          padding: 0 18px;
-        }
-        .links,
-        .nav .btn.ghost {
+      @media (max-width: 980px) {
+        .links {
           display: none;
-        }
-        .nav {
-          gap: 12px;
-          padding: 16px 0;
-        }
-        .brand b {
-          font-size: 22px;
-        }
-        .brand img {
-          width: 34px;
-          height: 34px;
-        }
-        .nav .btn {
-          padding: 10px 14px;
-          font-size: 14px;
         }
         .hero {
           grid-template-columns: 1fr;
-          gap: 20px;
-          padding: 18px 0 40px;
+          padding-top: 30px;
         }
         h1 {
-          font-size: 40px;
+          font-size: 58px;
         }
-        .lead {
-          font-size: 17px;
+        .stage {
+          height: 520px;
+          max-width: 540px;
+          margin: 10px auto 0;
+          width: 100%;
         }
-        .shots {
-          height: 430px;
-          margin-top: 10px;
+        .band {
+          grid-template-columns: 1fr 1fr;
         }
-        .laptop {
-          width: 330px;
-          right: -6px;
-          top: 0;
-          box-shadow:
-            0 20px 40px rgba(28, 26, 23, 0.18),
-            0 0 0 6px #1c1a17;
+        .band div:nth-child(2) {
+          border-right: 0;
         }
-        .phone {
-          width: 150px;
-          left: 0;
-          bottom: 0;
-          border-radius: 26px;
-          box-shadow:
-            0 20px 40px rgba(28, 26, 23, 0.25),
-            0 0 0 5px #1c1a17;
+        .band div:nth-child(-n + 2) {
+          border-bottom: 1px solid #ecebe5;
         }
-        .tag.t1 {
-          display: none;
+        .row,
+        .claim {
+          grid-template-columns: 1fr;
+          gap: 40px;
         }
-        .tag.t2 {
-          right: 0;
-          bottom: 24px;
+        .row .frame {
+          order: 2;
         }
-        section {
-          padding-top: 58px;
+        .vp {
+          margin: 0 auto;
+        }
+        .grid4 {
+          grid-template-columns: 1fr 1fr;
+        }
+        .steps,
+        .faq {
+          grid-template-columns: 1fr;
         }
         h2 {
-          font-size: 31px;
+          font-size: 38px;
+        }
+        section {
+          padding: 72px 0;
+        }
+      }
+      @media (max-width: 560px) {
+        .w {
+          padding: 0 16px;
+        }
+        nav {
+          height: 66px;
+        }
+        .signin {
+          display: none;
+        }
+        .navr .btn {
+          padding: 10px 16px;
+          font-size: 14px;
+        }
+        .top {
+          padding-bottom: 80px;
+        }
+        h1 {
+          font-size: 44px;
         }
         .sub {
-          font-size: 16px;
+          font-size: 18px;
         }
-        .three,
-        .feat,
-        .steps {
+        .ctas .btn {
+          width: 100%;
+        }
+        .stage {
+          height: 590px;
+        }
+        .phone {
+          width: 236px;
+          border-width: 8px;
+          border-radius: 36px;
+        }
+        .ph-cover {
+          height: 200px;
+        }
+        .float {
+          min-width: 0;
+          font-size: 13px;
+          padding: 10px 12px;
+        }
+        .float .dot {
+          width: 30px;
+          height: 30px;
+        }
+        /* On a phone: one card on the photo, two under the phone */
+        .phone {
+          left: 50%;
+          transform: translateX(-50%);
+        }
+        .f1 {
+          left: -4px;
+          right: auto;
+          top: 24px;
+        }
+        .f2 {
+          right: 0;
+          top: 500px;
+          width: 176px;
+        }
+        .f3 {
+          left: 0;
+          right: auto;
+          top: 430px;
+        }
+        .band div {
+          padding: 20px 16px;
+        }
+        h2 {
+          font-size: 32px;
+        }
+        .row p,
+        .lead,
+        .claim p {
+          font-size: 17px;
+        }
+        .claim {
+          padding: 34px 20px;
+          border-radius: 22px;
+        }
+        .grid4 {
           grid-template-columns: 1fr;
-          gap: 14px;
         }
-        .link {
-          grid-template-columns: 1fr;
+        .stats {
+          padding: 18px;
         }
-        .mid {
-          flex-direction: row;
-          padding: 14px 0;
-          justify-content: center;
-          gap: 30px;
+        .nums b {
+          font-size: 20px;
         }
-        .mid {
-          gap: 8px;
-          flex-wrap: wrap;
-        }
-        .mid .arrow svg {
-          display: none;
-        }
-        .mid .arrow {
-          background: var(--soft);
-          border-radius: 999px;
-          padding: 8px 12px;
-          font-size: 10.5px;
-        }
-        .mid .arrow br {
-          display: none;
-        }
-        .show {
-          grid-template-columns: 1fr;
-          gap: 24px;
-        }
-        .final {
-          grid-template-columns: 1fr;
-          padding: 30px 22px;
-          border-radius: 24px;
-          margin-top: 60px;
+        .cta {
+          padding: 52px 20px;
+          border-radius: 22px;
         }
         footer {
-          flex-wrap: wrap;
-          gap: 10px;
+          flex-direction: column;
+          align-items: flex-start;
         }
       }
     </style>
   </head>
   <body>
-    <div class="wrap">
-      <nav class="nav">
-        <a class="brand" href="/"><img src="/img/logo.svg" alt="" /><b>Dayli</b><span>HQ</span></a>
-        <div class="links">
-          <a href="#what">Teams</a><a href="#what">Social games</a><a href="#what">Events</a
-          ><a href="#how">How it works</a>
+    <div class="top">
+      <div class="w">
+        <nav>
+          <a class="brand" href="/"><img src="/img/icon.svg" alt="" />Dayli <span>HQ</span></a>
+          <div class="links">
+            <a href="#events">Events</a><a href="#venues">Venues</a><a href="#teams">Teams</a
+            ><a href="#teams">Social games</a>
+          </div>
+          <div class="navr">
+            <a class="signin" href="/app/">Sign in</a>
+            <a class="btn lime" href="/app/">Get started free</a>
+          </div>
+        </nav>
+        <div class="hero">
+          <div>
+            <h1>Fill the room.<br />Fill the pitch.<br /><em>Skip the admin.</em></h1>
+            <p class="sub">
+              Dayli HQ is where venues, organisers and captains run everything: tickets, games,
+              teams and the door. Your events appear for people nearby in the Dayli app.
+            </p>
+            <div class="ctas">
+              <a class="btn lime big" href="/app/">Get started free</a>
+              <a class="btn ghost big" href="#venues" data-find>Claim your venue page</a>
+            </div>
+            <div class="ticks">
+              <span
+                ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 12l5 5 9-10" /></svg
+                >Free to start</span
+              >
+              <span
+                ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 12l5 5 9-10" /></svg
+                >Money straight to your bank</span
+              >
+              <span
+                ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 12l5 5 9-10" /></svg
+                >Works on your phone</span
+              >
+            </div>
+          </div>
+          <div class="stage" aria-hidden="true">
+            <div class="phone">
+              <div class="ph-cover" style="background-image: url(/img/photos/pub.webp)">
+                <div class="ph-title"><small>QUIZ · PUB</small><b>Quiz night at The Crown</b></div>
+              </div>
+              <div class="ph-body">
+                <div class="ph-row">
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="18" rx="2" />
+                    <path d="M16 2v4M8 2v4M3 10h18" /></svg
+                  >Every Thursday · 19:30
+                </div>
+                <div class="ph-row">
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                    <circle cx="12" cy="10" r="3" /></svg
+                  >The Crown, High Street
+                </div>
+                <div class="ph-row">
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" /></svg
+                  >84 going
+                </div>
+                <div class="ph-buy"><b>From £5</b><span>Get tickets</span></div>
+              </div>
+            </div>
+            <div class="float f1">
+              <span class="dot" style="background: #e4efe8; color: #2f6b4f">£</span>
+              <div><b>2 tickets sold</b><small>Quiz night · just now</small></div>
+            </div>
+            <div class="float f2">
+              <b>Checked in at the door</b>
+              <div style="display: flex; justify-content: space-between; margin-top: 8px">
+                <span>Quiz night</span><b>86 / 120</b>
+              </div>
+              <div class="meter"><i style="width: 72%"></i></div>
+            </div>
+            <div class="float f3">
+              <span class="dot" style="background: #eef0fb; color: #3a61c9">JM</span>
+              <div><b>Jordan is in</b><small>Thursday 5-a-side · 10/10</small></div>
+            </div>
+          </div>
         </div>
-        <div class="grow"></div>
-        <a class="btn ghost" href="/app/">Sign in</a>
-        <a class="btn p" href="/app/">Get started free</a>
-      </nav>
+      </div>
+    </div>
 
-      <div class="hero">
+    <div class="w">
+      <div class="band">
         <div>
-          <span class="eyebrow">FOR ORGANISERS · WORKS WITH THE DAYLI APP</span>
-          <h1>Run your team, games and events. <em>Everyone’s calendar keeps up.</em></h1>
-          <p class="lead">
-            Dayli HQ is where you organise. Set up a fixture, a Thursday five-a-side or a quiz night
-            once, and it lands in people’s Dayli calendars. Your team and your games get who’s in,
-            the team sheet and who’s paid in one place. Your events get found by people nearby, with
-            tickets, check-in at the door and reminders that go out for you.
-          </p>
-          <div class="cta">
-            <a class="btn p big" href="/app/">Get started free</a>
-            <a class="btn big" href="#how">See how it works</a>
-          </div>
-          <div class="small">
-            Sign in with your Dayli account. Your players use the free Dayli app.
-          </div>
+          <b>Sell tickets</b><span>Free, paid or pay what you like, with early bird prices.</span>
         </div>
-        <div class="shots">
-          <div class="laptop">
-            <img src="/img/hq-teams.webp" width="1600" height="1000" alt="Dayli HQ team sheet" />
+        <div><b>Get found</b><span>Listed for people nearby, plus your own venue page.</span></div>
+        <div><b>Run the door</b><span>Scan tickets on your phone, even with no signal.</span></div>
+        <div>
+          <b>Fill your games</b><span>One link, a waiting list and the fee split for you.</span>
+        </div>
+      </div>
+    </div>
+
+    <section id="events">
+      <div class="w row">
+        <div>
+          <div class="kick">Events and venues</div>
+          <h2>Put it on. People nearby find it.</h2>
+          <p>
+            Publish a quiz, a gig or a class and it's listed in the Dayli app for people near you,
+            by day and by what they're into. They buy a ticket and it's in their calendar with a
+            reminder.
+          </p>
+          <ul class="list">
+            <li>Your own page for every event, ready to share anywhere</li>
+            <li>Early bird prices, codes and a limit on numbers</li>
+            <li>Paste your website and Dayli adds your events for you</li>
+            <li>See views, who's going and where they found you</li>
+          </ul>
+        </div>
+        <div class="frame stats" aria-hidden="true">
+          <div class="hd"><b>Quiz night at The Crown</b><span class="pill">On sale</span></div>
+          <div class="nums">
+            <div><b>1,240</b><span>Views</span></div>
+            <div><b>84</b><span>Going</span></div>
+            <div><b>£504</b><span>Tickets sold</span></div>
           </div>
-          <div class="phone">
-            <img src="/img/app-calendar.webp" width="600" height="1298" alt="Dayli calendar" />
+          <div class="chart">
+            <i style="height: 18%"></i><i style="height: 26%"></i><i style="height: 22%"></i
+            ><i style="height: 35%"></i><i style="height: 30%"></i><i style="height: 48%"></i
+            ><i style="height: 41%"></i><i style="height: 55%"></i><i style="height: 50%"></i
+            ><i style="height: 68%"></i><i style="height: 62%"></i><i style="height: 80%"></i
+            ><i style="height: 74%"></i><i style="height: 100%"></i>
           </div>
-          <div class="tag t1" style="right: -14px; top: -10px">
-            <i>10</i>
-            <div>10 of 10 in<small>2 on the waiting list</small></div>
-          </div>
-          <div class="tag t2" style="left: 150px; bottom: 6px">
-            <i>
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#2f6b4f"
-                stroke-width="3"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M5 12.5l4.5 4.5L19 7.5" /></svg
-            ></i>
-            <div>In everyone’s calendar<small>Thu 19:00 · Mabley Green</small></div>
+          <div class="from">
+            <div>
+              <span>In the app</span>
+              <div class="meter" style="margin: 0"><i style="width: 62%"></i></div>
+              <b>770</b>
+            </div>
+            <div>
+              <span>Your website</span>
+              <div class="meter" style="margin: 0"><i style="width: 28%"></i></div>
+              <b>346</b>
+            </div>
+            <div>
+              <span>Shared links</span>
+              <div class="meter" style="margin: 0"><i style="width: 10%"></i></div>
+              <b>124</b>
+            </div>
           </div>
         </div>
       </div>
+    </section>
 
-      <div class="for">
-        <b>MADE FOR</b><span>Sunday league sides</span><span>Netball teams</span
-        ><span>Five-a-side groups</span><span>Padel doubles</span><span>Kids’ clubs</span
-        ><span>Quiz nights</span><span>Comedy nights</span><span>Classes</span><span>Markets</span
-        ><span>Tournaments</span>
+    <section id="venues" style="padding-top: 0">
+      <div class="w">
+        <div class="claim">
+          <div>
+            <div class="kick">For venues</div>
+            <h2>Your venue may already be on Dayli</h2>
+            <p>
+              <span id="v-count">Hundreds of</span> venues already have a page on Dayli, with what's
+              on. Claim yours for free and it's yours to run.
+            </p>
+            <div class="find">
+              <label for="v-find">Find your venue</label>
+              <input
+                id="v-find"
+                type="search"
+                placeholder="Type your venue's name"
+                autocomplete="off"
+              />
+              <ul class="hits" id="v-hits" aria-live="polite"></ul>
+            </div>
+            <ol>
+              <li>Find your venue and tap Claim</li>
+              <li>Check your photos, opening details and bio</li>
+              <li>Add your events and start selling tickets</li>
+            </ol>
+          </div>
+          <div class="vp" aria-hidden="true">
+            <div class="cv" style="background-image: url(/img/photos/nightout.webp)"></div>
+            <div class="in">
+              <div class="tag">PUB · YOUR TOWN</div>
+              <h3>The Crown</h3>
+              <div class="bt"><span>Share</span><span>Directions</span></div>
+              <div class="box">
+                <b style="font-size: 14px">Is this your venue?</b>
+                <div style="color: #55605a; margin-top: 3px">Run this page on Dayli for free.</div>
+                <span>Claim it, free</span>
+              </div>
+              <div class="nx"><small>NEXT UP · THU 19:30</small><b>Quiz night</b></div>
+            </div>
+          </div>
+        </div>
       </div>
+    </section>
 
-      <section class="center" id="what">
-        <div class="kick">ONE PLACE FOR WHAT YOU RUN</div>
-        <h2>Teams, social games and events</h2>
-        <p class="sub">Tell HQ what you run and it only shows what you need. Add more any time.</p>
-        <div class="three" style="text-align: left">
-          <div class="card">
-            <div class="ic" style="background: #ece8fb">
-              <svg
-                width="26"
-                height="26"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#6e56cf"
-                stroke-width="2"
-                stroke-linecap="round"
-              >
-                <circle cx="9" cy="8" r="3.5" />
-                <circle cx="17" cy="9" r="2.5" />
-                <path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M15 14.5c3.3-.4 6.5 1.6 6.5 5" />
-              </svg>
-            </div>
-            <h3>A team or club</h3>
-            <p>A squad that plays together all season.</p>
-            <ul>
-              <li>Fixtures, results and training</li>
-              <li>See who’s available, pick the team on the pitch</li>
-              <li>Subs and match fees, with reminders</li>
-              <li>A public team page fans can follow</li>
-            </ul>
-            <div class="like">Like: Sunday league side, netball team, kids’ club</div>
-          </div>
-          <div class="card">
-            <div class="ic" style="background: #e5ecfb">
-              <svg
-                width="26"
-                height="26"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#3a61c9"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <circle cx="12" cy="12" r="9" />
-                <path d="M12 7l4 3-1.5 4.5h-5L8 10z" />
-              </svg>
-            </div>
-            <h3>Social games</h3>
-            <p>Pick-up games anyone can join, one-off or every week.</p>
-            <ul>
-              <li>One link in the group chat, spaces fill up</li>
-              <li>Waiting list, Bibs v Colours</li>
-              <li>Split the pitch fee, see who’s paid</li>
-              <li>Let Dayli choose fair teams</li>
-            </ul>
-            <div class="like">Like: Thursday five-a-side, Sunday basketball, padel</div>
-          </div>
-          <div class="card">
-            <div class="ic" style="background: #fdeedd">
-              <svg
-                width="26"
-                height="26"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#d9741c"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path
-                  d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"
-                />
-                <path d="M14 6v12" stroke-dasharray="2 2" />
-              </svg>
-            </div>
-            <h3>Events</h3>
-            <p>Things the public can find, book and go to.</p>
-            <ul>
-              <li>Listed for people nearby in the Dayli app</li>
-              <li>Free, paid or pay-what-you-like tickets</li>
-              <li>Check people in at the door from your phone</li>
-              <li>See who’s coming, from where, and how they found you</li>
-              <li>Reminders go out for you</li>
-            </ul>
-            <div class="like">Like: quiz night, yoga class, tournament, market</div>
-          </div>
+    <section id="teams" style="padding-top: 0">
+      <div class="w row">
+        <div class="frame">
+          <img
+            src="/img/hq-teams.webp"
+            alt="A team sheet in Dayli HQ, with players on the pitch"
+            loading="lazy"
+          />
         </div>
-      </section>
-
-      <section id="how">
-        <div class="center">
-          <div class="kick">HOW IT LINKS WITH DAYLI CALENDAR</div>
-          <h2>You organise in HQ. They live in Dayli.</h2>
-          <p class="sub">
-            HQ and the Dayli app share one account and one set of plans. Nothing to copy across, no
-            spreadsheet, no “who’s in?” messages.
+        <div>
+          <div class="kick">Teams and social games</div>
+          <h2>One link in the group chat. Done.</h2>
+          <p>
+            People tap I'm in and take a space. When it's full they join the waiting list, and move
+            up if someone drops out. Dayli splits the fee, picks fair teams and reminds anyone who
+            owes.
           </p>
+          <ul class="list">
+            <li>A team sheet for your sport</li>
+            <li>Fixtures, results and who's available</li>
+            <li>Subs, match fees and who owes what</li>
+          </ul>
         </div>
-        <div class="link">
-          <div class="side">
-            <div class="hd"><img src="/img/logo.svg" alt="" /><b>You, in Dayli HQ</b></div>
-            <div class="who">On your laptop or phone browser</div>
-            <div class="row">
-              <span class="n">1</span>
-              <div>
-                <b>Set it up once</b
-                ><span>A fixture, a weekly game or an event: time, place, price.</span>
-              </div>
-            </div>
-            <div class="row">
-              <span class="n">3</span>
-              <div>
-                <b>See who’s in, live</b
-                ><span>Yes, no reply, can’t play and the waiting list, as people answer.</span>
-              </div>
-            </div>
-            <div class="row">
-              <span class="n">5</span>
-              <div>
-                <b>Pick the team, check payments</b
-                ><span
-                  >Drag players onto the pitch or let Dayli split fair sides. Nudge anyone who
-                  owes.</span
-                >
-              </div>
-            </div>
-          </div>
-          <div class="mid">
-            <div class="arrow">
-              <svg width="70" height="22" viewBox="0 0 70 22">
-                <path d="M2 11h60" stroke="#2f6b4f" stroke-width="3" stroke-linecap="round" />
-                <path
-                  d="M54 3l9 8-9 8"
-                  fill="none"
-                  stroke="#2f6b4f"
-                  stroke-width="3"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                /></svg
-              >IN THEIR <br />CALENDAR
-            </div>
-            <div class="arrow">
-              <svg width="70" height="22" viewBox="0 0 70 22" style="transform: scaleX(-1)">
-                <path d="M2 11h60" stroke="#2f6b4f" stroke-width="3" stroke-linecap="round" />
-                <path
-                  d="M54 3l9 8-9 8"
-                  fill="none"
-                  stroke="#2f6b4f"
-                  stroke-width="3"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                /></svg
-              >ANSWERS <br />COME BACK
-            </div>
-            <div class="arrow">
-              <svg width="70" height="22" viewBox="0 0 70 22">
-                <path d="M2 11h60" stroke="#2f6b4f" stroke-width="3" stroke-linecap="round" />
-                <path
-                  d="M54 3l9 8-9 8"
-                  fill="none"
-                  stroke="#2f6b4f"
-                  stroke-width="3"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                /></svg
-              >TEAMS &amp; <br />REMINDERS
-            </div>
-          </div>
-          <div class="side dark">
-            <div class="hd"><img src="/img/logo.svg" alt="" /><b>Your players, in Dayli</b></div>
-            <div class="who">The free calendar app for iPhone and Android</div>
-            <div class="row">
-              <span class="n">2</span>
-              <div>
-                <b>It’s in their calendar</b
-                ><span
-                  >Next to work, family and everything else, so clashes show up before they say
-                  yes.</span
-                >
-              </div>
-            </div>
-            <div class="row">
-              <span class="n">4</span>
-              <div>
-                <b>One tap to answer</b
-                ><span
-                  >I’m in or Can’t play, from the calendar or the notification. No app? The link
-                  works in any browser.</span
-                >
-              </div>
-            </div>
-            <div class="row">
-              <span class="n">6</span>
-              <div>
-                <b>Teams, changes and reminders</b
-                ><span
-                  >The team sheet, a new kick-off time, what to pay: it all updates in their
-                  calendar.</span
-                >
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="sync">
-          <svg
-            width="34"
-            height="34"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="#2f6b4f"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            style="flex: none"
-          >
-            <path
-              d="M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.5 6.2L3 16M3 21v-5h5"
-            />
-          </svg>
-          <div>
-            <b>Change it once, it changes everywhere.</b> Move a game in HQ and every player’s
-            calendar moves with it, and they’re asked again if they can still make it. Already run a
-            team in the Dayli app? It’s waiting for you in HQ.
-          </div>
-        </div>
-      </section>
+      </div>
+    </section>
 
-      <section>
-        <div class="show">
-          <div class="shot">
-            <img src="/img/hq-invites.webp" width="1500" height="938" alt="Invites in Dayli HQ" />
+    <section class="alt" id="tools">
+      <div class="w">
+        <div class="kick">Included</div>
+        <h2>The tools organisers actually use</h2>
+        <div class="grid4">
+          <div>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2" />
+              <circle cx="9" cy="9" r="2" />
+              <path d="M21 15l-5-5L5 21" /></svg
+            ><b>Posters and banners</b>
+            <p>Describe your night and Dayli designs it, sized for Instagram and print.</p>
           </div>
           <div>
-            <div class="kick">SOCIAL GAMES</div>
-            <h2>One link in the group chat. The game fills itself.</h2>
-            <p class="sub">
-              Share the link to WhatsApp. People tap I’m in and take a space; when it’s full they
-              join the waiting list, and move up if someone drops out.
-            </p>
-            <ul class="ticks">
-              <li>
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#2f6b4f"
-                  stroke-width="2.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M5 12.5l4.5 4.5L19 7.5" /></svg
-                >Everyone who says yes joins your regulars for next week
-              </li>
-              <li>
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#2f6b4f"
-                  stroke-width="2.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M5 12.5l4.5 4.5L19 7.5" /></svg
-                >Split the pitch fee by however many play
-              </li>
-              <li>
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#2f6b4f"
-                  stroke-width="2.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M5 12.5l4.5 4.5L19 7.5" /></svg
-                >See who’s paid, and what each person owes over the season
-              </li>
-            </ul>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg
+            ><b>Dayli assistant</b>
+            <p>Ask it anything about your events, or paste a link and it fills in the details.</p>
           </div>
-        </div>
-      </section>
-
-      <section>
-        <div class="show show-ev">
           <div>
-            <div class="kick" style="color: #d9741c">EVENTS</div>
-            <h2>Put it on. People nearby find it.</h2>
-            <p class="sub">
-              Publish a quiz night, a comedy night, a class or a tournament and it’s listed in the
-              Dayli app for people near you, by day and by what they’re into. They tap Going or buy
-              a ticket, and it’s in their calendar with a reminder before it starts.
-            </p>
-            <ul class="ticks">
-              <li>
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#d9741c"
-                  stroke-width="2.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M5 12.5l4.5 4.5L19 7.5" /></svg
-                >Free, paid or pay what you like, with early bird prices, codes and a limit
-              </li>
-              <li>
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#d9741c"
-                  stroke-width="2.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M5 12.5l4.5 4.5L19 7.5" /></svg
-                >Ticket money goes straight to your bank through Stripe. One set-up covers your
-                teams and games too
-              </li>
-              <li>
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#d9741c"
-                  stroke-width="2.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M5 12.5l4.5 4.5L19 7.5" /></svg
-                >Check people in at the door from your phone
-              </li>
-              <li>
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#d9741c"
-                  stroke-width="2.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M5 12.5l4.5 4.5L19 7.5" /></svg
-                >Your own event page to share anywhere, even with people not on Dayli
-              </li>
-              <li>
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#d9741c"
-                  stroke-width="2.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M5 12.5l4.5 4.5L19 7.5" /></svg
-                >See views, who’s going and where they found you
-              </li>
-            </ul>
-            <div class="cta" style="margin-top: 22px">
-              <a class="btn p big" href="/app/">List your first event</a>
-            </div>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M17 1l4 4-4 4" />
+              <path d="M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4" />
+              <path d="M21 13v2a4 4 0 0 1-4 4H3" /></svg
+            ><b>Repeats every week</b>
+            <p>Set your weekly quiz or Thursday game once.</p>
           </div>
-          <div class="ev-phone">
-            <img
-              src="/img/events.webp"
-              width="780"
-              height="1688"
-              alt="Events near you in the Dayli app"
-            />
+          <div>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0" /></svg
+            ><b>Reminders sent for you</b>
+            <p>To people who are going, haven't answered or still owe.</p>
+          </div>
+          <div>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z" /></svg
+            ><b>Fair teams</b>
+            <p>Dayli learns from past results and splits players into even sides.</p>
+          </div>
+          <div>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM18 18h3v3h-3z" /></svg
+            ><b>Door links for helpers</b>
+            <p>Send a link so someone else can scan tickets for you.</p>
+          </div>
+          <div>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="18" rx="2" />
+              <path d="M16 2v4M8 2v4M3 10h18" /></svg
+            ><b>In their calendar</b>
+            <p>Every booking and game lands in people's Dayli calendar.</p>
+          </div>
+          <div>
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 3v18h18" />
+              <path d="M7 15l4-4 3 3 5-6" /></svg
+            ><b>Know what works</b>
+            <p>See where your views come from and who's going.</p>
           </div>
         </div>
-      </section>
+      </div>
+    </section>
 
-      <section class="center">
-        <div class="kick">THE BITS ORGANISERS ASK FOR</div>
-        <h2>Less chasing, more playing</h2>
-        <div class="feat" style="text-align: left">
-          <div class="f">
-            <div class="fi">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="#2f6b4f">
-                <path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z" />
-              </svg>
-            </div>
-            <b>Fair teams, chosen for you</b
-            ><span
-              >Dayli learns from past scores and splits players into two even sides. Or mix them up
-              at random.</span
-            >
-          </div>
-          <div class="f">
-            <div class="fi">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#2f6b4f"
-                stroke-width="2.2"
-              >
-                <rect x="3" y="6" width="18" height="13" rx="2" />
-                <path d="M3 10h18" />
-              </svg>
-            </div>
-            <b>Who owes what</b
-            ><span
-              >An “Owed to you” list across every game, with a one-tap nudge and the dates it’s
-              from.</span
-            >
-          </div>
-          <div class="f">
-            <div class="fi">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#2f6b4f"
-                stroke-width="2.2"
-                stroke-linecap="round"
-              >
-                <path d="M8 6h13M8 12h13M8 18h9M3 6h.01M3 12h.01M3 18h.01" />
-              </svg>
-            </div>
-            <b>Waiting list that runs itself</b
-            ><span
-              >Full up? People queue. Someone drops out, the next person is in and told straight
-              away.</span
-            >
-          </div>
-          <div class="f">
-            <div class="fi">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#2f6b4f"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <circle cx="12" cy="12" r="9" />
-                <path d="M12 7v5l3 2" />
-              </svg>
-            </div>
-            <b>Reminders and nudges</b
-            ><span
-              >Dayli reminds people who haven’t answered and who haven’t paid, so you don’t have
-              to.</span
-            >
-          </div>
-          <div class="f">
-            <div class="fi">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#2f6b4f"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16l-8-4z" />
-              </svg>
-            </div>
-            <b>A team sheet for your sport</b
-            ><span
-              >Football pitch, basketball court, netball, hockey, tennis, padel, volleyball, and
-              more.</span
-            >
-          </div>
-          <div class="f">
-            <div class="fi">
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#2f6b4f"
-                stroke-width="2.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M21 12a9 9 0 1 1-3.5-7.1L21 4v5h-5" />
-              </svg>
-            </div>
-            <b>Every week, in one tap</b
-            ><span>Same time next week? Repeat it with last week’s players already invited.</span>
-          </div>
-        </div>
-      </section>
-
-      <section class="center">
-        <div class="kick">GET GOING IN TWO MINUTES</div>
-        <h2>Three steps, then you’re running</h2>
-        <div class="steps" style="text-align: left">
+    <section class="center">
+      <div class="w">
+        <div class="kick">Get going in minutes</div>
+        <h2>Three steps, then you're running</h2>
+        <div class="steps">
           <div class="step">
-            <div class="num">1</div>
+            <div class="n">1</div>
             <b>Sign in with Dayli</b
             ><span
-              >Use your Dayli account, or make one with your email. Teams you run in the app are
-              already there.</span
+              >Use your Dayli account or make one with your email. It's the same login as the
+              app.</span
             >
           </div>
           <div class="step">
-            <div class="num">2</div>
+            <div class="n">2</div>
             <b>Pick what you run</b
             ><span
-              >A team, social games, events, or all three. Add your first game or fixture.</span
+              >A venue, events, a team or social games. HQ only shows what you need, and you can add
+              more any time.</span
             >
           </div>
           <div class="step">
-            <div class="num">3</div>
-            <b>Send one link</b
+            <div class="n">3</div>
+            <b>Share one link</b
             ><span
-              >Drop it in the group chat. Players join in the Dayli app, or straight from the
-              link.</span
+              >People buy tickets, join your game or answer for the match, in the app or straight
+              from the link.</span
             >
-          </div>
-        </div>
-      </section>
-
-      <div class="final">
-        <div>
-          <h2>Organise in HQ.<br />Everyone else just checks their calendar.</h2>
-          <p>
-            Free to get started. Your players don’t pay a thing: they just need the Dayli app, or
-            the link.
-          </p>
-          <div class="cta">
-            <a class="btn p big" href="/app/">Get started free</a
-            ><a class="btn big" href="https://daylicalendar.co.uk/download/">Get the Dayli app</a>
-          </div>
-        </div>
-        <div class="qa">
-          <div>
-            <b>Do my players need an account?</b>Not to say yes from the link. With the free Dayli
-            app it goes in their calendar, with reminders.
-          </div>
-          <div><b>Is HQ a different login?</b>No. It’s the same account as the Dayli app.</div>
-          <div>
-            <b>Can I take payments?</b>Yes: split a pitch fee, collect subs or sell tickets, and see
-            who’s paid at a glance.
           </div>
         </div>
       </div>
+    </section>
 
+    <section style="padding-top: 0">
+      <div class="w">
+        <div class="kick">Questions</div>
+        <h2>Good to know</h2>
+        <div class="faq">
+          <div>
+            <h3>Do people need the Dayli app?</h3>
+            <p>
+              No. They can buy tickets or join a game from the link in any browser. With the free
+              app it goes in their calendar with reminders.
+            </p>
+          </div>
+          <div>
+            <h3>How do I get paid?</h3>
+            <p>
+              Ticket money and game fees go straight to your bank through Stripe. You set it up once
+              for everything you run.
+            </p>
+          </div>
+          <div>
+            <h3>Is HQ a different login?</h3>
+            <p>
+              No. It's the same account as the Dayli app, so teams you already run there are waiting
+              in HQ.
+            </p>
+          </div>
+          <div>
+            <h3>My venue is already listed. Is it mine?</h3>
+            <p>
+              Yes, once you claim it. If your email is at your venue's website it's yours straight
+              away. Otherwise we check it first.
+            </p>
+          </div>
+          <div>
+            <h3>Can I use it on my phone?</h3>
+            <p>Yes. HQ works in your phone's browser, including scanning tickets at the door.</p>
+          </div>
+          <div>
+            <h3>What does it cost to start?</h3>
+            <p>Nothing. Sign in and set up your first event, game or team for free.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="w">
+      <div class="cta">
+        <h2>Fill the room. Skip the admin.</h2>
+        <p>Set up your first event, game or team in a few minutes.</p>
+        <div class="ctas">
+          <a class="btn lime big" href="/app/">Get started free</a>
+          <a class="btn ghost big" href="#venues" data-find>Claim your venue page</a>
+        </div>
+      </div>
       <footer>
-        <a class="brand" href="/"
-          ><img src="/img/logo.svg" alt="" style="width: 28px; height: 28px" /><b
-            style="font-size: 18px"
-            >Dayli</b
-          ><span>HQ</span></a
-        >
-        <div class="grow"></div>
-        <a href="https://daylicalendar.co.uk/">Part of Dayli calendar</a
-        ><a href="https://daylicalendar.co.uk/privacy.html">Privacy</a
-        ><a href="https://daylicalendar.co.uk/terms.html">Terms</a
-        ><a href="https://daylicalendar.co.uk/support.html">Support</a>
+        <a class="brand" href="/"><img src="/img/icon.svg" alt="" />Dayli <span>HQ</span></a>
+        <div class="fl">
+          <a href="https://daylicalendar.co.uk/">Part of Dayli calendar</a>
+          <a href="https://daylicalendar.co.uk/privacy.html">Privacy</a>
+          <a href="https://daylicalendar.co.uk/terms.html">Terms</a>
+          <a href="https://daylicalendar.co.uk/support.html">Support</a>
+        </div>
       </footer>
     </div>
+
+    <script>
+      // Find your venue: the site's list of venue pages (v/find.json, made with
+      // the site), searched here. Claim goes to HQ's claim screen for that page.
+      (function () {
+        var input = document.getElementById('v-find');
+        var hits = document.getElementById('v-hits');
+        var count = document.getElementById('v-count');
+        var list = null;
+        var asked = false;
+        function load() {
+          if (asked) return;
+          asked = true;
+          fetch('https://daylicalendar.co.uk/v/find.json')
+            .then(function (r) {
+              return r.ok ? r.json() : [];
+            })
+            .then(function (l) {
+              list = Array.isArray(l) ? l : [];
+              if (list.length >= 50) {
+                var n = Math.floor(list.length / 50) * 50;
+                count.textContent = (list.length > n ? 'Over ' : '') + n;
+              }
+              show();
+            })
+            .catch(function () {
+              list = [];
+              show();
+            });
+        }
+        function norm(s) {
+          return String(s || '')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[\u2018\u2019']/g, '')
+            .replace(/^the\s+/, '')
+            .replace(/[^a-z0-9]+/g, ' ')
+            .trim();
+        }
+        function li(html) {
+          var el = document.createElement('li');
+          el.innerHTML = html;
+          return el;
+        }
+        function esc(s) {
+          return String(s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+          });
+        }
+        function show() {
+          var q = norm(input.value);
+          hits.innerHTML = '';
+          if (q.length < 2) return;
+          if (!list) {
+            hits.appendChild(li('<span class="none">Looking…</span>'));
+            return;
+          }
+          var found = list
+            .filter(function (v) {
+              return norm(v.n).indexOf(q) > -1 || norm(v.a).indexOf(q) > -1;
+            })
+            .sort(function (a, b) {
+              return (norm(a.n).indexOf(q) === 0 ? 0 : 1) - (norm(b.n).indexOf(q) === 0 ? 0 : 1);
+            })
+            .slice(0, 6);
+          found.forEach(function (v) {
+            var right = v.c
+              ? '<span class="done">Already claimed</span>'
+              : '<a class="go" href="/app/#/claim-page/' + encodeURIComponent(v.s) + '">Claim</a>';
+            hits.appendChild(
+              li(
+                '<div><b>' +
+                  esc(v.n) +
+                  '</b>' +
+                  (v.a ? '<small>' + esc(v.a) + '</small>' : '') +
+                  '</div>' +
+                  right,
+              ),
+            );
+          });
+          if (!found.length)
+            hits.appendChild(
+              li(
+                '<span class="none">Not listed yet? <a href="/app/">Get started free</a> and make your venue&#8217;s page in a few minutes.</span>',
+              ),
+            );
+        }
+        input.addEventListener('focus', load);
+        input.addEventListener('input', function () {
+          load();
+          show();
+        });
+        // Claim your venue page: down to the search, ready to type.
+        Array.prototype.forEach.call(document.querySelectorAll('[data-find]'), function (a) {
+          a.addEventListener('click', function () {
+            setTimeout(function () {
+              input.focus({ preventScroll: true });
+            }, 450);
+          });
+        });
+        if ('IntersectionObserver' in window) {
+          new IntersectionObserver(
+            function (e, o) {
+              if (e[0].isIntersecting) {
+                load();
+                o.disconnect();
+              }
+            },
+            { rootMargin: '400px' },
+          ).observe(input);
+        }
+      })();
+    </script>
   </body>
 </html>
