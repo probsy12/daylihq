@@ -88,37 +88,6 @@ window.DayliDesigns = function (ctx) {
   function sizeOf(p) {
     return L().sizeFor(p.size_key, p.width_mm, p.height_mm) || L().sizeFor('a4');
   }
-  function sizeSelect(id, selected, s, withPack) {
-    var groups = {};
-    L().SIZES.forEach(function (z) {
-      (groups[z.group] = groups[z.group] || []).push(z);
-    });
-    var html = '<select id="' + id + '">';
-    ['Print', 'Banners', 'Online'].forEach(function (g) {
-      html += '<optgroup label="' + g + '">';
-      (groups[g] || []).forEach(function (z) {
-        html +=
-          '<option value="' +
-          z.key +
-          '"' +
-          (z.key === selected ? ' selected' : '') +
-          '>' +
-          esc(z.label + ' · ' + z.dims + (s ? ' · ' + money(priceFor(z, s)) : '')) +
-          '</option>';
-      });
-      html += '</optgroup>';
-    });
-    html += '<optgroup label="Other"><option value="custom"' + (selected === 'custom' ? ' selected' : '') + '>Custom size (mm)</option>';
-    if (withPack) {
-      html +=
-        '<option value="pack"' +
-        (selected === 'pack' ? ' selected' : '') +
-        '>Event pack: every size, all matching' +
-        (s ? ' · ' + money(s.price_pack_pence) : '') +
-        '</option>';
-    }
-    return html + '</optgroup></select>';
-  }
 
   // --- pictures ----------------------------------------------------------------
 
@@ -1171,46 +1140,6 @@ window.DayliDesigns = function (ctx) {
     );
   }
 
-  function stepEvent() {
-    var events = view.events;
-    var b = ai(
-      (events.length ? 'Hi! I’m Dayli Designer. Which event is this for?' : 'Hi! I’m Dayli Designer. What’s the event called?') +
-        chips(
-          events
-            .map(function (e) {
-              return { k: e.id, label: e.title };
-            })
-            .concat([{ k: '', label: events.length ? 'Something else' : 'Type the details' }]),
-        ),
-    );
-    $$('.chip', b).forEach(function (c) {
-      c.onclick = function () {
-        $$('.chip', b).forEach(function (x) {
-          x.disabled = true;
-        });
-        c.classList.add('on');
-        var first = !view.form.sizesAsked;
-        me(esc(c.textContent), {
-          run: function (el) {
-            el.remove();
-            stepEvent();
-          },
-        });
-        var ev = null;
-        events.forEach(function (e) {
-          if (e.id === c.dataset.k) ev = e;
-        });
-        view.form.event = ev;
-        if (!first) {
-          if (ev) ai('Done: it’s for <b>' + esc(ev.title) + '</b> now.');
-          else stepWords(null);
-          return;
-        }
-        if (ev) stepSizes();
-        else stepWords(stepSizes);
-      };
-    });
-  }
 
   /** The words on the design (the event's own unless they change them). */
   function stepWords(then) {
@@ -1837,14 +1766,6 @@ window.DayliDesigns = function (ctx) {
     );
   }
 
-  /** The size picker, with Dayli Designer's suggestions ticked. */
-  function consultSizes() {
-    var f = view.form;
-    askSizes('Tick the sizes you’d like' + (f.suggested && f.suggested.length ? ' (I’ve ticked my suggestions)' : '') + ':', f.suggested || [], function (sizes, pack) {
-      useSizes(sizes, pack);
-      consultTurn('I’ve picked: ' + (pack ? 'the event pack (every size)' : sizes.map(function (z) { return z.label; }).join(', ')) + '.', true);
-    });
-  }
   /** Every picture they added has been uploaded and they've said how to use it. */
   function brandingAnswered() {
     return !(view.form.pics || []).some(function (x) {

@@ -12,7 +12,88 @@
 (function () {
   'use strict';
 
-  window.DayliTeams = function (ctx) {
+  // --- pure helpers ----------------------------------------------------------
+  // No page, no network: DayliTeams.logic (and module.exports, for the unit
+  // tests in scripts/site/teams.test.mjs).
+
+  function daysAway(iso) {
+    var d = Math.round((new Date(iso).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
+    return d <= 0 ? 'today' : d === 1 ? 'tomorrow' : 'in ' + d + ' days';
+  }
+  function initials(name) {
+    return String(name || '?')
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map(function (w) {
+        return w.charAt(0).toUpperCase();
+      })
+      .join('');
+  }
+  function upcomingOf(t) {
+    return (t.fixtures || []).filter(function (f) {
+      return new Date(f.ends_at) > new Date();
+    });
+  }
+  function nextUp(t) {
+    var up = upcomingOf(t);
+    return (
+      up.filter(function (f) {
+        return f.kind === 'match';
+      })[0] || up[0]
+    );
+  }
+  function scored(results) {
+    return (results || []).filter(function (r) {
+      return r.kind === 'match' && r.score_us != null && r.score_them != null;
+    });
+  }
+  function wdl(r) {
+    return r.score_us > r.score_them ? 'W' : r.score_us < r.score_them ? 'L' : 'D';
+  }
+  // Where each shirt stands (as in the app's formationSpots): 1 is the
+  // keeper at the bottom, then each line from the back, left to right.
+  function spotsFor(shape) {
+    var lines = String(shape)
+      .split('-')
+      .map(Number)
+      .filter(function (n) {
+        return n > 0;
+      });
+    var spots = [{ pos: 1, x: 0.5, y: 0.89 }];
+    var last = lines.length - 1;
+    lines.forEach(function (n, i) {
+      var y = last === 0 ? 0.45 : 0.7 - (i * 0.54) / last;
+      for (var j = 0; j < n; j++) {
+        spots.push({ pos: spots.length + 1, x: n === 1 ? 0.5 : 0.14 + (j * 0.72) / (n - 1), y: y });
+      }
+    });
+    return spots;
+  }
+  // "Midfielder" → "MID" for the narrow pick-the-team columns.
+  function posShort(pos) {
+    var known = { goalkeeper: 'GK', defender: 'DEF', midfielder: 'MID', forward: 'FWD' };
+    var k = String(pos || '').toLowerCase();
+    return known[k] || (pos.length > 4 ? pos.slice(0, 3).toUpperCase() : pos);
+  }
+  function shortName(name) {
+    var w = String(name || '').split(/\s+/).filter(Boolean);
+    return w.length > 1 ? w[0] + ' ' + w[w.length - 1].charAt(0) + '.' : w[0] || '';
+  }
+
+  var logic = {
+    daysAway: daysAway,
+    initials: initials,
+    upcomingOf: upcomingOf,
+    nextUp: nextUp,
+    scored: scored,
+    wdl: wdl,
+    spotsFor: spotsFor,
+    posShort: posShort,
+    shortName: shortName,
+  };
+
+  var DayliTeams = function (ctx) {
     var sb = ctx.sb;
     var esc = ctx.esc;
     var $ = ctx.$;
@@ -80,20 +161,6 @@
         minute: '2-digit',
         timeZone: tz || undefined,
       });
-    }
-    function daysAway(iso) {
-      var d = Math.round((new Date(iso).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
-      return d <= 0 ? 'today' : d === 1 ? 'tomorrow' : 'in ' + d + ' days';
-    }
-    function initials(name) {
-      return String(name || '?')
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map(function (w) {
-          return w.charAt(0).toUpperCase();
-        })
-        .join('');
     }
     function badgeUrl(path) {
       return path ? cfg.supabaseUrl + '/storage/v1/object/public/team-badges/' + path : null;
@@ -473,19 +540,6 @@
 
     // --- home ------------------------------------------------------------------
 
-    function upcomingOf(t) {
-      return (t.fixtures || []).filter(function (f) {
-        return new Date(f.ends_at) > new Date();
-      });
-    }
-    function nextUp(t) {
-      var up = upcomingOf(t);
-      return (
-        up.filter(function (f) {
-          return f.kind === 'match';
-        })[0] || up[0]
-      );
-    }
     function dateBlock(f) {
       var d = new Date(f.starts_at);
       return (
@@ -520,14 +574,6 @@
             '">' +
             esc(initials(p.name)) +
             '</span>';
-    }
-    function scored(results) {
-      return (results || []).filter(function (r) {
-        return r.kind === 'match' && r.score_us != null && r.score_them != null;
-      });
-    }
-    function wdl(r) {
-      return r.score_us > r.score_them ? 'W' : r.score_us < r.score_them ? 'L' : 'D';
     }
     function formChips(list) {
       return (
@@ -689,19 +735,6 @@
         else if (x === 'D') dr++;
         else l++;
       });
-      var tForm = sc.length
-        ? '<div class="th-formrow">' +
-          formChips(sc.slice(0, 5).reverse()) +
-          '</div><div class="small muted">Played ' +
-          sc.length +
-          ' · Won ' +
-          w +
-          ' · Drew ' +
-          dr +
-          ' · Lost ' +
-          l +
-          '</div>'
-        : '<div class="small muted">Your last five results show here.</div>';
       var owing = d.pay && d.pay.totals ? owingCount(d.pay) : 0;
       var onDayli = (t.players || []).filter(function (p) {
         return p.user_id;
@@ -1436,25 +1469,6 @@
       var f = s[format] || s[Object.keys(s)[0]];
       return { n: f.n, shapes: f.shapes || [] };
     }
-    // Where each shirt stands (as in the app's formationSpots): 1 is the
-    // keeper at the bottom, then each line from the back, left to right.
-    function spotsFor(shape) {
-      var lines = String(shape)
-        .split('-')
-        .map(Number)
-        .filter(function (n) {
-          return n > 0;
-        });
-      var spots = [{ pos: 1, x: 0.5, y: 0.89 }];
-      var last = lines.length - 1;
-      lines.forEach(function (n, i) {
-        var y = last === 0 ? 0.45 : 0.7 - (i * 0.54) / last;
-        for (var j = 0; j < n; j++) {
-          spots.push({ pos: spots.length + 1, x: n === 1 ? 0.5 : 0.14 + (j * 0.72) / (n - 1), y: y });
-        }
-      });
-      return spots;
-    }
 
     function drawFixture(cal, f) {
       var past = new Date(f.ends_at) < new Date();
@@ -1996,16 +2010,6 @@
       }
 
       draw();
-    }
-    // "Midfielder" → "MID" for the narrow pick-the-team columns.
-    function posShort(pos) {
-      var known = { goalkeeper: 'GK', defender: 'DEF', midfielder: 'MID', forward: 'FWD' };
-      var k = String(pos || '').toLowerCase();
-      return known[k] || (pos.length > 4 ? pos.slice(0, 3).toUpperCase() : pos);
-    }
-    function shortName(name) {
-      var w = String(name || '').split(/\s+/).filter(Boolean);
-      return w.length > 1 ? w[0] + ' ' + w[w.length - 1].charAt(0) + '.' : w[0] || '';
     }
 
     // --- adding a fixture -----------------------------------------------------
@@ -3718,4 +3722,8 @@
 
     return { screen: screen };
   };
+
+  DayliTeams.logic = logic;
+  if (typeof window !== 'undefined') window.DayliTeams = DayliTeams;
+  if (typeof module !== 'undefined' && module.exports) module.exports = logic;
 })();

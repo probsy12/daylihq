@@ -1578,98 +1578,6 @@
         },
       );
     }
-    function setupPlayers(cal) {
-      loading();
-      Promise.all([
-        load(),
-        ctx.sb
-          .from('calendars')
-          .select('id, join_code')
-          .eq('id', cal)
-          .maybeSingle(),
-      ]).then(function (r) {
-        var t = teamById(cal) || { name: 'Your team' };
-        var code = r[1] && r[1].data && r[1].data.join_code;
-        var url = code ? 'https://daylihq.co.uk/join/?code=' + code : null;
-        var added = [];
-        draw();
-        function draw() {
-          render(
-            '<div class="ts">' +
-              setupSteps(3) +
-              '<h1>Bring your players in</h1><p class="muted">Send the link to the team’s group chat. Each player makes a Dayli account and joins; no app needed.</p>' +
-              '<div class="card ts-card">' +
-              (url
-                ? '<div class="ts-link"><code>' +
-                  esc(url) +
-                  '</code><button class="btn" id="ts-copy">Copy link</button><a class="btn hq-wa" target="_blank" rel="noopener" href="https://wa.me/?text=' +
-                  encodeURIComponent('Join ' + t.name + ' on Dayli for fixtures, who’s playing and subs: ' + url) +
-                  '">WhatsApp</a></div>'
-                : '') +
-              '<div class="field-label" style="margin-top:18px">Or add names now</div><p class="muted small" style="margin:0 0 8px">One per line. When they join with the link they tap their name, so nobody’s listed twice.</p>' +
-              '<textarea id="ts-names" rows="4" placeholder="Jordan Mensah&#10;Liam Price"></textarea><button class="btn" id="ts-names-add">Add to the squad</button>' +
-              (added.length
-                ? '<div class="ts-chips" style="margin-top:12px">' +
-                  added
-                    .map(function (n) {
-                      return '<span class="ts-chip">' + esc(n) + '</span>';
-                    })
-                    .join('') +
-                  '</div>'
-                : '') +
-              '</div><div class="ts-foot"><a class="btn" href="#/new-team/' +
-              esc(cal) +
-              '/positions">Back</a><a class="btn primary" href="#/teams/' +
-              esc(cal) +
-              '">Go to ' +
-              esc(t.name) +
-              '</a></div></div>',
-          );
-          if ($('#ts-copy'))
-            $('#ts-copy').onclick = function () {
-              (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(
-                function () {
-                  toast('Link copied');
-                },
-                function () {
-                  window.prompt('Copy this link:', url);
-                },
-              );
-            };
-          $('#ts-names-add').onclick = function () {
-            var names = $('#ts-names')
-              .value.split(/\n+/)
-              .map(function (x) {
-                return x.trim();
-              })
-              .filter(Boolean)
-              .slice(0, 40);
-            if (!names.length) return toast('Type a name on each line');
-            var button = this;
-            setBusy(button, true);
-            names
-              .reduce(function (p, n) {
-                return p.then(function () {
-                  return rpc('team_add_player', { p_calendar: cal, p_name: n }).then(function () {
-                    added.push(n);
-                  });
-                });
-              }, Promise.resolve())
-              .then(
-                function () {
-                  toast(names.length === 1 ? '1 player added' : names.length + ' players added');
-                  draw();
-                },
-                function (err) {
-                  setBusy(button, false);
-                  toast(friendly(err));
-                  draw();
-                },
-              );
-          };
-        }
-      });
-    }
 
     // #/teams/<cal>/stats: player statistics. The leaderboard (matches played,
     // starts, and each stat's total) and, for managers, a match's numbers to
@@ -2942,7 +2850,7 @@
               '">Can’t make it</button></div><p class="muted small">' +
               (on === 'in'
                 ? 'Can’t make it any more? Tap it and your place goes to the first on the waiting list.'
-                : g.organiser + ' sees your answer straight away.') +
+                : esc(g.organiser) + ' sees your answer straight away.') +
               '</p>'
             : '<p class="muted small">This game has been played.</p>') +
           '</div>' +

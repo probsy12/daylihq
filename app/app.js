@@ -68,7 +68,6 @@
     ['Australia/Sydney', 'Australia (Sydney)'],
     ['UTC', 'UTC'],
   ];
-  var CURRENCIES = ['GBP', 'EUR', 'USD'];
 
   // --- small helpers -------------------------------------------------------
 

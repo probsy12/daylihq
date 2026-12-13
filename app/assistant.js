@@ -2353,12 +2353,6 @@ window.DayliAssistant = function (ctx) {
     if (end && new Date(end) <= new Date(start)) end = plusHours(end, 24);
     return end && new Date(end) > new Date(start) ? end : plusHours(start, 2.5);
   }
-  // What goes live now: ticked, not already on Dayli, with a start time.
-  function liveNow() {
-    return A.found.events.filter(function (ev, i) {
-      return A.ticks[i] && !ev.already && !!setupStart(i);
-    }).length;
-  }
   function drawCheck() {
     var events = A.found.events;
     var rows = events

@@ -7,11 +7,9 @@ window.DayliAdmin = function (ctx, ui) {
   'use strict';
   var esc = ctx.esc;
   var $ = ctx.$;
-  var $$ = ctx.$$;
   var rpc = ctx.rpc;
   var render = ctx.render;
   var notice = ctx.notice;
-  var go = ctx.go;
   var friendly = ctx.friendly;
   var kpi = ui.kpi;
   var card = ui.card;
