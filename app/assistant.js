@@ -209,7 +209,7 @@ window.DayliAssistant = function (ctx) {
   // --- where their events are ------------------------------------------------------
 
   // Their page (name, address, pin): the place for an event that names none.
-  function mine() {
+  function myPage() {
     if (!st.mine) {
       var s = st;
       st.mine = ctx.rpc('my_page').catch(function () {
@@ -257,7 +257,7 @@ window.DayliAssistant = function (ctx) {
   function place(venue, address) {
     venue = String(venue || '').trim();
     address = String(address || '').trim();
-    return mine().then(function (pg) {
+    return myPage().then(function (pg) {
       var own = !!pg && (!venue || sameVenue(venue, pg.name));
       var out = { venue_name: venue || (own ? pg.name : null) || null, address: address || null, lat: null, lon: null };
       if (address) {
@@ -1252,7 +1252,7 @@ window.DayliAssistant = function (ctx) {
     sync();
     // An event that names no place is most likely at their own.
     if (!f.venue && !f.address) {
-      mine().then(function (pg) {
+      myPage().then(function (pg) {
         if (!pg || !document.body.contains(form) || f.venue || f.address) return;
         $('[name=venue]', form).value = pg.name || '';
         $('[name=address]', form).value = pg.address || '';
