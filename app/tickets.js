@@ -54,7 +54,7 @@ window.DayliTickets = function (ctx) {
   function eventTitle(id) {
     return sb
       .from('public_events')
-      .select('id, title, status, starts_at, timezone')
+      .select('id, title, status, starts_at, ends_at, timezone')
       .eq('id', id)
       .maybeSingle()
       .then(function (r) {
@@ -250,11 +250,11 @@ window.DayliTickets = function (ctx) {
   // one line, and who's going with a ⋯ menu per booking. Changes happen in
   // small popups.
 
-  function eventScreen(id) {
+  function eventScreen(id, query) {
     ctx.loading();
     Promise.all([eventTitle(id), rpc('organiser_ticket_sales', { p_event: id })])
       .then(function (r) {
-        page(id, r[0], r[1]);
+        page(id, r[0], r[1], query || {});
       })
       .catch(function (err) {
         render(notice('error', esc(friendly(err))));
@@ -347,7 +347,7 @@ window.DayliTickets = function (ctx) {
     return bits.join(' · ');
   }
 
-  function page(id, ev, s) {
+  function page(id, ev, s, query) {
     var list = typeList(s);
     var tt = s.totals || {};
     var when = '';
@@ -396,8 +396,13 @@ window.DayliTickets = function (ctx) {
         '<button type="button" class="linkish tk-add" id="tk-add">+ Add a ticket</button>' +
         (list.length ? '<div class="tk-set">' + esc(settingsLine(list, s)) + ' · <button type="button" class="linkish" id="tk-settings">Change</button></div>' : '') +
         '</div>' +
+        '<div id="tk-ads"></div>' +
         whoHtml(s),
     );
+    // Facebook and Instagram adverts for this event (ads.js).
+    if (window.DayliAds && $('#tk-ads')) {
+      window.DayliAds.mount($('#tk-ads'), { sb: sb, esc: esc, rpc: rpc, toast: toast, friendly: friendly, setBusy: ctx.setBusy }, ev, query);
+    }
     var paidNote = function () {
       if (!s.can_sell)
         return notice('info', 'Selling tickets through Dayli isn’t switched on for your account yet. You can set tickets up now; they go on sale once it is. <a href="#/payouts">More</a>');

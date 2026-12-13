@@ -513,10 +513,35 @@
 
   // Where a signed-in person should be: profile first, then a confirmed
   // email, then their events.
+  // A link into an event's Tickets page (an email's advert buttons) opened
+  // while signed out: kept for this tab, and gone to once signed in.
+  var WANTED_KEY = 'dayli_hq_wanted';
+  function keepWanted(hash) {
+    if (!/^\/tickets\/[0-9a-f-]{36}(\?[\w=&%.-]{0,200})?$/i.test(hash)) return;
+    try {
+      sessionStorage.setItem(WANTED_KEY, '#' + hash);
+    } catch (e) {
+      /* private mode: they land on the dashboard instead */
+    }
+  }
+  function takeWanted() {
+    var w = null;
+    try {
+      w = sessionStorage.getItem(WANTED_KEY);
+      sessionStorage.removeItem(WANTED_KEY);
+    } catch (e) {
+      w = null;
+    }
+    return w;
+  }
   function homeHash() {
     // Part-way through claiming a venue (signed up from its claim link).
     var claiming = claim.pending();
     if (claiming) return '#/claim/' + claiming;
+    if (state.organiser && isVerified()) {
+      var wanted = takeWanted();
+      if (wanted) return wanted;
+    }
     if (HQ) return hq.homeHash();
     if (!state.organiser) return state.admin ? '#/admin' : '#/profile';
     if (!isVerified()) return '#/verify';
@@ -598,6 +623,7 @@
       if (parts[0] === 'claim-page') return claim.fromPage(parts[1] || '', false);
       if (HQ && parts[0] === 'join') return hq.screenJoinOut(parts[1] || '');
       if (HQ && (parts[0] === 'game' || parts[0] === 'pg')) return hq.screenGameOut(parts[1] || '', query.want);
+      keepWanted(hash);
       return screenSignIn('signin');
     }
     if (state.organiser === undefined) {
@@ -1576,7 +1602,7 @@
             return go('#/profile');
           }
           toast(isVerified() ? 'Email confirmed. You can publish events.' : 'Signed in.');
-          go(state.afterVerify || '#/overview');
+          go(state.afterVerify || takeWanted() || '#/overview');
           state.afterVerify = null;
         })
         .catch(function (ex) {

@@ -401,10 +401,11 @@ window.DayliAdmin = function (ctx, ui) {
     }
     if (tab === 'tickets') {
       render(
-        '<div class="page-head"><div><h1>Dayli admin</h1><p class="muted">Promoted events, Spotlights and founding organisers, and tickets through Dayli: who can sell, the booking fee and the takings</p></div></div>' +
+        '<div class="page-head"><div><h1>Dayli admin</h1><p class="muted">Social adverts to run, promoted events, Spotlights and founding organisers, and tickets through Dayli: who can sell, the booking fee and the takings</p></div></div>' +
           tabsHtml(tab, days) +
-          '<div id="promoted"></div><div id="spotlight"></div><div id="tickets"></div><div id="ticket-links"></div>',
+          '<div id="social-ads"></div><div id="promoted"></div><div id="spotlight"></div><div id="tickets"></div><div id="ticket-links"></div>',
       );
+      if (window.DayliAds) window.DayliAds.adminMount($('#social-ads'), ctx);
       promotedMount($('#promoted'));
       if (ctx.promote) ctx.promote.adminMount($('#spotlight'));
       ctx.tickets.adminMount($('#tickets'));

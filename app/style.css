@@ -14503,3 +14503,85 @@ input.as-time {
     grid-row: 2;
   }
 }
+
+/* Social adverts on an event's Tickets page (ads.js). The options in a row
+   are all the same size; the recommended one has a green label on top. */
+.ad-card h4 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.ad-block {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  margin-top: 14px;
+}
+.ad-opts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+@media (min-width: 640px) {
+  .ad-opts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.ad-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  min-height: 104px;
+  padding: 10px 8px 12px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.ad-opt b {
+  font-size: 20px;
+}
+.ad-opt b small {
+  font-size: 13px;
+  font-weight: 600;
+}
+.ad-opt > span:last-child {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.ad-opt.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.ad-rec {
+  display: inline-block;
+  min-height: 20px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: #1f8a4c;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.ad-rec-none {
+  visibility: hidden;
+}
+.ad-list {
+  margin: 10px 0 4px;
+}
+.ad-row {
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+.ad-opt[data-amount='own'] b {
+  font-size: 16px;
+  line-height: 1.2;
+}
