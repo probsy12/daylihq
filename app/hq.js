@@ -1668,311 +1668,43 @@
       };
     }
 
-    function screenPlayerGame(raw, query) {
-      var code = cleanCode(raw);
-      if (!code) return go(homeHash());
-      stopChat();
-      loading();
-      // Back from paying: ask Stripe first, so the page shows it paid now.
-      var back =
-        query && query.paid && !query.tries && /^cs_[A-Za-z0-9_]+$/.test(query.s || '')
-          ? invoke('game-pay', { action: 'confirm', session: query.s }).catch(function () {})
-          : Promise.resolve();
-      Promise.all([load(), loadName(), back.then(function () {
-        return rpc('game_player', { p_code: code });
-      })]).then(
-        function (r) {
-          if (!r[1]) return go('#/game/' + code); // a name first
-          var g = r[2];
-          if (!g) {
-            return playerShell(
-              '<h1 class="pl-h1">This link doesn’t work</h1><p class="muted">Ask the organiser to send the game’s link again.</p>',
-              'games',
-            );
-          }
-          if (query && query.paid && g.mine && !g.mine.paid && !query.tries) {
-            toast('Payment received. Just checking with the bank…');
-          }
-          drawPlayerGame(g, (query && query.t) || 'game', query || {});
-        },
-        function (err) {
-          render(notice('error', esc(friendly(err))));
-        },
-      );
+    // a game as a player sees it: Game, Team sheet, Pay, Chat: in hq-playergame.js.
+    var playergamePart = null;
+    function playergameScreens() {
+      if (!playergamePart) {
+        playergamePart = window.DayliHQParts.playergame({
+          $: $,
+          ICON: ICON,
+          chatBox: chatBox,
+          cleanCode: cleanCode,
+          dayOf: dayOf,
+          esc: esc,
+          friendly: friendly,
+          go: go,
+          homeHash: homeHash,
+          invoke: invoke,
+          load: load,
+          loadName: loadName,
+          loading: loading,
+          notice: notice,
+          ordinalWord: ordinalWord,
+          playerShell: playerShell,
+          pounds: pounds,
+          render: render,
+          rpc: rpc,
+          setBusy: setBusy,
+          sgAvatar: sgAvatar,
+          sgCourt: sgCourt,
+          sgHalf: sgHalf,
+          stopChat: stopChat,
+          timeOf: timeOf,
+          toast: toast,
+        });
+      }
+      return playergamePart;
     }
-    function drawPlayerGame(g, tab, query) {
-      var me = g.mine || null;
-      var tz = g.timezone;
-      var inn = g.players.filter(function (p) {
-        return p.status === 'in';
-      });
-      var waiting = g.players.filter(function (p) {
-        return p.status === 'waiting';
-      });
-      var owes = me && me.status === 'in' && g.price_pence && !me.paid;
-      var base = '#/pg/' + g.code;
-      var tabs = [
-        ['game', 'Game', ICON.ball],
-        ['sheet', 'Team sheet', ICON.squad],
-        ['pay', 'Pay', ICON.money],
-        ['chat', 'Chat', '<path d="M4 5h16v11H8l-4 4z"/>'],
-      ];
-      var head =
-        '<a class="pl-back" href="#/play">‹ Your games</a><h1 class="pl-h1">' +
-        esc(g.title) +
-        '</h1><p class="muted small pl-meta">' +
-        esc(dayOf(g.starts_at, tz) + ' · ' + timeOf(g.starts_at, tz)) +
-        (g.location
-          ? ' · ' +
-            esc(g.location) +
-            ' · <a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' +
-            encodeURIComponent(g.location) +
-            '">Directions</a>'
-          : '') +
-        '</p>' +
-        '<nav class="gm-tabs pl-tabs">' +
-        tabs
-          .map(function (t) {
-            return (
-              '<a class="' +
-              (tab === t[0] ? 'on' : '') +
-              '" href="' +
-              base +
-              '?t=' +
-              t[0] +
-              '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' +
-              t[2] +
-              '</svg><span>' +
-              t[1] +
-              '</span></a>'
-            );
-          })
-          .join('') +
-        '</nav>';
-      var body = '';
-      if (tab === 'game') {
-        var pill = !me
-          ? '<span class="pl-pill">Not in yet</span>'
-          : me.status === 'in'
-            ? '<span class="pl-pill ok">✓ You’re in · place ' + me.position + ' of ' + g.places + '</span>'
-            : me.status === 'waiting'
-              ? '<span class="pl-pill warn">' + ordinalWord(me.position) + ' on the waiting list</span>'
-              : me.status === 'invited'
-                ? '<span class="pl-pill warn">You’re invited</span>'
-                : '<span class="pl-pill">You can’t make it</span>';
-        var on = me && (me.status === 'in' || me.status === 'waiting') ? 'in' : me && me.status === 'no' ? 'no' : '';
-        body +=
-          '<div class="card pl-card"><div class="pl-pills">' +
-          pill +
-          (owes ? '<a class="pl-pill warn" href="' + base + '?t=pay">' + pounds(g.pay_pence) + ' to pay</a>' : '') +
-          (me && me.paid ? '<span class="pl-pill ok">Paid</span>' : '') +
-          '</div>' +
-          (g.upcoming
-            ? '<div class="pl-seg"><button type="button" id="pl-in" class="' +
-              (on === 'in' ? 'on' : '') +
-              '">' +
-              (g.taken >= g.places && on !== 'in' ? 'Join the waiting list' : 'I’m in') +
-              '</button><button type="button" id="pl-no" class="' +
-              (on === 'no' ? 'on' : '') +
-              '">Can’t make it</button></div><p class="muted small">' +
-              (on === 'in'
-                ? 'Can’t make it any more? Tap it and your place goes to the first on the waiting list.'
-                : esc(g.organiser) + ' sees your answer straight away.') +
-              '</p>'
-            : '<p class="muted small">This game has been played.</p>') +
-          '</div>' +
-          '<div class="card pl-card"><div class="pl-row"><b>' +
-          inn.length +
-          ' of ' +
-          g.places +
-          ' playing</b><span class="muted small">' +
-          Math.max(0, g.places - inn.length) +
-          ' left · ' +
-          waiting.length +
-          ' waiting</span></div><div class="pl-bar-fill"><b style="width:' +
-          Math.min(100, Math.round((inn.length / Math.max(1, g.places)) * 100)) +
-          '%"></b></div><div class="pl-avs">' +
-          inn
-            .map(function (p) {
-              return '<div class="pl-av' + (p.me ? ' me' : '') + '">' + sgAvatar({ id: p.name, name: p.name }, 38) + '<span>' + esc(p.me ? 'You' : p.name) + '</span></div>';
-            })
-            .join('') +
-          Array.apply(null, Array(Math.max(0, g.places - inn.length)))
-            .map(function () {
-              return '<div class="pl-av"><i class="pl-free">?</i><span>Free</span></div>';
-            })
-            .join('') +
-          '</div>' +
-          (waiting.length
-            ? '<p class="muted small">Waiting: ' +
-              waiting
-                .map(function (p) {
-                  return esc(p.me ? 'You' : p.name);
-                })
-                .join(', ') +
-              '</p>'
-            : '') +
-          '</div>' +
-          (g.notes
-            ? '<div class="card pl-card"><b>From ' + esc(g.organiser) + '</b><p class="muted" style="margin:4px 0 0;white-space:pre-wrap">' + esc(g.notes) + '</p></div>'
-            : '');
-      } else if (tab === 'sheet') {
-        if (!g.sides_set) {
-          body += notice('info', 'The teams aren’t picked yet. ' + esc(g.organiser) + ' picks Bibs v Colours nearer the time, and they show here.');
-        } else {
-          var bibs = inn.filter(function (p) {
-            return p.side === 'bibs';
-          });
-          var cols = inn.filter(function (p) {
-            return p.side === 'colours';
-          });
-          var half = function (list, top) {
-            return sgHalf(list.length, top)
-              .map(function (s, i) {
-                var p = list[i];
-                return (
-                  '<div class="sg-pp pl-pp' +
-                  (top ? ' b' : '') +
-                  (p.me ? ' me' : '') +
-                  '" style="left:' +
-                  s.x.toFixed(1) +
-                  '%;top:' +
-                  s.y.toFixed(1) +
-                  '%">' +
-                  sgAvatar({ id: p.name, name: p.name }, 38) +
-                  '<b>' +
-                  esc(p.me ? 'You' : p.name) +
-                  '</b></div>'
-                );
-              })
-              .join('');
-          };
-          var mine = me && me.side;
-          body +=
-            '<div class="card pl-card">' +
-            sgCourt(g.sport) +
-            '<span class="sg-sl" style="top:10px">BIBS · ' +
-            bibs.length +
-            '</span><span class="sg-sl" style="bottom:10px">COLOURS · ' +
-            cols.length +
-            '</span>' +
-            half(bibs, true) +
-            half(cols, false) +
-            '</div></div>' +
-            (mine
-              ? '<div class="card pl-card"><b>You’re in ' +
-                (mine === 'bibs' ? 'Bibs' : 'Colours') +
-                '</b><p class="muted small" style="margin:4px 0 0">' +
-                (mine === 'bibs' ? 'Bring a light top; bibs go over it.' : 'Bring a dark top.') +
-                '</p></div>'
-              : '');
-        }
-      } else if (tab === 'pay') {
-        if (!g.price_pence) {
-          body += notice('info', 'There’s nothing to pay for this game through Dayli.' + (g.cost ? ' ' + esc(g.organiser) + ' says: ' + esc(g.cost) + '.' : ''));
-        } else if (!me || me.status !== 'in') {
-          body += notice('info', 'Take a place first, then you can pay here.');
-        } else if (me.paid) {
-          body += '<div class="card pl-card pl-paybox"><span class="pl-pill ok">✓ ' + (me.paid === 'card' ? 'Paid by card' : 'Paid in cash') + '</span><p class="muted">Thanks, you’re all square for this game.</p></div>';
-        } else {
-          var fee = (g.pay_pence || 0) - (g.price_pence || 0);
-          body +=
-            '<div class="card pl-card pl-paybox"><div class="muted small">Your place</div><div class="pl-big">' +
-            pounds(g.card ? g.pay_pence : g.price_pence) +
-            '</div>' +
-            (g.card
-              ? '<div class="muted small">' +
-                pounds(g.price_pence) +
-                ' to ' +
-                esc(g.organiser) +
-                (fee > 0 ? ' + ' + (fee < 100 ? fee + 'p' : pounds(fee)) + ' card fee' : '') +
-                '</div><button class="btn primary hq-big" id="pl-pay">Pay ' +
-                pounds(g.pay_pence) +
-                '</button><p class="muted small">Card, Apple Pay or Google Pay on Stripe’s secure page. Or pay ' +
-                esc(g.organiser) +
-                ' in cash and they’ll mark it.</p>'
-              : '<p class="muted small">Pay ' + esc(g.organiser) + ' in cash or by bank transfer; they’ll mark it here.</p>') +
-            '</div>';
-        }
-        if ((g.history || []).length) {
-          body +=
-            '<div class="pl-sec">With ' +
-            esc(g.organiser) +
-            '</div><div class="card pl-card pl-list">' +
-            g.history
-              .map(function (h) {
-                return (
-                  '<div class="pl-line"><span class="grow"><b>' +
-                  esc(dayOf(h.starts_at)) +
-                  '</b> <span class="muted small">' +
-                  esc(h.code === g.code ? 'this game' : h.title) +
-                  '</span></span>' +
-                  (h.paid
-                    ? '<span class="pl-tag ok">' + (h.paid === 'card' ? 'Paid by card' : 'Cash') + '</span>'
-                    : '<span class="pl-tag warn">' + pounds(h.amount) + '</span>') +
-                  '</div>'
-                );
-              })
-              .join('') +
-            '</div>';
-        }
-      } else if (tab === 'chat') {
-        body += '<div class="card pl-card" id="pl-chat-holder"></div>';
-      }
-      playerShell(head + body, 'games');
-      if (tab === 'chat') {
-        if (!me && !g.is_organiser) {
-          $('#pl-chat-holder').innerHTML = '<p class="muted">Take a place (or say you can’t make it) to join the chat.</p>';
-        } else chatBox(g.code, $('#pl-chat-holder'));
-      }
-      function act(p) {
-        return p.then(
-          function () {
-            screenPlayerGame(g.code, { t: 'game' });
-          },
-          function (err) {
-            toast(friendly(err));
-          },
-        );
-      }
-      if ($('#pl-in'))
-        $('#pl-in').onclick = function () {
-          if (me && (me.status === 'in' || me.status === 'waiting')) return;
-          act(rpc('game_join', { p_game: g.id, p_code: g.code }));
-        };
-      if ($('#pl-no'))
-        $('#pl-no').onclick = function () {
-          if (me && me.status === 'no') return;
-          if (me && me.status === 'in' && me.paid === 'card' && !confirm('Give up your place? You paid by card: ask ' + g.organiser + ' about a refund.')) return;
-          act(me && (me.status === 'in' || me.status === 'waiting') ? rpc('game_leave', { p_game: g.id }) : rpc('game_decline_code', { p_code: g.code }));
-        };
-      if ($('#pl-pay'))
-        $('#pl-pay').onclick = function () {
-          var button = this;
-          setBusy(button, true, 'Opening…');
-          invoke('game-pay', { action: 'pay', game_id: g.id, back: 'hq' }).then(
-            function (d) {
-              if (d && d.url) location.href = d.url;
-              else {
-                setBusy(button, false);
-                toast('That didn’t work. Try again in a moment.');
-              }
-            },
-            function (err) {
-              setBusy(button, false);
-              toast(friendly(err));
-            },
-          );
-        };
-      // Back from paying: Stripe tells Dayli a moment later.
-      if (query.paid && me && me.status === 'in' && !me.paid) {
-        var tries = Number(query.tries || 0);
-        if (tries < 5)
-          setTimeout(function () {
-            if (location.hash.indexOf('#/pg/' + g.code) !== 0) return;
-            screenPlayerGame(g.code, { t: tab, paid: 1, tries: tries + 1 });
-          }, 1500);
-      }
+    function screenPlayerGame() {
+      return playergameScreens().screenPlayerGame.apply(this, arguments);
     }
 
     // #/play: a player's home. What they owe, what's coming up (games and team
@@ -2130,119 +1862,40 @@
       });
     }
 
-    // #/payments: card payments in one place. One Stripe account covers social
-    // games, team subs and tickets; this shows where you are (not started,
-    // details still needed, ready) and the one button for the next step.
-    function screenPayments(query) {
-      stopChat();
-      loading();
-      invoke('payout-setup', { action: 'status' }).then(
-        function (st) {
-          drawPayments(st || {}, query || {});
-        },
-        function (err) {
-          var m = String((err && err.message) || '');
-          render(
-            '<div class="page-head"><div><h1>Card payments</h1></div></div>' +
-              notice('info', /not_on/.test(m) ? 'Card payments aren’t switched on for HQ yet.' : esc(friendly(err))),
-          );
-        },
-      );
-    }
-    function drawPayments(st, query) {
-      var step = !st.connected ? 0 : !st.ready ? 1 : 2;
-      // Each step done as it really is: details sent, a bank added, payments on.
-      var asked = (st.problems || []).length + (st.needs || []).length > 0;
-      var done = [Boolean(st.connected && st.submitted && !asked), Boolean(st.bank), Boolean(st.ready)];
-      var steps = [
-        ['Tell Stripe who you are', 'Your name, date of birth and address. Stripe may ask for photo ID.'],
-        ['Add your bank account', 'Where your money goes. Payouts arrive a few days after each payment.'],
-        ['Take card payments', 'Players pay by card, Apple Pay or Google Pay for games, subs and tickets.'],
-      ];
-      var status =
-        step === 0
-          ? '<div class="pay-state"><span class="pl-pill">Not set up</span><h2>Set up card payments</h2><p class="muted">One Stripe account for all your games, team subs and tickets. It takes about 5 minutes.</p>' +
-            window.DayliStripeType('pay-biz') +
-            '<button class="btn primary hq-big" id="pay-go">Set up card payments</button></div>'
-          : step === 1
-            ? '<div class="pay-state">' + window.DayliStripeNeeds(st, { esc: esc, go: 'pay-go', check: 'pay-check', dash: 'pay-dash', restart: 'pay-restart' }) + '</div>'
-            : '<div class="pay-state"><span class="pl-pill ok">✓ Card payments are on</span><h2>You’re ready</h2><p class="muted">' +
-              (st.payouts
-                ? 'Payouts to your bank' + (st.bank && st.bank.last4 ? ' ending ' + esc(st.bank.last4) : '') + ' are on.'
-                : 'Stripe is still checking your bank details; payments work in the meantime.') +
-              '</p><button class="btn" id="pay-dash">Open your Stripe dashboard</button></div>';
-      render(
-        '<div class="page-head"><div><h1>Card payments</h1><p class="muted">Money goes straight to your bank through Stripe. Dayli never holds it.</p></div></div>' +
-          '<div class="pay-grid"><div class="card">' +
-          status +
-          '</div><div class="card pay-steps">' +
-          steps
-            .map(function (s, i) {
-              var cls = done[i] ? 'done' : done.indexOf(false) === i ? 'on' : '';
-              return (
-                '<div class="pay-step ' +
-                cls +
-                '"><b>' +
-                (cls === 'done' ? '✓' : i + 1) +
-                '</b><span><strong>' +
-                esc(s[0]) +
-                '</strong><small>' +
-                esc(s[1]) +
-                '</small></span></div>'
-              );
-            })
-            .join('') +
-          '</div></div>' +
-          '<div class="card"><h3>What it costs</h3><div class="pay-fees">' +
-          '<div><b>Social games</b><span class="muted small">Players pay a small card fee on top: Stripe’s fee (1.5% + 20p on UK cards) and 20p to Dayli. A £5 game is £5.49 for them; you get the full £5.</span></div>' +
-          '<div><b>Team subs and match fees</b><span class="muted small">The same card fee, which players can pay on top (you get it all) or the club can cover.</span></div>' +
-          '<div><b>Tickets</b><span class="muted small">A booking fee on top of each order (5% + 20p, or you can cover it); Stripe’s fee comes out of your sales.</span></div>' +
-          '</div></div>' +
-          '<div class="card"><h3>Where you use it</h3><p class="muted small" style="margin:0">Once you’re set up, turn on card payments for a game (its Payments tab), for team subs and match fees (the team’s Payments page), or for event tickets. The same account is used for all of them.</p></div>',
-      );
-      function start(button, again) {
-        setBusy(button, true, 'Opening Stripe…');
-        var ask = again
-          ? { action: 'restart', business_type: typeof again === 'string' ? again : window.DayliStripeType.value(document, 'pay-restart-type') }
-          : { action: 'start', business_type: $('input[name="pay-biz"]') ? window.DayliStripeType.value(document, 'pay-biz') : undefined };
-        invoke('payout-setup', ask).then(
-          function (d) {
-            if (d && d.url) location.href = d.url;
-            else {
-              setBusy(button, false);
-              toast('That didn’t work. Try again in a moment.');
-            }
-          },
-          function (err) {
-            setBusy(button, false);
-            toast(friendly(err));
-          },
-        );
+    // who owes what for social games, and card payments set-up: in hq-owed.js.
+    var owedPart = null;
+    function owedScreens() {
+      if (!owedPart) {
+        owedPart = window.DayliHQParts.owed({
+          $: $,
+          $$: $$,
+          esc: esc,
+          friendly: friendly,
+          go: go,
+          invoke: invoke,
+          loading: loading,
+          notice: notice,
+          render: render,
+          rpc: rpc,
+          setBusy: setBusy,
+          sgAgo: sgAgo,
+          sgAvatar: sgAvatar,
+          sgFirst: sgFirst,
+          sgPounds: sgPounds,
+          stopChat: stopChat,
+          toast: toast,
+        });
       }
-      if ($('#pay-go'))
-        $('#pay-go').onclick = function () {
-          start(this);
-        };
-      if ($('#pay-check'))
-        $('#pay-check').onclick = function () {
-          screenPayments({});
-        };
-      if ($('#pay-restart'))
-        $('#pay-restart').onclick = function () {
-          if (!window.confirm('Start again with a new Stripe account? Dayli will use the new one from now on.')) return;
-          start(this, true);
-        };
-      if ($('#pay-restart-me'))
-        $('#pay-restart-me').onclick = function () {
-          if (!window.confirm('Start again as yourself, with a new Stripe account? Dayli will use the new one from now on.')) return;
-          start(this, 'individual');
-        };
-      if ($('#pay-dash'))
-        $('#pay-dash').onclick = function () {
-          window.open('https://dashboard.stripe.com/', '_blank', 'noopener');
-        };
-      if (query.back && step === 2) toast('Card payments are on');
-      if (query.retry) toast('That link ran out. Press the button to carry on.');
+      return owedPart;
+    }
+    function screenOwed() {
+      return owedScreens().screenOwed.apply(this, arguments);
+    }
+    function screenOwedPerson() {
+      return owedScreens().screenOwedPerson.apply(this, arguments);
+    }
+    function screenPayments() {
+      return owedScreens().screenPayments.apply(this, arguments);
     }
 
     // --- settings ----------------------------------------------------------------------
@@ -3487,218 +3140,6 @@
     var gameTabFor = null;
 
     // --- Owed to you: who owes what across your games, like a running tab ---
-    function owedDate(iso, long) {
-      return new Date(iso).toLocaleDateString('en-GB', long ? { weekday: 'short', day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short' });
-    }
-    function owedWhatsApp(lines) {
-      window.open('https://wa.me/?text=' + encodeURIComponent(lines), '_blank', 'noopener');
-    }
-    function nudgeOne(r) {
-      return rpc('game_owed_nudge', { p_who: r.who }).then(function (res) {
-        return { r: r, sent: !!(res && res.sent) };
-      });
-    }
-    function screenOwed() {
-      loading();
-      rpc('game_owed').then(
-        function (rows) {
-          rows = rows || [];
-          var total = rows.reduce(function (t, r) {
-            return t + (r.owed_pence || 0);
-          }, 0);
-          render(
-            '<div class="ow"><h1>Owed to you</h1>' +
-              (rows.length
-                ? '<div class="ow-total"><div class="grow"><b>' +
-                  sgPounds(total) +
-                  '</b><span>from ' +
-                  rows.length +
-                  (rows.length === 1 ? ' person' : ' people') +
-                  '</span></div><button type="button" class="btn" id="ow-all">Nudge everyone</button></div>' +
-                  '<div class="ow-list">' +
-                  rows
-                    .map(function (r) {
-                      return (
-                        '<a class="ow-row" href="#/games/owed?p=' +
-                        encodeURIComponent(r.who) +
-                        '">' +
-                        sgAvatar({ id: r.who, name: r.name, avatar_url: r.avatar_url }, 46) +
-                        '<span class="grow"><b>' +
-                        esc(r.name) +
-                        '</b><small>' +
-                        r.games +
-                        (r.games === 1 ? ' game' : ' games') +
-                        ' · since ' +
-                        esc(owedDate(r.since)) +
-                        (r.nudged_at ? ' · reminded ' + esc(sgAgo(r.nudged_at)) : '') +
-                        '</small></span><span class="ow-amt"><small>owes you</small><b>' +
-                        sgPounds(r.owed_pence) +
-                        '</b></span></a>'
-                      );
-                    })
-                    .join('') +
-                  '</div>'
-                : '<div class="ow-none"><b>All settled up</b><p class="muted">Nobody owes you anything. People show here once they’ve played (or the price is locked) and haven’t paid.</p></div>') +
-              '</div>',
-          );
-          if (!$('#ow-all')) return;
-          $('#ow-all').onclick = function () {
-            var button = this;
-            if (!confirm('Remind everyone who owes you? People on Dayli get a notification; for the rest, a WhatsApp message opens.')) return;
-            setBusy(button, true, 'Nudging…');
-            Promise.all(
-              rows.map(function (r) {
-                return nudgeOne(r).catch(function () {
-                  return { r: r, sent: false, skipped: true };
-                });
-              }),
-            ).then(function (res) {
-              setBusy(button, false);
-              var sent = res.filter(function (x) {
-                return x.sent;
-              }).length;
-              var rest = res.filter(function (x) {
-                return !x.sent && !x.skipped && !x.r.user_id;
-              });
-              toast(sent ? 'Reminded ' + sent + ' on Dayli' : 'Nobody new to remind on Dayli (each person once every 12 hours)');
-              if (rest.length) {
-                owedWhatsApp(
-                  'Still to pay for the games: ' +
-                    rest
-                      .map(function (x) {
-                        return sgFirst(x.r.name) + ' ' + sgPounds(x.r.owed_pence);
-                      })
-                      .join(', ') +
-                    '. Thanks!',
-                );
-              }
-              screenOwed();
-            });
-          };
-        },
-        function (err) {
-          render(notice('error', esc(friendly(err))));
-        },
-      );
-    }
-    function screenOwedPerson(who) {
-      loading();
-      rpc('game_owed_person', { p_who: who }).then(
-        function (d) {
-          if (!d) return go('#/games/owed');
-          var games = d.games || [];
-          var owed = games.filter(function (x) {
-            return x.owed;
-          });
-          render(
-            '<div class="ow"><a class="ow-back" href="#/games/owed">‹ Owed to you</a>' +
-              '<div class="ow-head">' +
-              sgAvatar({ id: d.who, name: d.name, avatar_url: d.avatar_url }, 64) +
-              '<div><h1>' +
-              esc(d.name) +
-              '</h1>' +
-              (d.owed_pence
-                ? '<p class="ow-owes">owes you <b>' + sgPounds(d.owed_pence) + '</b></p><p class="muted small">Owed since ' + esc(owedDate(d.since, true)) + (d.nudged_at ? ' · reminded ' + esc(sgAgo(d.nudged_at)) : '') + '</p>'
-                : '<p class="ow-owes settled">All settled up</p>') +
-              '</div></div>' +
-              (d.owed_pence
-                ? '<div class="ow-btns"><button type="button" class="btn primary" id="ow-nudge">' +
-                  (d.user_id ? 'Nudge in Dayli' : 'Remind on WhatsApp') +
-                  '</button><button type="button" class="btn" id="ow-settle">Settle up (paid cash)</button></div>'
-                : '') +
-              '<h2 class="ow-h2">Games</h2><div class="ow-games">' +
-              games
-                .map(function (x) {
-                  var st = x.paid === 'card' ? ['paid', 'Paid by card'] : x.paid ? ['paid', 'Paid cash'] : x.owed ? ['owe', 'Not paid'] : ['soon', 'Not due yet'];
-                  return (
-                    '<div class="ow-game"><a class="grow" href="#/games/' +
-                    esc(x.game_id) +
-                    '"><b>' +
-                    esc(x.title) +
-                    '</b><small>' +
-                    esc(owedDate(x.starts_at, true)) +
-                    '</small></a><span class="ow-gamt">' +
-                    (x.amount ? sgPounds(x.amount) : '') +
-                    '</span><span class="ow-st ' +
-                    st[0] +
-                    '">' +
-                    st[1] +
-                    '</span>' +
-                    (x.owed ? '<button type="button" class="act" data-paid="' + esc(x.place_id) + '">Paid</button>' : '') +
-                    '</div>'
-                  );
-                })
-                .join('') +
-              '</div>' +
-              (owed.length ? '<p class="muted small">Tap Paid when they give you cash for a game. Card payments tick themselves off.</p>' : '') +
-              '</div>',
-          );
-          if ($('#ow-nudge'))
-            $('#ow-nudge').onclick = function () {
-              var button = this;
-              setBusy(button, true);
-              nudgeOne(d).then(
-                function (x) {
-                  setBusy(button, false);
-                  if (x.sent) toast(sgFirst(d.name) + ' has been reminded in Dayli');
-                  else
-                    owedWhatsApp(
-                      'Hi ' +
-                        sgFirst(d.name) +
-                        ', a reminder: ' +
-                        sgPounds(d.owed_pence) +
-                        ' for ' +
-                        owed
-                          .map(function (o) {
-                            return o.title + ' (' + owedDate(o.starts_at) + ')';
-                          })
-                          .join(', ') +
-                        '. Thanks!',
-                    );
-                  screenOwedPerson(who);
-                },
-                function (err) {
-                  setBusy(button, false);
-                  toast(String(err && err.message).indexOf('rate_limited') >= 0 ? 'Already reminded in the last 12 hours.' : friendly(err));
-                },
-              );
-            };
-          if ($('#ow-settle'))
-            $('#ow-settle').onclick = function () {
-              if (!confirm('Mark everything ' + sgFirst(d.name) + ' owes (' + sgPounds(d.owed_pence) + ') as paid in cash?')) return;
-              var button = this;
-              setBusy(button, true);
-              rpc('game_owed_settle', { p_who: who }).then(
-                function () {
-                  toast(sgFirst(d.name) + ' is settled up');
-                  screenOwedPerson(who);
-                },
-                function (err) {
-                  setBusy(button, false);
-                  toast(friendly(err));
-                },
-              );
-            };
-          $$('[data-paid]').forEach(function (b) {
-            b.onclick = function () {
-              setBusy(b, true);
-              rpc('game_mark_paid', { p_place: b.dataset.paid, p_paid: 'cash' }).then(
-                function () {
-                  screenOwedPerson(who);
-                },
-                function (err) {
-                  setBusy(b, false);
-                  toast(friendly(err));
-                },
-              );
-            };
-          });
-        },
-        function (err) {
-          render(notice('error', esc(friendly(err))));
-        },
-      );
-    }
 
     // A sheet from the bottom (a panel on wide screens). Returns close().
     function sgSheet(html, cls) {
