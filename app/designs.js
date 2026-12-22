@@ -1832,17 +1832,30 @@ var DayliDesigns = function (ctx) {
         '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px"><button type="button" class="btn primary small" data-brand-done>Done</button><button type="button" class="btn small" data-brand-skip>Skip: I don’t have any</button></div>',
     );
     f.brandBox = b;
-    var finish = function (said) {
+    var finishHtml = function (html) {
       if (!brandingAnswered()) return ctx.toast('Tell me where each logo goes first.');
       $$('[data-brand-done], [data-brand-skip]', b).forEach(function (x) {
         x.disabled = true;
       });
       f.brandingDone = true;
-      me(esc(said));
+      me(html);
       nextStep();
     };
+    var finish = function (said) {
+      finishHtml(esc(said));
+    };
     b.querySelector('[data-brand-done]').onclick = function () {
-      finish((f.pics || []).length ? 'That’s my branding' : 'No branding');
+      var logos = (f.pics || []).filter(function (x) {
+        return x.use === 'asis';
+      });
+      var scheme = (f.pics || []).some(function (x) {
+        return x.use === 'colours';
+      });
+      if (!logos.length && !scheme) return finish('No branding');
+      finishHtml(
+        (logos.length ? '<div class="small">' + (logos.length === 1 ? 'My logo' : 'My logos') + '</div><div class="dzc-done-pics">' + logos.map(function (x) { return '<img class="dzc-thumb" src="' + esc(x.url) + '" alt="Your logo" />'; }).join('') + '</div>' : '') +
+          (scheme && (f.palette || []).length ? '<div class="small">My colours</div>' + swatchRow(f.palette) : ''),
+      );
     };
     b.querySelector('[data-brand-skip]').onclick = function () {
       finish('No branding');
@@ -2523,12 +2536,20 @@ var DayliDesigns = function (ctx) {
    * goes, how big), then done({ role, where, size }) so the design is made
    * around it, not just dropped in a corner.
    */
-  function askPlacement(done) {
+  function askPlacement(done, into) {
     var place = {};
     (function next(i) {
       if (i >= PLACE_ASKS.length) return done(place);
       var q = PLACE_ASKS[i];
-      var b = ai(esc(q.ask) + chips(q.opts, 'places'));
+      var html = esc(q.ask) + chips(q.opts, 'places');
+      var b;
+      // In the logos box, under the logo, while it's open.
+      if (into) {
+        b = document.createElement('div');
+        b.className = 'dzc-drop-ask';
+        b.innerHTML = html;
+        into.appendChild(b);
+      } else b = ai(html);
       $$('.places .chip', b).forEach(function (c) {
         c.onclick = function () {
           if (place[q.key]) return;
@@ -2611,6 +2632,7 @@ var DayliDesigns = function (ctx) {
           pic.w = img.naturalWidth;
           pic.h = img.naturalHeight;
           pic.colours = paletteOf(img).slice(0, 5);
+          if (kind === 'colours' && row && row.className === 'dzc-drop-pic' && pic.colours.length) row.insertAdjacentHTML('beforeend', swatchRow(pic.colours));
           f.brand = f.brand || [];
           paletteOf(img).forEach(function (c) {
             if (f.brand.length < 6 && f.brand.indexOf(c) < 0) f.brand.push(c);
@@ -2656,17 +2678,17 @@ var DayliDesigns = function (ctx) {
                     f.coloursBox = null;
                   }
                   if (f.consult) return tell('its colours to use for the poster: ' + f.palette.join(', '));
-                  ai('Got it: I’ll use these colours. ' + swatchRow(f.palette));
+                  if (!tray) ai('Got it: I’ll use these colours. ' + swatchRow(f.palette));
                 });
               }
               if (k === 'asis') {
                 if (pic.place) return ai('Got it: ' + esc(placeWords(pic.place)) + '. I’ll design the poster around it.');
-                ai('Great, I’ll put it on as it is and design around it. A few quick questions:');
+                if (!tray) ai('Great, I’ll put it on as it is and design around it. A few quick questions:');
                 return askPlacement(function (place) {
                   pic.place = place;
                   if (f.consult) return tell('put it on as it is: ' + placeWords(place));
-                  ai('Got it: ' + esc(placeWords(place)) + '. I’ll design the poster around it.');
-                });
+                  if (!tray) ai('Got it: ' + esc(placeWords(place)) + '. I’ll design the poster around it.');
+                }, tray ? row : undefined);
               }
               if (f.consult) return tell(k === 'style' ? 'a poster whose style to copy (the picture itself won’t be on it)' : 'my own photo, to turn into the artwork');
               ai(k === 'style' ? 'Got it: I’ll design yours in this poster’s style, with fresh artwork.' : 'Got it: I’ll turn this photo into the poster’s artwork, keeping it recognisable.');
@@ -3697,7 +3719,9 @@ var DayliDesigns = function (ctx) {
     if (!form) return;
     $('#dzc-clip').hidden = false;
     // The + by the message box: the picture's use is asked (not the box they last tapped).
-    $('#dzc-clip').onclick = function () {
+    $('#dzc-clip').onclick = function (e) {
+      // A box's "Add your logos" opens the same file picker, whose click bubbles up here.
+      if (e && e.target && e.target.id === 'dzc-file') return;
       if (view.form) view.form.dropKind = null;
     };
     $('#dzc-in').placeholder = view.mode === 'new' ? 'Tell me about your event…' : 'Make the title bigger, add balloons…';
