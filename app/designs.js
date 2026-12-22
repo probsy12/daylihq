@@ -1420,7 +1420,7 @@ var DayliDesigns = function (ctx) {
           return x.use;
         })
         .map(function (x) {
-          return x.use === 'style' ? 'a poster whose style to copy' : x.use === 'subject' ? 'their own photo, to turn into the artwork' : 'a picture to put on as it is (' + placeWords(x.place || {}) + ')';
+          return x.use === 'colours' ? 'a picture whose colours to use (not on the poster)' : x.use === 'style' ? 'a poster whose style to copy' : x.use === 'subject' ? 'their own photo, to turn into the artwork' : 'a picture to put on as it is (' + placeWords(x.place || {}) + ')';
         }),
       plan_shown: Boolean(f.planShown),
       steps_done: { words: Boolean(f.infoDone), branding: Boolean(f.brandingDone), taste: Boolean(f.tasteDone), colours: Boolean(f.coloursDone), design: Boolean(f.designDone) },
@@ -1794,17 +1794,23 @@ var DayliDesigns = function (ctx) {
       return !x.ready || !x.use || (x.use === 'asis' && !x.place);
     });
   }
-  /** Somewhere to add a picture: a framed + in the chat (tap it, or drop a picture on it). */
+  /** Two places to add pictures in the chat: their logos (put on as they are) and a colour scheme (its colours used). */
   function pictureButton() {
     var f = view.form;
+    var box = function (kind, title, sub) {
+      return (
+        '<div class="dzc-drop" data-drop="' + kind + '"><div class="dzc-drop-pics" data-pics></div><button type="button" class="dzc-drop-add" data-pic aria-label="' + esc(title) + '"><span class="dzc-drop-plus" aria-hidden="true">+</span><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></button></div>'
+      );
+    };
     var b = ai(
-      'Got any branding? Your logo, sponsors’ logos, a past poster or photos. I’ll take your colours from them and put each one where you say. Once each one’s set, I’ll move on (you can add more with + any time).' +
-        '<button type="button" class="dzc-drop" data-pic aria-label="Add your branding"><span class="dzc-drop-plus" aria-hidden="true">+</span><b>Add your branding</b><small>A logo, a sponsor, a past poster or a photo. Tap here or drop it in.</small></button>' +
+      'Got any branding? Add your logos and I’ll put each one where you say. Add a colour scheme (a past flyer, your website, anything in your colours) and I’ll use its colours. Then tap Done.' +
+        box('asis', 'Add your logos', 'Your logo, sponsors’ logos or a photo, put on as it is. Tap here or drop it in.') +
+        box('colours', 'Add a colour scheme', 'A picture in your colours. It won’t be on the poster. Tap here or drop it in.') +
         '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px"><button type="button" class="btn primary small" data-brand-done>Done</button><button type="button" class="btn small" data-brand-skip>Skip: I don’t have any</button></div>',
     );
     f.brandBox = b;
     var finish = function (said) {
-      if (!brandingAnswered()) return ctx.toast('Tell me how to use each picture first.');
+      if (!brandingAnswered()) return ctx.toast('Tell me where each logo goes first.');
       $$('[data-brand-done], [data-brand-skip]', b).forEach(function (x) {
         x.disabled = true;
       });
@@ -1818,26 +1824,29 @@ var DayliDesigns = function (ctx) {
     b.querySelector('[data-brand-skip]').onclick = function () {
       finish('No branding');
     };
-    var drop = b.querySelector('[data-pic]');
-    drop.onclick = function () {
-      if (f.brandingDone) return;
-      $('#dzc-file').click();
-    };
-    drop.ondragover = function (e) {
-      e.preventDefault();
-      drop.classList.add('over');
-    };
-    drop.ondragleave = function () {
-      drop.classList.remove('over');
-    };
-    drop.ondrop = function (e) {
-      e.preventDefault();
-      drop.classList.remove('over');
-      var files = Array.prototype.filter.call((e.dataTransfer && e.dataTransfer.files) || [], function (x) {
-        return /^image\//.test(x.type);
-      });
-      if (files.length) addSamples(files);
-    };
+    $$('[data-drop]', b).forEach(function (drop) {
+      var kind = drop.dataset.drop;
+      drop.querySelector('[data-pic]').onclick = function () {
+        if (f.brandingDone) return;
+        f.dropKind = kind;
+        $('#dzc-file').click();
+      };
+      drop.ondragover = function (e) {
+        e.preventDefault();
+        drop.classList.add('over');
+      };
+      drop.ondragleave = function () {
+        drop.classList.remove('over');
+      };
+      drop.ondrop = function (e) {
+        e.preventDefault();
+        drop.classList.remove('over');
+        var files = Array.prototype.filter.call((e.dataTransfer && e.dataTransfer.files) || [], function (x) {
+          return /^image\//.test(x.type);
+        });
+        if (files.length) addSamples(files, kind);
+      };
+    });
     bindQuick(b);
   }
   /** Here's the plan: everything it'll be made from, to confirm. */
@@ -1872,7 +1881,7 @@ var DayliDesigns = function (ctx) {
           'Pictures',
           pics
             .map(function (x) {
-              return x.use === 'style' ? 'copy a poster’s style' : x.use === 'subject' ? 'your photo as the artwork' : placeWords(x.place || {});
+              return x.use === 'colours' ? 'use its colours' : x.use === 'style' ? 'copy a poster’s style' : x.use === 'subject' ? 'your photo as the artwork' : placeWords(x.place || {});
             })
             .join('; '),
         ) +
@@ -2414,7 +2423,7 @@ var DayliDesigns = function (ctx) {
   }
 
   var PICTURE_USES = [
-    { k: 'style', label: 'Copy its style', sub: 'I’ll design a new poster that looks like this one. This picture won’t be on it.' },
+    { k: 'colours', label: 'Use its colours', sub: 'I’ll use the colours from this picture (a logo, a flyer, a colour scheme). It won’t be on the poster.' },
     { k: 'asis', label: 'Put it on as it is', sub: 'A logo or photo, kept exactly as it is. I’ll ask where it goes and how big, and design around it.' },
   ];
   var PLACE_ASKS = [
@@ -2474,8 +2483,15 @@ var DayliDesigns = function (ctx) {
   }
 
   /** Asks how to use a picture (one clear question, three answers); then(k) with their answer. */
-  function askPictureUse(intro, then, extra) {
-    var b = ai(esc(intro) + chips(PICTURE_USES.concat(extra || []), 'dzc-choices uses'));
+  function askPictureUse(intro, then, extra, into) {
+    var html = esc(intro) + chips(PICTURE_USES.concat(extra || []), 'dzc-choices uses');
+    var b;
+    if (into) {
+      b = document.createElement('div');
+      b.className = 'dzc-drop-ask';
+      b.innerHTML = html;
+      into.appendChild(b);
+    } else b = ai(html);
     $$('.uses .chip', b).forEach(function (c) {
       c.onclick = function () {
         // While setting up, a picture's answer is fine any time (it waits for Dayli Designer if it's busy).
@@ -2494,7 +2510,7 @@ var DayliDesigns = function (ctx) {
    * style, or put it on as it is) and kept for
    * when the poster is made. One photo can be the artwork at a time.
    */
-  function addSamples(files) {
+  function addSamples(files, kind) {
     var f = view.form;
     f.pics = f.pics || [];
     files = Array.prototype.slice.call(files || [], 0, 5 - f.pics.length);
@@ -2509,21 +2525,31 @@ var DayliDesigns = function (ctx) {
         var url = URL.createObjectURL(blob);
         var pic = { path: path, url: url, use: null, w: 0, h: 0, ready: false };
         f.pics.push(pic);
-        var row = me('<img class="dzc-thumb" src="' + esc(url) + '" alt="Your picture" />', {
-          label: 'Remove',
-          run: function (el) {
-            el.remove();
-            if (pic.box) pic.box.remove();
-            f.pics = f.pics.filter(function (x) {
-              return x !== pic;
-            });
-            syncPictures();
-          },
-        });
+        var forget = function (el) {
+          el.remove();
+          if (pic.box) pic.box.remove();
+          f.pics = f.pics.filter(function (x) {
+            return x !== pic;
+          });
+          syncPictures();
+        };
+        // In the branding box while it's open; otherwise in the chat.
+        var tray = kind && f.brandBox && !f.brandingDone ? f.brandBox.querySelector('[data-drop="' + kind + '"] [data-pics]') : null;
+        var row;
+        if (tray) {
+          row = document.createElement('div');
+          row.className = 'dzc-drop-pic';
+          row.innerHTML = '<img class="dzc-thumb" src="' + esc(url) + '" alt="Your picture" /><button type="button" class="dzc-drop-x" aria-label="Remove this picture">×</button>';
+          tray.appendChild(row);
+          row.querySelector('.dzc-drop-x').onclick = function () {
+            if (!f.brandingDone) forget(row);
+          };
+        } else row = me('<img class="dzc-thumb" src="' + esc(url) + '" alt="Your picture" />', { label: 'Remove', run: forget });
         loadImage(url).then(function (img) {
           if (!img) return;
           pic.w = img.naturalWidth;
           pic.h = img.naturalHeight;
+          pic.colours = paletteOf(img).slice(0, 5);
           f.brand = f.brand || [];
           paletteOf(img).forEach(function (c) {
             if (f.brand.length < 6 && f.brand.indexOf(c) < 0) f.brand.push(c);
@@ -2541,7 +2567,7 @@ var DayliDesigns = function (ctx) {
               return ai('I couldn’t add that picture: ' + esc(r.error.message));
             }
             pic.ready = true;
-            pic.box = askPictureUse('How should I use this picture?', function (k) {
+            var answer = function (k) {
               if (k === 'subject') {
                 f.pics.forEach(function (x) {
                   if (x !== pic && x.use === 'subject') {
@@ -2555,6 +2581,23 @@ var DayliDesigns = function (ctx) {
               var tell = function (what) {
                 if (f.consult) consultTurn('I’ve added a picture: ' + what + '.', true);
               };
+              if (k === 'colours') {
+                return loadImage(url).then(function (img) {
+                  var cols = pic.colours || (img ? paletteOf(img).slice(0, 5) : []);
+                  if (!cols.length) return ai('I couldn’t read colours from that picture. You can pick colours when we get to them.');
+                  f.palette = cols.slice(0, 5);
+                  f.colourWords = 'the colours from their picture';
+                  f.coloursDone = true;
+                  if (f.coloursBox) {
+                    $$('button, input', f.coloursBox).forEach(function (x) {
+                      x.disabled = true;
+                    });
+                    f.coloursBox = null;
+                  }
+                  if (f.consult) return tell('its colours to use for the poster: ' + f.palette.join(', '));
+                  ai('Got it: I’ll use these colours. ' + swatchRow(f.palette));
+                });
+              }
               if (k === 'asis') {
                 if (pic.place) return ai('Got it: ' + esc(placeWords(pic.place)) + '. I’ll design the poster around it.');
                 ai('Great, I’ll put it on as it is and design around it. A few quick questions:');
@@ -2566,7 +2609,10 @@ var DayliDesigns = function (ctx) {
               }
               if (f.consult) return tell(k === 'style' ? 'a poster whose style to copy (the picture itself won’t be on it)' : 'my own photo, to turn into the artwork');
               ai(k === 'style' ? 'Got it: I’ll design yours in this poster’s style, with fresh artwork.' : 'Got it: I’ll turn this photo into the poster’s artwork, keeping it recognisable.');
-            });
+            };
+            // Added in one of the boxes: it's already said what it's for.
+            if (kind) answer(kind);
+            else pic.box = askPictureUse('How should I use this picture?', answer, undefined, tray ? row : undefined);
           });
       });
     });
@@ -3592,8 +3638,10 @@ var DayliDesigns = function (ctx) {
     $('#dzc-in').placeholder = view.mode === 'new' ? 'Tell me about your event…' : 'Make the title bigger, add balloons…';
     $('#dzc-file').onchange = function () {
       var files = this.files;
-      if (view.mode === 'new') addSamples(files);
-      else if (files && files[0]) chatPicture(files[0]);
+      if (view.mode === 'new') {
+        addSamples(files, view.form.dropKind);
+        view.form.dropKind = null;
+      } else if (files && files[0]) chatPicture(files[0]);
       this.value = '';
     };
     var input = $('#dzc-in');
@@ -3659,13 +3707,17 @@ var DayliDesigns = function (ctx) {
               });
             }
             if (k === 'no') return ai('No problem.');
+            if (k === 'colours') {
+              var local = URL.createObjectURL(file);
+              return loadImage(local).then(function (img) {
+                var cols = img ? paletteOf(img).slice(0, 5) : [];
+                if (!cols.length) return ai('I couldn’t read colours from that picture.');
+                if (!chatLeft()) return ai('That’s all the changes for this design. You can get more below the message box.');
+                say('Change the poster’s colours to these: ' + cols.join(', '));
+              });
+            }
             view.pendingRef = pic.path;
             view.pendingUse = k;
-            if (k === 'style') {
-              $('#dzc-in').placeholder = 'What should I take from it? “Use these colours”, “this lettering”…';
-              $('#dzc-in').focus();
-              return ai('What should I take from it? For example “use these colours” or “this kind of lettering”. Send that and I’ll repaint the artwork in its style (one of your changes).');
-            }
             $('#dzc-in').placeholder = 'Anything about how it should look? Or tap Go ahead.';
             var go = ai('I’ll repaint the artwork around your photo, keeping it recognisable (one of your changes). Anything about how it should look? Type it, or tap Go ahead.' + chips([{ k: 'go', label: 'Go ahead' }], 'gos'));
             $$('.gos .chip', go).forEach(function (c) {

@@ -9447,6 +9447,59 @@ html.hq .hq-sec-add {
   text-align: center;
   cursor: pointer;
 }
+.dzc-drop-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.dzc-drop-pics {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+.dzc-drop-pics:not(:empty) {
+  margin-bottom: 12px;
+}
+.dzc-drop-pic {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+.dzc-drop-pic .dzc-thumb {
+  max-height: 160px;
+}
+.dzc-drop-x {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.dzc-drop-ask {
+  width: 100%;
+  text-align: left;
+}
 .dzc-drop:hover,
 .dzc-drop.over {
   background: var(--surface);

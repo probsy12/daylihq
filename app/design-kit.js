@@ -13,7 +13,7 @@ window.DayliDesignKit = (function () {
  * and Dayli HQ (drawing the kit, cleaning what the AI wrote): pure, no Deno.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.IDEAS_PROMPT = exports.EXAMPLE_STYLE_PROMPT = exports.TASTE_PROMPT = exports.TASTE_LOOK_PROMPT = exports.FEELS = exports.DESIGNS_SHOWN = exports.MAX_POINT_BOXES = exports.DESIGN_PICK_PROMPT = exports.LAYOUT_PICK_PROMPT = exports.LAYOUT_LEVELS = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
+exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.IDEAS_PROMPT = exports.EXAMPLE_STYLE_PROMPT = exports.TASTE_PROMPT = exports.TASTE_LOOK_PROMPT = exports.FEELS = exports.DESIGNS_SHOWN = exports.QR_CORNER = exports.MAX_POINT_BOXES = exports.DESIGN_PICK_PROMPT = exports.LAYOUT_PICK_PROMPT = exports.LAYOUT_LEVELS = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
 exports.posterFrame = posterFrame;
 exports.posterSystem = posterSystem;
 exports.posterWords = posterWords;
@@ -758,7 +758,7 @@ function libraryLayout(l, points, offer, listLines = 0) {
         `It follows the "${l.name}" layout.`,
         ...Array.from(groups, ([k, ps]) => `${k === 'highlight' ? 'Selling points' : k === 'small print' ? 'Small print' : k[0].toUpperCase() + k.slice(1)}: ${ps.map((p) => `${partPlace(p)} (${box(p)})`).join(' and ')}.`),
         logoSpot(l.parts) ? `Their logos (and any sponsors' logos): side by side in the logo strip ${partPlace(logoSpot(l.parts))} (${box(logoSpot(l.parts))}).` : '',
-        'Positions are percent of the poster: match them to where the artwork actually put each area, and fill every empty box, banner and badge.',
+        'Positions are percent of the poster: match them to where the artwork actually put each area, and fill every empty box, banner and badge. Each word goes in once: never repeat the date, place or price to fill a spare box (give it a selling point, or leave it plain), and keep everything clear of the QR code.',
     ]
         .filter(Boolean)
         .join(' ');
@@ -914,9 +914,12 @@ function obstacles(parts) {
         return area(p) < 600 || (area(p) < 2500 && words.some((t) => inside(p, centre(t).cx, centre(t).cy)));
     });
 }
+/** Where HQ puts the QR code (percent of the poster): nothing new goes there. */
+exports.QR_CORNER = { x: 70, y: 76, w: 30, h: 24 };
 /** A clear place `w` × `h` on the poster (inside its margins), near the bottom, top or anywhere. */
 function freeSpot(parts, w, h, prefer = 'bottom') {
-    const busy = obstacles(parts);
+    // The bottom-right corner is the QR code's.
+    const busy = [...obstacles(parts), exports.QR_CORNER];
     const ys = [];
     for (let y = 4; y <= 96 - h; y += 1)
         ys.push(y);
@@ -1546,6 +1549,9 @@ function artAsk(opts) {
                     ? `Their photo, redrawn, is this layout's main picture. ${layout.art}`
                     : 'ONE big hero picture (their photo, redrawn) fills the middle of the poster (about half of it or more), with depth: something glowing or textured behind it and a few props around it.'
                 : layout.art} Strong lighting and contrast, rich colour. No border, no frame, no torn paper or paper edges.`,
+        layout.key.startsWith('lib:') && !opts.hasSubject
+            ? "Art direction, like a top designer's flyer: describe ONE specific, vivid scene for this event in concrete detail (the setting, the main things in it, a few props, the people or objects and what they're doing, the light and the time of day) and one polished technique that suits it (for example a rich gouache or digital painting, a warm photographic scene, or bold screen-print). The picture is the star: detailed, atmospheric, with depth and texture. The panels, bands and boxes are crisp, designed parts of the poster in its colours (clean edges, a soft shadow or subtle texture), never flat wireframe blocks."
+            : '',
         title
             ? `The title "${title}" is part of the artwork: huge, bold, styled lettering${opts.hasSample ? " in the sample's kind of lettering (the same letter shapes, effects and colours)" : ' that suits the event (for example neon, glitter, chrome, chalk, painted or 3D)'}, across or overlapping the hero, like the title on a professional flyer. Spell it exactly "${title}". It is the ONLY text in the picture.`
             : followSample
