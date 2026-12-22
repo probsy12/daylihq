@@ -1495,32 +1495,47 @@ var DayliDesigns = function (ctx) {
     res = res || {};
     if (!f.infoDone) {
       if (!f.detailsBox) detailsForm();
+      else bringBack(f.detailsBox);
       return;
     }
     if (!f.brandingDone) {
       if (!f.picturesAsked) {
         f.picturesAsked = true;
         pictureButton();
-      }
+      } else bringBack(f.brandBox);
       return;
     }
     if (!f.tasteDone) {
       if (copyingStyle()) f.tasteDone = true;
       else {
         if (!f.tasteBox) tasteCard();
+        else bringBack(f.tasteBox);
         return;
       }
     }
     if (!f.coloursDone) {
       if (!f.coloursBox) coloursCard();
+      else bringBack(f.coloursBox);
       return;
     }
     if (!f.designDone) {
       if (!f.designBox) designsCard();
+      else bringBack(f.designBox);
       return;
     }
     if (res.widget === 'plan' || res.make || !res.reply) showPlan();
     else if (res.widget === 'event' && view.events.length) eventChoices();
+  }
+  /**
+   * The step they still need to answer, moved down under the latest message:
+   * after a chat it can be far up the page, and Dayli Designer's "the next
+   * screen" would point at nothing they can see.
+   */
+  function bringBack(box) {
+    var row = box && box.closest ? box.closest('.dzc-ai') : null;
+    if (!row || !row.parentNode) return;
+    $('#dzc-msgs').appendChild(row);
+    scrollDown();
   }
   /** They've added a poster whose style to copy (so it's their style: no "Which do you prefer?"). */
   function copyingStyle() {
@@ -3635,6 +3650,10 @@ var DayliDesigns = function (ctx) {
     var form = $('#dzc-say');
     if (!form) return;
     $('#dzc-clip').hidden = false;
+    // The + by the message box: the picture's use is asked (not the box they last tapped).
+    $('#dzc-clip').onclick = function () {
+      if (view.form) view.form.dropKind = null;
+    };
     $('#dzc-in').placeholder = view.mode === 'new' ? 'Tell me about your event…' : 'Make the title bigger, add balloons…';
     $('#dzc-file').onchange = function () {
       var files = this.files;
