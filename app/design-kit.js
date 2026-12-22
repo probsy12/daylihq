@@ -758,7 +758,7 @@ function libraryLayout(l, points, offer, listLines = 0) {
         `It follows the "${l.name}" layout.`,
         ...Array.from(groups, ([k, ps]) => `${k === 'highlight' ? 'Selling points' : k === 'small print' ? 'Small print' : k[0].toUpperCase() + k.slice(1)}: ${ps.map((p) => `${partPlace(p)} (${box(p)})`).join(' and ')}.`),
         logoSpot(l.parts) ? `Their logos (and any sponsors' logos): side by side in the logo strip ${partPlace(logoSpot(l.parts))} (${box(logoSpot(l.parts))}).` : '',
-        'Positions are percent of the poster: match them to where the artwork actually put each area, and fill every empty box, banner and badge. Each word goes in once: never repeat the date, place or price to fill a spare box (give it a selling point, or leave it plain), and keep everything clear of the QR code.',
+        'Positions are percent of the poster: match them to where the artwork actually put each area, and fill every empty box, banner and badge. Set the words straight into the box the artwork painted: never draw a second box, frame or background of your own over or beside a painted one. Each word goes in once: never repeat the date, place or price to fill a spare box (give it a selling point, or leave it plain), and keep everything clear of the QR code.',
     ]
         .filter(Boolean)
         .join(' ');

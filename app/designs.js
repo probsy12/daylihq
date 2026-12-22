@@ -1729,7 +1729,11 @@ var DayliDesigns = function (ctx) {
       }
     }
     if (e.is_free) out.price = 'Free';
-    else if (e.price_from_pence) out.price = (e.currency && e.currency !== 'gbp' ? e.currency.toUpperCase() + ' ' : '£') + (e.price_from_pence % 100 ? (e.price_from_pence / 100).toFixed(2) : e.price_from_pence / 100);
+    else if (e.price_from_pence) {
+      var cur = String(e.currency || 'gbp').toLowerCase();
+      var sign = { gbp: '£', eur: '€', usd: '$' }[cur];
+      out.price = (sign || cur.toUpperCase() + ' ') + (e.price_from_pence % 100 ? (e.price_from_pence / 100).toFixed(2) : e.price_from_pence / 100);
+    }
     return out;
   }
   /** How many things go on the poster: the title, when, where and price, each selling point, the offer and the extra line. */
@@ -2759,7 +2763,8 @@ var DayliDesigns = function (ctx) {
         details: f.details,
         qr: f.qr,
         qr_url: f.qr_url || null,
-        title_style: 'editable',
+        // Painted into the artwork in a styled title, as on the mock-ups.
+        title_style: 'painted',
         use_photo: false,
         use_ai_art: false,
         use_credits: paid,
