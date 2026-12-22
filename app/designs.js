@@ -832,8 +832,15 @@ var DayliDesigns = function (ctx) {
     var from = order.indexOf(step);
     var el = (f.stepEls || {})[step];
     if (el && el.parentNode) {
-      while (el.nextSibling) el.parentNode.removeChild(el.nextSibling);
+      // The style comes first, before the details and their logos: those stay, and only the style is asked again.
+      if (step !== 'taste') while (el.nextSibling) el.parentNode.removeChild(el.nextSibling);
       el.parentNode.removeChild(el);
+    }
+    // The colours and design come after the style, so they're asked again too.
+    var later = step === 'taste' ? (f.stepEls || {}).colours || (f.stepEls || {}).design : null;
+    if (later && later.parentNode) {
+      while (later.nextSibling) later.parentNode.removeChild(later.nextSibling);
+      later.parentNode.removeChild(later);
     }
     if (from <= 0) {
       f.tasteDone = false;
@@ -845,7 +852,8 @@ var DayliDesigns = function (ctx) {
         f.lookFromTaste = false;
       }
     }
-    if (from <= 1) {
+    // Colours taken from their colour scheme stay when only the style changes.
+    if (from <= 1 && !(step === 'taste' && f.colourWords === SCHEME_WORDS)) {
       f.coloursDone = false;
       f.coloursBox = null;
       f.palette = [];
@@ -1311,8 +1319,9 @@ var DayliDesigns = function (ctx) {
       .replace(/\n\n/g, '<br /><br />');
   }
   // The first thing asked: just what they picture on it (the date, prices and so on come next).
-  var PICTURE_ASK =
-    'First, **describe what you picture on your poster**, for example: “a festival tent with a band playing, and cartoon characters listening and dancing”.\n\nDon’t worry about the date, prices or other details yet: that’s the next step.';
+  // The steps, in order: the style, the details, their logos and colours, a design; then it's made.
+  var STEPS_SAY = 'We’ll go step by step: **the style**, then **the details**, then **your logos and colours**, then **a design**, and then I’ll make it. You can tell me anything along the way, like what you picture on it.';
+  var SCHEME_WORDS = 'the colours from their picture';
   var PICTURE_HINT = 'e.g. a festival tent with a band playing…';
   /**
    * Every new design is made as an A4 poster first; the other sizes Dayli
@@ -1343,18 +1352,19 @@ var DayliDesigns = function (ctx) {
     var hello;
     if (ev) {
       f.event = ev;
-      hello = 'Hi! I’m Dayli Designer. Let’s make a poster for **' + ev.title + '**.\n\n' + PICTURE_ASK;
+      hello = 'Hi! I’m Dayli Designer. Let’s make a poster for **' + ev.title + '**.\n\n' + STEPS_SAY;
       f.chat.push({ role: 'assistant', text: hello });
       ai(said(hello));
       $('#dzc-in').placeholder = PICTURE_HINT;
+      nextStep();
       return;
     }
-    hello = 'Hi! I’m Dayli Designer. Let’s make a poster.\n\n' + PICTURE_ASK;
+    hello = 'Hi! I’m Dayli Designer. Let’s make a poster.\n\n' + STEPS_SAY;
     f.chat.push({ role: 'assistant', text: hello });
     ai(said(hello));
     $('#dzc-in').placeholder = PICTURE_HINT;
-    $('#dzc-in').focus();
     if (view.events.length) eventChoices(true);
+    nextStep();
   }
   /** Their Dayli events as buttons (or a new one). quiet: offered as a shortcut under the greeting. */
   function eventChoices(quiet) {
@@ -1384,10 +1394,7 @@ var DayliDesigns = function (ctx) {
           view.form.event = null;
           me('Something new');
           view.form.chat.push({ role: 'user', text: 'It’s a new event, not one on Dayli yet.' });
-          var q = 'Lovely. ' + PICTURE_ASK;
-          view.form.chat.push({ role: 'assistant', text: q });
-          ai(said(q));
-          $('#dzc-in').focus();
+          nextStep();
           return;
         }
         view.form.event = e;
@@ -1493,6 +1500,14 @@ var DayliDesigns = function (ctx) {
   function nextStep(res) {
     var f = view.form;
     res = res || {};
+    if (!f.tasteDone) {
+      if (copyingStyle()) f.tasteDone = true;
+      else {
+        if (!f.tasteBox) tasteCard();
+        else bringBack(f.tasteBox);
+        return;
+      }
+    }
     if (!f.infoDone) {
       if (!f.detailsBox) detailsForm();
       else bringBack(f.detailsBox);
@@ -1504,14 +1519,6 @@ var DayliDesigns = function (ctx) {
         pictureButton();
       } else bringBack(f.brandBox);
       return;
-    }
-    if (!f.tasteDone) {
-      if (copyingStyle()) f.tasteDone = true;
-      else {
-        if (!f.tasteBox) tasteCard();
-        else bringBack(f.tasteBox);
-        return;
-      }
     }
     if (!f.coloursDone) {
       if (!f.coloursBox) coloursCard();
@@ -2601,7 +2608,7 @@ var DayliDesigns = function (ctx) {
                   var cols = pic.colours || (img ? paletteOf(img).slice(0, 5) : []);
                   if (!cols.length) return ai('I couldn’t read colours from that picture. You can pick colours when we get to them.');
                   f.palette = cols.slice(0, 5);
-                  f.colourWords = 'the colours from their picture';
+                  f.colourWords = SCHEME_WORDS;
                   f.coloursDone = true;
                   if (f.coloursBox) {
                     $$('button, input', f.coloursBox).forEach(function (x) {
