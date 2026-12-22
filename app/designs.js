@@ -845,6 +845,7 @@ var DayliDesigns = function (ctx) {
     if (from <= 0) {
       f.tasteDone = false;
       f.tasteBox = null;
+      f.describing = false;
       f.taste = null;
       f.feel = '';
       if (f.lookFromTaste) {
@@ -1320,9 +1321,9 @@ var DayliDesigns = function (ctx) {
   }
   // The first thing asked: just what they picture on it (the date, prices and so on come next).
   // The steps, in order: the style, the details, their logos and colours, a design; then it's made.
-  var STEPS_SAY = 'We’ll go step by step: **the style**, then **the details**, then **your logos and colours**, then **a design**, and then I’ll make it. You can tell me anything along the way, like what you picture on it.';
+  var STEPS_SAY = 'We’ll go step by step: **how it looks**, then **the details**, then **your logos and colours**, then **a design**, and then I’ll make it.';
   var SCHEME_WORDS = 'the colours from their picture';
-  var PICTURE_HINT = 'e.g. a festival tent with a band playing…';
+  var PICTURE_HINT = 'e.g. bright and fun, a band on a stage, balloons…';
   /**
    * Every new design is made as an A4 poster first; the other sizes Dayli
    * Designer suggests are kept to add afterwards (made only when they ask,
@@ -1503,7 +1504,7 @@ var DayliDesigns = function (ctx) {
     if (!f.tasteDone) {
       if (copyingStyle()) f.tasteDone = true;
       else {
-        if (!f.tasteBox) tasteCard();
+        if (!f.tasteBox) describeCard();
         else bringBack(f.tasteBox);
         return;
       }
@@ -1963,6 +1964,44 @@ var DayliDesigns = function (ctx) {
       '<figure class="dzc-ex"><button type="button" data-pick="' + esc(e.id) + '" aria-label="I prefer this one"><img src="' + esc(e.image) + '" alt="' + esc(e.title || 'A poster') + '" /></button>' +
       '<figcaption>' + (e.page_url ? '<a href="' + esc(e.page_url) + '" target="_blank" rel="noopener">' + credit + '</a>' : credit) + '</figcaption></figure>'
     );
+  }
+  /**
+   * The first step: they describe in their own words how they want the
+   * poster to look (typed in the box below). Not sure? They can pick a feel
+   * and their favourite real posters instead (tasteCard).
+   */
+  function describeCard() {
+    var f = view.form;
+    var b = ai(
+      said('**Describe how you want your poster to look**: the feel, the colours, what’s in the picture. For example: “bright and fun, a band on a stage with people dancing, balloons”.') +
+        '<div><button type="button" class="dzc-more" data-describe-unsure>Not sure: show me some posters</button></div>',
+    );
+    f.tasteBox = b;
+    f.describing = true;
+    stepAt('taste', b);
+    $('#dzc-in').placeholder = PICTURE_HINT;
+    var unsure = b.querySelector('[data-describe-unsure]');
+    unsure.onclick = function () {
+      if (f.tasteDone || view.busy) return;
+      unsure.parentNode.removeChild(unsure);
+      f.describing = false;
+      f.tasteBox = null;
+      tasteCard();
+    };
+  }
+  /** What they typed while "Describe how you want your poster to look" was asked: their look. */
+  function describedLook(text) {
+    var f = view.form;
+    if (!f.describing || f.tasteDone) return;
+    f.describing = false;
+    f.tasteDone = true;
+    f.look = text;
+    f.lookFromTaste = true;
+    if (f.tasteBox)
+      $$('[data-describe-unsure]', f.tasteBox).forEach(function (x) {
+        x.parentNode.removeChild(x);
+      });
+    f.tasteBox = null;
   }
   /**
    * How should it feel, then which do you prefer? They tap a feel (playful,
@@ -3698,7 +3737,11 @@ var DayliDesigns = function (ctx) {
       if (!text || view.busy) return;
       input.value = '';
       grow();
-      if (view.mode === 'new') return view.form.consult ? consultTurn(text) : intake(text);
+      if (view.mode === 'new') {
+        if (!view.form.consult) return intake(text);
+        describedLook(text);
+        return consultTurn(text);
+      }
       if (!chatLeft()) {
         drawLeft();
         return ai('That’s all the changes for this design. You can get more below the message box.');
