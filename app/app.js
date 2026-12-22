@@ -100,7 +100,9 @@
   }
   function render(html, narrow) {
     app.className = narrow ? 'narrow' : '';
-    app.innerHTML = html;
+    // An event's own pages (and the like) get a Back link: back where they
+    // came from in HQ, or to the list when opened straight from a link.
+    app.innerHTML = (state.back ? '<a class="hq-back" href="' + esc(state.back) + '" data-back>‹ Back</a>' : '') + html;
     smallCovers(app);
     window.scrollTo(0, 0);
   }
@@ -553,7 +555,11 @@
     document.body.classList.toggle('auth', !signedIn);
     side.hidden = !signedIn;
     topbar.hidden = !signedIn;
-    tabsNav.hidden = !signedIn;
+    // HQ draws its own menus once it has loaded: until then, none (not the
+    // organiser site's list of tabs, which flashes up first on a phone).
+    var menusReady = !HQ || hq.ready();
+    tabsNav.hidden = !signedIn || !menusReady;
+    document.getElementById('nav').hidden = !menusReady;
     var links = Array.prototype.slice.call(document.querySelectorAll('a[data-route]'));
     links.forEach(function (a) {
       a.classList.toggle('on', a.dataset.route === current);
@@ -597,6 +603,24 @@
 
   // --- router ----------------------------------------------------------------
 
+  // Pages with a Back link, and where it goes when there's nothing in HQ to go back to.
+  var BACK_TO = {
+    events: function () {
+      return '#/events';
+    },
+    advertise: function () {
+      return '#/events';
+    },
+    tickets: function () {
+      return '#/payouts';
+    },
+    checkin: function (id) {
+      return '#/tickets/' + id;
+    },
+    analytics: function () {
+      return '#/analytics';
+    },
+  };
   function route() {
     if (!state.ready) return;
     var hash = location.hash.replace(/^#/, '');
@@ -609,6 +633,7 @@
       query[decodeURIComponent(i < 0 ? kv : kv.slice(0, i))] = decodeURIComponent(i < 0 ? '' : kv.slice(i + 1));
     });
     var signedIn = !!state.session;
+    state.back = signedIn && parts[1] && BACK_TO[parts[0]] ? BACK_TO[parts[0]](parts[1]) : null;
     if (parts[0] !== 'checkin' && parts[0] !== 'scan') tickets.stopCamera();
     setShell(signedIn && state.organiser !== undefined, parts[0]);
 
@@ -785,10 +810,20 @@
         if (!state.organiser) return screenProfile(true);
         setShell(true, 'payouts');
         return tickets.scanNow();
+      case 'advertise':
+        if (!state.organiser) return screenProfile(true);
+        if (!parts[1]) return go('#/events');
+        setShell(true, 'events');
+        return screenAdvertise(parts[1], query);
       case 'tickets':
       case 'checkin':
         if (!state.organiser) return screenProfile(true);
         if (!parts[1]) return go('#/payouts');
+        // Adverts were on the Tickets page: payment returns and emailed links still come here.
+        if (parts[0] === 'tickets' && (query.ads != null || query.ad != null || query.ad_cancelled != null)) {
+          state.trail.pop();
+          return location.replace('#/advertise/' + parts[1] + '?' + hash.split('?')[1]);
+        }
         setShell(true, 'payouts');
         return parts[0] === 'tickets' ? tickets.eventScreen(parts[1], query) : tickets.checkin(parts[1]);
       case 'designs':
@@ -2088,6 +2123,7 @@
   // numbers, and its actions in a bar (the rest under More). ---------------
 
   var EVI = {
+    megaphone: '<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15 9a3 3 0 0 1 0 6"/><path d="M18 6a7 7 0 0 1 0 12"/>',
     share: '<path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 002 2h10a2 2 0 002-2v-6"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
     ticket: '<path d="M4 8h16v3a2 2 0 000 4v3H4v-3a2 2 0 000-4z"/>',
@@ -2183,7 +2219,6 @@
     var id = esc(ev.id);
     var past = new Date(ev.ends_at).getTime() < Date.now();
     var live = ev.status === 'published';
-    var sells = !!(state.organiser && state.organiser.can_sell_tickets);
     var badge =
       ev.status === 'cancelled'
         ? '<span class="evc-badge cancelled">Cancelled</span>'
@@ -2201,7 +2236,7 @@
     var bar = [];
     if (live && !past) bar.push(evBarItem('share', 'Share', 'data-act="share"', true));
     bar.push(evBarItem('edit', 'Edit', 'href="#/events/' + id + '"'));
-    if (sells && ev.status !== 'cancelled') bar.push(evBarItem('ticket', 'Tickets', 'href="#/tickets/' + id + '"'));
+    if (ev.status !== 'cancelled' && !past) bar.push(evBarItem('megaphone', 'Advertise', 'href="#/advertise/' + id + '"'));
     if (ev.status !== 'cancelled' && !past) bar.push(evBarItem('poster', 'Poster', 'href="#/designs/new?event=' + id + '"'));
     if (bar.length < 4) bar.push(evBarItem('chart', 'Stats', 'href="#/analytics/' + id + '"'));
     bar.push(evBarItem('more', 'More', 'data-act="more" aria-haspopup="menu"'));
@@ -2277,6 +2312,8 @@
     };
     var top = [];
     var bottom = [];
+    // Tickets for all events are in the main menu; this event's are here.
+    if (state.organiser && state.organiser.can_sell_tickets && ev.status !== 'cancelled') top.push(item('ticket', 'Tickets', 'href="#/tickets/' + id + '"'));
     if (!card.querySelector('[href="#/analytics/' + ev.id + '"]')) top.push(item('chart', 'Analytics', 'href="#/analytics/' + id + '"'));
     if (!card.querySelector('[href^="#/designs/new"]') && ev.status !== 'cancelled' && !past) top.push(item('poster', 'Poster or banner', 'href="#/designs/new?event=' + id + '"'));
     if (ev.status !== 'draft') {
@@ -2337,6 +2374,32 @@
     if (tickets) out.push({ href: '#/checkin/' + id, title: 'Check in on the night', sub: 'scan tickets at the door' });
     return out;
   }
+  // Advertise: an event's free advert videos, and paying Dayli to run one (ads.js).
+  function screenAdvertise(id, query) {
+    loading();
+    sb.from('public_events')
+      .select('id, title, status, starts_at, ends_at, timezone')
+      .eq('id', id)
+      .maybeSingle()
+      .then(
+        function (r) {
+          var ev = r.data;
+          if (!ev) return render(notice('error', 'We couldn’t find that event.') + '<a class="btn" href="#/events">Your events</a>');
+          render(
+            '<div class="page-head"><div><div class="label">' +
+              esc([ev.title, fmtWhen(ev.starts_at, ev.ends_at, ev.timezone)].filter(Boolean).join(' · ')) +
+              '</div><h1>Advertise</h1></div></div><div id="adv-mount"></div>',
+          );
+          if (window.DayliAds) {
+            window.DayliAds.mount($('#adv-mount'), { sb: sb, esc: esc, rpc: rpc, toast: toast, friendly: friendly, setBusy: setBusy }, ev, query || {});
+          }
+        },
+        function (err) {
+          render(notice('error', esc(friendly(err))));
+        },
+      );
+  }
+
   function showLive(id, fresh) {
     var find = function () {
       return (state.events || []).filter(function (r) {
@@ -3839,7 +3902,21 @@
   }
   document.getElementById('sign-out').onclick = signOut;
 
+  // The pages they've been through in HQ, so Back goes back through them and
+  // never out of HQ (a step back to the page before counts as going back).
+  state.trail = [location.hash];
+  window.addEventListener('hashchange', function () {
+    var t = state.trail;
+    if (t.length > 1 && t[t.length - 2] === location.hash) t.pop();
+    else if (t[t.length - 1] !== location.hash) t.push(location.hash);
+  });
   window.addEventListener('hashchange', route);
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[data-back]');
+    if (!a || state.trail.length < 2) return;
+    e.preventDefault();
+    history.back();
+  });
 
   if (!sb) {
     state.ready = true;

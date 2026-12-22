@@ -1,4 +1,4 @@
-/* Dayli HQ: social adverts for an event, on its Tickets page (#/tickets/<id>).
+/* Dayli HQ: social adverts for an event, on its Advertise page (#/advertise/<id>).
  *   Keep advertising  a weekly amount (£10, £20 recommended, £30 or their
  *                     own) until an end date, paid weekly by card; cancel
  *                     any time (it stops at the end of the week paid for).
@@ -10,7 +10,8 @@
  * just once and how much, 3 pay. Paying goes through the credits Edge Function (actions 'ad'
  * and 'ad_cancel', Stripe Checkout in the same tab, back here with ?ad=<id>);
  * the organiser's orders come from my_ad_orders. Links from emails can pick
- * an option: #/tickets/<id>?ads=keep&amount=20 (or ads=boost).
+ * an option: #/advertise/<id>?ads=keep&amount=20 (or ads=boost; older
+ * #/tickets/<id> links with these are sent on to it).
  * Admin → Tickets & promoted lists every paid advert (adminMount).
  * Plain browser JavaScript; the pure helpers are DayliAds.logic (and
  * module.exports, for the unit tests in scripts/site/ads.test.mjs). */
@@ -777,22 +778,31 @@
     load();
   }
 
-  // --- Free adverts: three videos made from the event's details ----------------------------
-  // Previews play straight away in the page (advert-kit/optN.html in a sandboxed
-  // frame, with the soundtrack); the MP4s to download are made by the ad-videos
-  // function's job and take a few minutes. They are step 1 of the advert card:
-  // the pick buttons are wired by mount. drawn(ok) runs after each drawing
-  // (ok false: the event's details couldn't be read). Gives { stop, showIn },
-  // or null when there's nothing to show.
+  // --- Free adverts: videos made from the event's details ------------------------------------
+  // Previews play straight away in the page (advert-kit/optN.html, or for a
+  // filmed scene advert-kit/scene.html over the scene's clip, in a sandboxed
+  // frame, with the soundtrack); the MP4s to download are made by the
+  // ad-videos function's job when the organiser ticks some and asks for them,
+  // and take a few minutes. The drawn ones are step 1 of the advert card: the
+  // pick buttons are wired by mount. drawn(ok) runs after each drawing (ok
+  // false: the event's details couldn't be read). Gives { stop, showIn }, or
+  // null when there's nothing to show.
   var POSTER_T = { 1: 10.5, 2: 9.6, 3: 4.2 };
+  var SCENE_T = 8;
+  var SCENE_STYLES = ['Big title', 'Ticket', 'Now you do'];
   function freeAdverts(box, dlBox, ctx, ev, drawn) {
     var esc = ctx.esc;
-    if (!window.DayliAdvert || ev.status === 'cancelled') return null;
+    var kit = window.DayliAdvert;
+    if (!kit || ev.status === 'cancelled') return null;
     var finished = Date.parse(ev.ends_at || ev.starts_at) < Date.now();
     if (finished) return null;
     var advert = null;
+    var words = null; // for the scene adverts
+    var shown = []; // scene ids on show: the two that suit the event, then any added
     var files = {};
-    var state = null; // null | 'queued' | 'making' | 'done' | 'failed'
+    var pending = null; // the job under way: { status, sets }
+    var failed = false; // the last job didn't finish
+    var ticked = {}; // 'style1', 'market-2': ticked to download
     var playing = null;
     var timer = null;
     var spots = []; // other places showing a preview (the running advert's banner)
@@ -830,38 +840,86 @@
         if (!row) throw new Error('not_found');
         var photo = row.cover_image_path ? ctx.sb.storage.from('hero').getPublicUrl(row.cover_image_path).data.publicUrl : '';
         var base = new URL('advert-kit/', location.href).href;
-        advert = window.DayliAdvert.build(row, { photo: photo, organiser: (r[1].data && r[1].data.name) || '', base: base });
+        var o = { photo: photo, organiser: (r[1].data && r[1].data.name) || '', base: base };
+        advert = kit.build(row, o);
+        words = kit.scene(row, o);
+        kit.scenesFor(row).forEach(show);
+      });
+    }
+    function show(id) {
+      if (shown.indexOf(id) < 0 && sceneName(id)) shown.push(id);
+    }
+    function sceneName(id) {
+      var sc = kit.SCENES.filter(function (x) {
+        return x.id === id;
+      })[0];
+      return sc ? sc.name : '';
+    }
+    // From the status answer: what's made, what's under way.
+    function took(r) {
+      files = (r && r.files) || {};
+      pending = (r && r.pending) || null;
+      failed = !pending && !!(r && r.job && r.job.status === 'failed');
+      Object.keys(files).forEach(function (f) {
+        var m = /^advert-([a-z]+)-[123]\.mp4$/.exec(f);
+        if (m) show(m[1]);
+      });
+      ((pending && pending.sets) || []).forEach(function (id) {
+        if (id !== 'drawn') show(id);
       });
     }
     function line() {
-      if (state === 'queued' || state === 'making') return 'Making your videos to download. It takes about 3 minutes, and you can leave this page.';
-      if (state === 'done') return 'Ready. Download them to post on your own Instagram, Facebook or TikTok.';
-      if (state === 'failed') return 'Your videos to download couldn’t be made this time.';
-      return 'Want to post them yourself? Make them as videos to download. It takes about 3 minutes.';
+      if (pending) return 'Making your videos to download. It takes about 5 minutes, and you can leave this page.';
+      if (failed) return 'Your last videos couldn’t be made. Tick them and press Download to try again.';
+      return 'To post them yourself on Instagram, Facebook or TikTok, tick the videos you want, here or above, and download them. The first time, they take about 5 minutes to make.';
+    }
+    function tickBox(key, name) {
+      return (
+        '<label class="ad-tick"><input type="checkbox" data-tick="' + key + '" aria-label="Download ' + esc(name) + '"' +
+        (ticked[key] ? ' checked' : '') + ' /></label>'
+      );
     }
     function frameHtml(n) {
       var st = STYLES[n - 1];
       return (
         '<iframe title="' + esc(st.name) + ' advert" sandbox="allow-scripts" tabindex="-1" src="advert-kit/opt' + n +
-        '.html#' + encodeURIComponent(JSON.stringify(advert)) + '" data-n="' + n + '"></iframe>' +
+        '.html#' + encodeURIComponent(JSON.stringify(advert)) + '" data-t="' + POSTER_T[n] + '"></iframe>' +
         '<button type="button" class="ad-free-play" data-play="' + n + '" aria-label="Play with sound"><span aria-hidden="true"></span></button>'
       );
+    }
+    function sceneHtml(id, n) {
+      var name = SCENE_STYLES[n - 1] + ', ' + sceneName(id);
+      return (
+        '<div class="ad-free-card ad-scene-card"><div class="ad-free-frame">' +
+        '<video muted playsinline preload="none" poster="advert-kit/scenes/' + id + '.jpg" src="advert-kit/scenes/' + id + '-s.mp4"></video>' +
+        '<iframe title="' + esc(name) + ' advert" sandbox="allow-scripts" tabindex="-1" src="advert-kit/scene.html#' + n + '|' +
+        encodeURIComponent(JSON.stringify(words)) + '" data-t="' + SCENE_T + '"></iframe>' +
+        '<button type="button" class="ad-free-play" data-play="' + n + '" aria-label="Play ' + esc(name) + ' with sound"><span aria-hidden="true"></span></button>' +
+        tickBox(id + '-' + n, name) +
+        '</div><b>' + esc(SCENE_STYLES[n - 1]) + '<span class="muted small">' + esc(sceneName(id)) + '</span></b></div>'
+      );
+    }
+    function count() {
+      return Object.keys(ticked).filter(function (k) {
+        return ticked[k];
+      }).length;
     }
     function draw() {
       if (!advert) {
         box.innerHTML = '<p class="muted small">Loading your videos…</p>';
         return;
       }
+      var more = kit.SCENES.filter(function (x) {
+        return shown.indexOf(x.id) < 0;
+      });
       var html =
         '<div class="ad-free">' +
         STYLES.slice(0, 3)
           .map(function (st) {
-            var mp4 = files['advert-style' + st.n + '.mp4'];
             return (
               '<div class="ad-free-card ad-pick-card" data-n="' + st.n + '"><span class="ad-uses">In your advert</span>' +
-              '<div class="ad-free-frame">' + frameHtml(st.n) + '</div>' +
+              '<div class="ad-free-frame">' + frameHtml(st.n) + tickBox('style' + st.n, st.name) + '</div>' +
               '<b>' + esc(st.name) + '</b>' +
-              (mp4 ? '<a class="btn small block" href="' + esc(mp4) + '" download="dayli-advert-' + st.n + '.mp4">Download video</a>' : '') +
               '<button type="button" class="btn small block" data-pick="' + st.n + '" hidden>Pick this one</button>' +
               '</div>'
             );
@@ -869,25 +927,48 @@
           .join('') +
         '</div>' +
         '<p class="muted small ad-swipe">Swipe to see all 3 videos.</p>';
+      var scenes =
+        '<h4 class="ad-scenes-head">On a filmed scene</h4>' +
+        '<p class="muted small">The same words over a short film. These scenes are made with AI and say “Illustrative scene” in the corner.</p>' +
+        '<div class="ad-scenes">' +
+        shown
+          .map(function (id) {
+            return sceneHtml(id, 1) + sceneHtml(id, 2) + sceneHtml(id, 3);
+          })
+          .join('') +
+        (more.length
+          ? '<label class="ad-more"><span class="ad-more-plus" aria-hidden="true">+</span><b>More scenes</b>' +
+            '<select data-more aria-label="More scenes"><option value="">Pick one</option>' +
+            more
+              .map(function (x) {
+                return '<option value="' + x.id + '">' + esc(x.name) + '</option>';
+              })
+              .join('') +
+            '</select></label>'
+          : '') +
+        '</div>';
+      var n = count();
       var dl =
+        scenes +
         '<p class="muted small" data-free-line>' + esc(line()) + '</p>' +
-        (!state ? '<button type="button" class="btn small" data-free-again>Make videos to download</button> ' : '') +
-        (state === 'failed' ? '<button type="button" class="btn small" data-free-again>Try again</button> ' : '') +
-        (state === 'done' ? '<button type="button" class="btn small" data-free-again>Make them again</button> ' : '') +
-        '<p class="muted small">Changed your event? The videos use its title, date, place, price and highlights' +
-        (state ? ', so make them again to update the downloads.' : '.') +
-        '</p>';
+        '<button type="button" class="btn small primary" data-free-dl' + (n ? '' : ' disabled') + '>Download selected (' + n + ')</button> ' +
+        '<p class="muted small">Changed your event? The videos use its title, date, place, price and highlights, so tick them and press Make again to update them.' +
+        ' <button type="button" class="btn small" data-free-again' + (n && !pending ? '' : ' hidden') + '>Make again</button></p>';
       stop();
       box.innerHTML = html;
       dlBox.innerHTML = dl;
       wire();
       drawn(true);
     }
+    // In step 1's row or the download box.
+    function all(q) {
+      return Array.prototype.slice.call(box.querySelectorAll(q)).concat(Array.prototype.slice.call(dlBox.querySelectorAll(q)));
+    }
     function frames() {
       spots = spots.filter(function (s) {
         return document.body.contains(s);
       });
-      return Array.prototype.slice.call(box.querySelectorAll('.ad-free-frame')).concat(spots);
+      return all('.ad-free-frame').concat(spots);
     }
     function fit() {
       frames().forEach(function (f) {
@@ -904,7 +985,13 @@
       playing.audio.pause();
       cancelAnimationFrame(playing.raf);
       playing.btn.classList.remove('on');
-      post(playing.frame, POSTER_T[playing.n]);
+      var v = playing.frame.querySelector('video');
+      if (v) {
+        v.pause();
+        v.load(); // back to its still
+      }
+      var i = playing.frame.querySelector('iframe');
+      post(playing.frame, Number(i && i.dataset.t) || 0);
       playing = null;
     }
     function play(btn) {
@@ -914,14 +1001,21 @@
       stop();
       if (was === btn) return;
       var audio = new Audio('advert-kit/track' + n + '.m4a');
+      var video = frame.querySelector('video');
       var p = { n: n, frame: frame, btn: btn, audio: audio, raf: 0 };
       playing = p;
       btn.classList.add('on');
       function tick() {
         if (playing !== p) return;
-        post(frame, Math.min(12, audio.currentTime));
+        var t = Math.min(12, audio.currentTime);
+        post(frame, t);
+        if (video && Math.abs(video.currentTime - t) > 0.3) video.currentTime = t;
         if (audio.ended) return stop();
         p.raf = requestAnimationFrame(tick);
+      }
+      if (video) {
+        var vp = video.play();
+        if (vp && vp.catch) vp.catch(function () {});
       }
       var go = audio.play();
       if (go && go.catch) go.catch(function () {});
@@ -930,7 +1024,7 @@
     function wireFrames(root) {
       Array.prototype.slice.call(root.querySelectorAll('iframe')).forEach(function (i) {
         i.onload = function () {
-          post(i.parentNode, POSTER_T[i.dataset.n]);
+          post(i.parentNode, Number(i.dataset.t) || 0);
         };
       });
       Array.prototype.slice.call(root.querySelectorAll('[data-play]')).forEach(function (b) {
@@ -939,15 +1033,102 @@
         };
       });
     }
+    function counted() {
+      var n = count();
+      var b = dlBox.querySelector('[data-free-dl]');
+      if (b) {
+        b.disabled = !n;
+        b.textContent = 'Download selected (' + n + ')';
+      }
+      var again = dlBox.querySelector('[data-free-again]');
+      if (again) again.hidden = !n || !!pending;
+    }
     function wire() {
       fit();
       wireFrames(box);
+      wireFrames(dlBox);
+      all('[data-tick]').forEach(function (c) {
+        c.onchange = function () {
+          ticked[c.dataset.tick] = c.checked;
+          counted();
+        };
+      });
+      var more = dlBox.querySelector('[data-more]');
+      if (more) {
+        more.onchange = function () {
+          if (!more.value) return;
+          show(more.value);
+          draw();
+        };
+      }
+      var dl = dlBox.querySelector('[data-free-dl]');
+      if (dl) {
+        dl.onclick = function () {
+          download(dl);
+        };
+      }
       var again = dlBox.querySelector('[data-free-again]');
       if (again) {
         again.onclick = function () {
-          start(again);
+          make(again, true);
         };
       }
+    }
+    // What a ticked video is made by: 'drawn' or its scene.
+    function setOf(key) {
+      return /^style/.test(key) ? 'drawn' : key.replace(/-[123]$/, '');
+    }
+    function tickedKeys() {
+      return Object.keys(ticked).filter(function (k) {
+        return ticked[k];
+      });
+    }
+    // Downloads the ticked videos that are made; starts making the rest.
+    function download(btn) {
+      var keys = tickedKeys();
+      var ready = keys.filter(function (k) {
+        return files['advert-' + k + '.mp4'];
+      });
+      ready.forEach(function (k, i) {
+        setTimeout(function () {
+          var a = document.createElement('a');
+          a.href = files['advert-' + k + '.mp4'];
+          a.download = 'dayli-advert-' + k + '.mp4';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        }, i * 700);
+      });
+      if (ready.length < keys.length) make(btn, false);
+    }
+    // Makes the ticked videos that aren't made yet (all ticked ones: again).
+    function make(btn, again) {
+      if (pending) {
+        ctx.toast('Your videos are still being made. Please try again in a few minutes.');
+        return;
+      }
+      var sets = [];
+      tickedKeys().forEach(function (k) {
+        var s = setOf(k);
+        if ((again || !files['advert-' + k + '.mp4']) && sets.indexOf(s) < 0) sets.push(s);
+      });
+      if (!sets.length) return;
+      var later = sets.length > 3;
+      sets = sets.slice(0, 3);
+      ctx.setBusy(btn, true, 'Starting…');
+      return call({ action: 'make', event_id: ev.id, sets: sets }).then(
+        function (r) {
+          pending = (r && r.job) || { status: 'queued', sets: sets };
+          failed = false;
+          if (later) ctx.toast('Making the first three scenes now. Press Download again for the rest when they’re ready.');
+          draw();
+          poll();
+        },
+        function (err) {
+          ctx.setBusy(btn, false);
+          ctx.toast(errText(err));
+        },
+      );
     }
     // A preview of style n (from the spot's data-live-style) somewhere else.
     function showIn(spot) {
@@ -968,32 +1149,18 @@
       if (/not_available/.test(m)) return 'Videos to download aren’t available right now. The previews above still work.';
       return ctx.friendly(err);
     }
-    function start(btn) {
-      if (btn) ctx.setBusy(btn, true, 'Starting…');
-      return call({ action: 'make', event_id: ev.id }).then(
-        function (r) {
-          state = (r && r.job && r.job.status) || 'queued';
-          files = {};
-          draw();
-          poll();
-        },
-        function (err) {
-          if (btn) ctx.setBusy(btn, false);
-          ctx.toast(errText(err));
-        },
-      );
-    }
     function poll() {
       clearTimeout(timer);
-      if (state !== 'queued' && state !== 'making') return;
+      if (!pending) return;
       timer = setTimeout(function () {
         if (!document.body.contains(box)) return;
         call({ action: 'status', event_id: ev.id }).then(function (r) {
-          var was = state;
-          state = (r && r.job && r.job.status) || state;
-          files = (r && r.files) || {};
-          if (state !== was) draw();
-          poll();
+          took(r);
+          if (!pending) {
+            draw();
+            if (!failed) ctx.toast('Your videos are ready. Press Download selected.');
+          }
+          if (pending) poll();
         }, poll);
       }, 15000);
     }
@@ -1007,11 +1174,7 @@
       }),
     ]).then(
       function (r) {
-        var job = r[1] && r[1].job;
-        if (job) {
-          state = job.status;
-          files = r[1].files || {};
-        }
+        if (r[1]) took(r[1]);
         draw();
         poll();
       },

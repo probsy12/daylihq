@@ -420,16 +420,11 @@ var DayliTickets = function (ctx) {
         (list.length ? '<div class="tk-set">' + esc(settingsLine(list, s)) + ' · <button type="button" class="linkish" id="tk-settings">Change</button></div>' : '') +
         '</div>' +
         '<div id="tk-eb"></div>' +
-        '<div id="tk-ads"></div>' +
         whoHtml(s),
     );
     // Sales of the same event on Eventbrite, when they link it (eventbrite.js).
     if (window.DayliEventbrite && $('#tk-eb')) {
       window.DayliEventbrite.mount($('#tk-eb'), { sb: sb, esc: esc, toast: toast, friendly: friendly, setBusy: ctx.setBusy }, ev, query);
-    }
-    // Facebook and Instagram adverts for this event (ads.js).
-    if (window.DayliAds && $('#tk-ads')) {
-      window.DayliAds.mount($('#tk-ads'), { sb: sb, esc: esc, rpc: rpc, toast: toast, friendly: friendly, setBusy: ctx.setBusy }, ev, query);
     }
     var paidNote = function () {
       if (!s.can_sell)
