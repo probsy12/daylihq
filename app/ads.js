@@ -207,6 +207,28 @@
     var picked = false; // they chose a video themselves
     var byId = {};
     var free = null;
+    var liveOrder = null; // the advert running now, if any
+    var wasUsable = false;
+    // A scene advert picked for the paid advert ("Use for my paid advert"):
+    // { key, shape, name }. Kept for this event while they pay, and added to
+    // the advert as its video once it's paid for and the video is made.
+    var SCENE_PICK = 'dayli-ad-scene:' + ev.id;
+    var scenePick = null;
+    try {
+      scenePick = JSON.parse(sessionStorage.getItem(SCENE_PICK) || 'null');
+    } catch (_) {
+      scenePick = null;
+    }
+    function keepPick(v) {
+      scenePick = v;
+      try {
+        if (v) sessionStorage.setItem(SCENE_PICK, JSON.stringify(v));
+        else sessionStorage.removeItem(SCENE_PICK);
+      } catch (_) {
+        /* private browsing: kept for this page only */
+      }
+    }
+    if (scenePick && !query.ad) style = 4;
 
     // Without the free adverts (no event details yet), the stock style videos.
     function stockCards() {
@@ -252,6 +274,10 @@
       if (free) free.stop();
       style = Number(b.dataset.pick);
       picked = true;
+      if (scenePick) {
+        keepPick(null);
+        if (free) free.redraw();
+      }
       markPick();
       refresh();
     });
@@ -404,14 +430,19 @@
       var weeklyOk = range.ok && !hasWeekly;
       if (!weeklyOk) mode = 'boost';
       canPick = canBuy();
+      liveOrder = main && !main.refunded && main.run_state !== 'done' ? main : null;
       // A boost starts with the running advert's video.
-      if (main && !picked && main.style) style = main.style;
+      if (main && !picked && !scenePick && main.style) style = main.style;
 
       if (!free) {
         if (canPick) {
           if (!freeEl.firstChild) freeEl.innerHTML = stockCards();
         } else stepOne.hidden = true;
       }
+      // The scene adverts offer "Use for my paid advert" once there's one to use it in.
+      var usable = canPick || !!liveOrder;
+      if (free && usable !== wasUsable) free.redraw();
+      wasUsable = usable;
       liveEl.innerHTML = main ? banner(main, others) : '';
       if (main && free) free.showIn(liveEl.querySelector('[data-live-style]'));
 
@@ -437,9 +468,12 @@
       headEl.innerHTML = head;
       stepOne.querySelector('h4').innerHTML = canPick ? '<span class="ad-num">1</span>Pick a video' : 'Videos';
       ownEl.innerHTML = canPick
-        ? '<div class="ad-pick-card ad-own-pick" data-n="4"><span class="ad-style-own" aria-hidden="true">+</span>' +
-          '<span><b>My own video or picture</b><span class="muted small">Upload it after paying. You can change it any time.</span></span>' +
-          '<button type="button" class="btn small" data-pick="4">Pick this one</button></div>'
+        ? scenePick
+          ? '<div class="ad-pick-card ad-own-pick on" data-n="4"><span class="ad-style-own" aria-hidden="true">✓</span>' +
+            '<span><b>' + esc(scenePick.name || 'Your scene advert') + '</b><span class="muted small">The filmed scene advert you picked below. Added to your advert after paying.</span></span></div>'
+          : '<div class="ad-pick-card ad-own-pick" data-n="4"><span class="ad-style-own" aria-hidden="true">+</span>' +
+            '<span><b>My own video or picture</b><span class="muted small">Upload it after paying. You can change it any time.</span></span>' +
+            '<button type="button" class="btn small" data-pick="4">Pick this one</button></div>'
         : '';
       markPick();
       showChosen();
@@ -490,7 +524,10 @@
       restEl.innerHTML = html;
       wire();
       var paidNow = query.ad && byId[query.ad];
-      if (paidNow && paidNow.style === 4 && !paidNow.has_video && !paidNow.has_image) {
+      if (paidNow && scenePick && !scenePick.order) {
+        keepPick(Object.assign({}, scenePick, { order: paidNow.id }));
+        attachScene();
+      } else if (paidNow && paidNow.style === 4 && !paidNow.has_video && !paidNow.has_image) {
         var panel = document.getElementById('ad-edit-' + paidNow.id);
         if (panel) {
           panel.hidden = false;
@@ -751,6 +788,75 @@
         );
     }
 
+    // "Use for my paid advert" on a scene advert.
+    function useScene(key, shape, name) {
+      if (canPick) {
+        // Before paying: it becomes the advert's video (style 4, added after).
+        keepPick({ key: key, shape: shape, name: name });
+        style = 4;
+        picked = true;
+        if (free) {
+          if (free.fileFor(key, shape)) free.redraw();
+          else free.make(key);
+        }
+        draw(Object.keys(byId).map(function (k) {
+          return byId[k];
+        }));
+        var step = document.getElementById('ad-step2');
+        if (step && step.scrollIntoView) step.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      if (!liveOrder) return ctx.toast('There’s no paid advert for this event to use it in.');
+      if (!window.confirm('Use ' + name + ' in your running advert? Dayli’s marketing team will switch to it at their next check.')) return;
+      keepPick({ key: key, shape: shape, name: name, order: liveOrder.id });
+      if (free && !free.fileFor(key, shape)) free.make(key);
+      attachScene();
+    }
+    // Adds the picked scene advert to its paid advert once the video is made
+    // (it's copied in as the advert's own video).
+    var attaching = false;
+    function attachScene() {
+      var pickNow = scenePick;
+      if (!pickNow || !pickNow.order || attaching || !free) return;
+      var url = free.fileFor(pickNow.key, pickNow.shape);
+      if (!url) return; // made later: free adverts call back with the files
+      attaching = true;
+      ctx.sb.auth
+        .getUser()
+        .then(function (u) {
+          var uid = u && u.data && u.data.user && u.data.user.id;
+          if (!uid) throw new Error('Please sign in again.');
+          return fetch(url)
+            .then(function (r) {
+              if (!r.ok) throw new Error('That video didn’t load. Please try again.');
+              return r.blob();
+            })
+            .then(function (blob) {
+              var path = uid + '/' + pickNow.order + '/video.mp4';
+              return ctx.sb.storage
+                .from('ad-media')
+                .upload(path, blob, { upsert: true, contentType: 'video/mp4' })
+                .then(function (r) {
+                  if (r.error) throw new Error('That video didn’t save. Please try again.');
+                  return ctx.rpc('ad_set_style', { p_order: pickNow.order, p_style: 4, p_video: path, p_image: null, p_consent: true });
+                });
+            });
+        })
+        .then(
+          function () {
+            attaching = false;
+            keepPick(null);
+            ctx.toast('Your advert will use ' + (pickNow.name || 'that video') + '.');
+            if (free) free.redraw();
+            load();
+          },
+          function (err) {
+            attaching = false;
+            ctx.toast(ctx.friendly(err));
+          },
+        );
+    }
+
     function load() {
       ctx.rpc('my_ad_orders', { p_event: ev.id }).then(
         function (orders) {
@@ -761,6 +867,18 @@
         },
       );
     }
+    var hooks = {
+      canUse: function () {
+        return canPick || !!liveOrder;
+      },
+      chosen: function () {
+        return scenePick && scenePick.key;
+      },
+      use: useScene,
+      files: function () {
+        if (scenePick && scenePick.order) setTimeout(attachScene, 0);
+      },
+    };
     free = freeAdverts(freeEl, dlEl, ctx, ev, function (ok) {
       if (!ok) {
         // No previews: the stock style videos instead.
@@ -774,7 +892,7 @@
       }
       markPick();
       showChosen();
-    });
+    }, hooks);
     load();
   }
 
@@ -790,7 +908,14 @@
   var POSTER_T = { 1: 10.5, 2: 9.6, 3: 4.2 };
   var SCENE_T = 8;
   var SCENE_STYLES = ['Big title', 'Ticket', 'Now you do'];
-  function freeAdverts(box, dlBox, ctx, ev, drawn) {
+  // Styles 2 and 3 open on a short AI-made clip (a ticket in a hand, someone on
+  // a sofa) before the event's own scene: [clip, seconds].
+  var OPENER = { 2: ['ticket', 2], 3: ['sofa', 4.5] };
+  // hooks (from mount, for the paid advert): use(key, shape) when they press
+  // "Use for my paid advert", canUse() whether to offer it, files(files) with
+  // each status answer. Gives { stop, showIn, fileFor, make } too.
+  function freeAdverts(box, dlBox, ctx, ev, drawn, hooks) {
+    hooks = hooks || {};
     var esc = ctx.esc;
     var kit = window.DayliAdvert;
     if (!kit || ev.status === 'cancelled') return null;
@@ -803,6 +928,8 @@
     var pending = null; // the job under way: { status, sets }
     var failed = false; // the last job didn't finish
     var ticked = {}; // 'style1', 'market-2': ticked to download
+    var shape = '916'; // the scene adverts' shape: '916' (9:16) or '45' (4:5)
+    var boxHtml = '';
     var playing = null;
     var timer = null;
     var spots = []; // other places showing a preview (the running advert's banner)
@@ -828,7 +955,7 @@
       return Promise.all([
         ctx.sb
           .from('public_events')
-          .select('title, description, category, starts_at, ends_at, timezone, venue_name, address, is_free, price_from_pence, tagline, highlights, cover_image_path')
+          .select('title, description, category, starts_at, ends_at, timezone, venue_name, address, is_free, price_from_pence, ticketing, tagline, highlights, cover_image_path')
           .eq('id', ev.id)
           .maybeSingle(),
         ctx.sb.auth.getUser().then(function (u) {
@@ -849,11 +976,18 @@
     function show(id) {
       if (shown.indexOf(id) < 0 && sceneName(id)) shown.push(id);
     }
-    function sceneName(id) {
-      var sc = kit.SCENES.filter(function (x) {
+    function sceneOf(id) {
+      return kit.SCENES.filter(function (x) {
         return x.id === id;
       })[0];
+    }
+    function sceneName(id) {
+      var sc = sceneOf(id);
       return sc ? sc.name : '';
+    }
+    // A ticked video's file, in the shape shown: advert-market-2(-45).mp4.
+    function fileName(key, ext) {
+      return 'advert-' + key + (/^style/.test(key) || shape !== '45' ? '' : '-45') + '.' + (ext || 'mp4');
     }
     // From the status answer: what's made, what's under way.
     function took(r) {
@@ -861,12 +995,13 @@
       pending = (r && r.pending) || null;
       failed = !pending && !!(r && r.job && r.job.status === 'failed');
       Object.keys(files).forEach(function (f) {
-        var m = /^advert-([a-z]+)-[123]\.mp4$/.exec(f);
+        var m = /^advert-([a-z][a-z-]*?)-[123](?:-45)?\.mp4$/.exec(f);
         if (m) show(m[1]);
       });
       ((pending && pending.sets) || []).forEach(function (id) {
         if (id !== 'drawn') show(id);
       });
+      if (hooks.files) hooks.files(files, !!pending);
     }
     function line() {
       if (pending) return 'Making your videos to download. It takes about 5 minutes, and you can leave this page.';
@@ -889,14 +1024,26 @@
     }
     function sceneHtml(id, n) {
       var name = SCENE_STYLES[n - 1] + ', ' + sceneName(id);
+      var real = (sceneOf(id) || {}).real;
+      var head = [n, shape === '45' ? '45' : '', real ? 'real' : ''].filter(Boolean).join(',');
+      var open = OPENER[n];
+      var key = id + '-' + n;
       return (
-        '<div class="ad-free-card ad-scene-card"><div class="ad-free-frame">' +
+        '<div class="ad-free-card ad-scene-card"><div class="ad-free-frame" data-scene="' + n + '">' +
         '<video muted playsinline preload="none" poster="advert-kit/scenes/' + id + '.jpg" src="advert-kit/scenes/' + id + '-s.mp4"></video>' +
-        '<iframe title="' + esc(name) + ' advert" sandbox="allow-scripts" tabindex="-1" src="advert-kit/scene.html#' + n + '|' +
+        (open
+          ? '<video class="ad-opener" muted playsinline preload="none" src="advert-kit/scenes/' + open[0] + '-s.mp4" data-cut="' + open[1] + '" hidden></video>'
+          : '') +
+        '<iframe title="' + esc(name) + ' advert" sandbox="allow-scripts" tabindex="-1" src="advert-kit/scene.html#' + head + '|' +
         encodeURIComponent(JSON.stringify(words)) + '" data-t="' + SCENE_T + '"></iframe>' +
         '<button type="button" class="ad-free-play" data-play="' + n + '" aria-label="Play ' + esc(name) + ' with sound"><span aria-hidden="true"></span></button>' +
-        tickBox(id + '-' + n, name) +
-        '</div><b>' + esc(SCENE_STYLES[n - 1]) + '<span class="muted small">' + esc(sceneName(id)) + '</span></b></div>'
+        tickBox(key, name) +
+        '</div><b>' + esc(SCENE_STYLES[n - 1]) + '<span class="muted small">' + esc(sceneName(id)) + '</span></b>' +
+        (hooks.canUse && hooks.canUse()
+          ? '<button type="button" class="linkish small ad-use" data-use="' + key + '"' + (hooks.chosen && hooks.chosen() === key ? ' aria-pressed="true"' : '') + '>' +
+            (hooks.chosen && hooks.chosen() === key ? 'In your paid advert' : 'Use for my paid advert') + '</button>'
+          : '') +
+        '</div>'
       );
     }
     function count() {
@@ -906,7 +1053,7 @@
     }
     function draw() {
       if (!advert) {
-        box.innerHTML = '<p class="muted small">Loading your videos…</p>';
+        box.innerHTML = boxHtml = '<p class="muted small">Loading your videos…</p>';
         return;
       }
       var more = kit.SCENES.filter(function (x) {
@@ -929,8 +1076,11 @@
         '<p class="muted small ad-swipe">Swipe to see all 3 videos.</p>';
       var scenes =
         '<h4 class="ad-scenes-head">On a filmed scene</h4>' +
-        '<p class="muted small">The same words over a short film. These scenes are made with AI and say “Illustrative scene” in the corner.</p>' +
-        '<div class="ad-scenes">' +
+        '<p class="muted small">The same words over a short film. The sport scenes are real film; the others are made with AI and say “Illustrative scene” in the corner.</p>' +
+        '<div class="ad-seg ad-shape" role="group" aria-label="Shape">' +
+        '<button type="button" data-shape="916" aria-pressed="' + (shape === '916') + '"' + (shape === '916' ? ' class="on"' : '') + '>Tall 9:16 · Reels, Stories</button>' +
+        '<button type="button" data-shape="45" aria-pressed="' + (shape === '45') + '"' + (shape === '45' ? ' class="on"' : '') + '>4:5 · Feed</button></div>' +
+        '<div class="ad-scenes' + (shape === '45' ? ' s45' : '') + '">' +
         shown
           .map(function (id) {
             return sceneHtml(id, 1) + sceneHtml(id, 2) + sceneHtml(id, 3);
@@ -955,7 +1105,9 @@
         '<p class="muted small">Changed your event? The videos use its title, date, place, price and highlights, so tick them and press Make again to update them.' +
         ' <button type="button" class="btn small" data-free-again' + (n && !pending ? '' : ' hidden') + '>Make again</button></p>';
       stop();
-      box.innerHTML = html;
+      // The drawn row stays as it is unless it changed (redrawing it stops its
+      // previews loading).
+      if (html !== boxHtml) box.innerHTML = boxHtml = html;
       dlBox.innerHTML = dl;
       wire();
       drawn(true);
@@ -985,11 +1137,12 @@
       playing.audio.pause();
       cancelAnimationFrame(playing.raf);
       playing.btn.classList.remove('on');
-      var v = playing.frame.querySelector('video');
-      if (v) {
+      Array.prototype.slice.call(playing.frame.querySelectorAll('video')).forEach(function (v) {
         v.pause();
+        v.style.filter = '';
+        if (v.classList.contains('ad-opener')) v.hidden = true;
         v.load(); // back to its still
-      }
+      });
       var i = playing.frame.querySelector('iframe');
       post(playing.frame, Number(i && i.dataset.t) || 0);
       playing = null;
@@ -1000,23 +1153,36 @@
       var was = playing && playing.btn;
       stop();
       if (was === btn) return;
-      var audio = new Audio('advert-kit/track' + n + '.m4a');
-      var video = frame.querySelector('video');
+      var scene = frame.dataset.scene;
+      var audio = new Audio('advert-kit/' + (scene ? 'scene-track' : 'track') + n + '.m4a');
+      var video = frame.querySelector('video:not(.ad-opener)');
+      var opener = frame.querySelector('.ad-opener');
+      var cut = opener ? Number(opener.dataset.cut) : 0;
       var p = { n: n, frame: frame, btn: btn, audio: audio, raf: 0 };
       playing = p;
       btn.classList.add('on');
+      function sync(v, at) {
+        if (v && Math.abs(v.currentTime - at) > 0.3) v.currentTime = at;
+      }
       function tick() {
         if (playing !== p) return;
         var t = Math.min(12, audio.currentTime);
         post(frame, t);
-        if (video && Math.abs(video.currentTime - t) > 0.3) video.currentTime = t;
+        if (opener) {
+          opener.hidden = t >= cut;
+          if (t < cut) sync(opener, t);
+        }
+        sync(video, Math.max(0, t - cut));
+        // Style 2: the scene comes in blurred and sharpens.
+        if (video && n === 2 && scene) video.style.filter = t >= cut && t < cut + 2 ? 'blur(' + Math.round(10 * (1 - Math.max(0, t - cut - 1.3) / 0.7)) + 'px)' : '';
         if (audio.ended) return stop();
         p.raf = requestAnimationFrame(tick);
       }
-      if (video) {
-        var vp = video.play();
+      [video, opener].forEach(function (v) {
+        if (!v) return;
+        var vp = v.play();
         if (vp && vp.catch) vp.catch(function () {});
-      }
+      });
       var go = audio.play();
       if (go && go.catch) go.catch(function () {});
       p.raf = requestAnimationFrame(tick);
@@ -1053,6 +1219,18 @@
           counted();
         };
       });
+      Array.prototype.slice.call(dlBox.querySelectorAll('[data-shape]')).forEach(function (b) {
+        b.onclick = function () {
+          if (shape === b.dataset.shape) return;
+          shape = b.dataset.shape;
+          draw();
+        };
+      });
+      Array.prototype.slice.call(dlBox.querySelectorAll('[data-use]')).forEach(function (b) {
+        b.onclick = function () {
+          if (hooks.use) hooks.use(b.dataset.use, shape, sceneName(setOf(b.dataset.use)) + ', ' + SCENE_STYLES[Number(b.dataset.use.slice(-1)) - 1]);
+        };
+      });
       var more = dlBox.querySelector('[data-more]');
       if (more) {
         more.onchange = function () {
@@ -1087,13 +1265,13 @@
     function download(btn) {
       var keys = tickedKeys();
       var ready = keys.filter(function (k) {
-        return files['advert-' + k + '.mp4'];
+        return files[fileName(k)];
       });
       ready.forEach(function (k, i) {
         setTimeout(function () {
           var a = document.createElement('a');
-          a.href = files['advert-' + k + '.mp4'];
-          a.download = 'dayli-advert-' + k + '.mp4';
+          a.href = files[fileName(k)];
+          a.download = 'dayli-' + fileName(k).replace('-45.', '-4x5.');
           document.body.appendChild(a);
           a.click();
           a.remove();
@@ -1110,25 +1288,50 @@
       var sets = [];
       tickedKeys().forEach(function (k) {
         var s = setOf(k);
-        if ((again || !files['advert-' + k + '.mp4']) && sets.indexOf(s) < 0) sets.push(s);
+        if ((again || !files[fileName(k)]) && sets.indexOf(s) < 0) sets.push(s);
       });
+      return start(sets, btn);
+    }
+    // Starts a job for these sets: as many as one job makes (12 videos: the
+    // drawn styles are 3, a scene 6 in its two shapes); the rest wait.
+    function start(sets, btn) {
       if (!sets.length) return;
-      var later = sets.length > 3;
-      sets = sets.slice(0, 3);
-      ctx.setBusy(btn, true, 'Starting…');
+      var room = 12;
+      var now = sets.filter(function (s) {
+        var n = s === 'drawn' ? 3 : 6;
+        if (n > room) return false;
+        room -= n;
+        return true;
+      });
+      var later = now.length < sets.length;
+      sets = now;
+      if (btn) ctx.setBusy(btn, true, 'Starting…');
       return call({ action: 'make', event_id: ev.id, sets: sets }).then(
         function (r) {
           pending = (r && r.job) || { status: 'queued', sets: sets };
           failed = false;
-          if (later) ctx.toast('Making the first three scenes now. Press Download again for the rest when they’re ready.');
+          if (later) ctx.toast('Making the first ones now. Press Download again for the rest when they’re ready.');
           draw();
           poll();
         },
         function (err) {
-          ctx.setBusy(btn, false);
+          if (btn) ctx.setBusy(btn, false);
           ctx.toast(errText(err));
         },
       );
+    }
+    // The made file for a scene advert (key like market-2), or '' if it isn't
+    // made yet; make(key) starts making it.
+    function fileFor(key, sh) {
+      return files['advert-' + key + (sh === '45' ? '-45' : '') + '.mp4'] || '';
+    }
+    function makeOne(key) {
+      if (pending) {
+        draw();
+        return Promise.resolve();
+      }
+      ticked[key] = true;
+      return start([setOf(key)], null);
     }
     // A preview of style n (from the spot's data-live-style) somewhere else.
     function showIn(spot) {
@@ -1179,12 +1382,20 @@
         poll();
       },
       function () {
-        box.innerHTML = '';
+        box.innerHTML = boxHtml = '';
         dlBox.innerHTML = '';
         drawn(false);
       },
     );
-    return { stop: stop, showIn: showIn };
+    return {
+      stop: stop,
+      showIn: showIn,
+      fileFor: fileFor,
+      make: makeOne,
+      redraw: function () {
+        if (advert) draw();
+      },
+    };
   }
 
   // --- Admin: every paid advert ----------------------------------------------------------

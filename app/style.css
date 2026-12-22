@@ -13671,6 +13671,24 @@ input.as-time {
 .ad-scene-card b {
   min-height: 0;
 }
+/* 4:5 (feed) shape: the same adverts, shorter. */
+.ad-scenes.s45 .ad-free-frame,
+.ad-scenes.s45 .ad-more {
+  aspect-ratio: 4 / 5;
+}
+.ad-scenes.s45 .ad-free-frame iframe {
+  height: 1350px;
+}
+.ad-shape {
+  margin: 10px 0 2px;
+}
+.ad-use {
+  margin-top: 6px;
+}
+.ad-use[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
 .ad-scene-card b span {
   display: block;
   font-weight: 500;
