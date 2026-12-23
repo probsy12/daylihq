@@ -167,7 +167,7 @@
                 ? '<a href="' + esc(link.external_url) + '" target="_blank" rel="noopener">' + esc(link.external_name) + '</a>'
                 : esc(link.external_name))
             : '') +
-          '</p>';
+          '</p><p class="muted small">If this event has a ticket limit, Dayli and Eventbrite share it: Dayli tells Eventbrite how many are left, and both stop selling when the two together reach it.</p>';
       } else if (!state.needs_reconnect) {
         html +=
           '<p class="muted small">Pick your Eventbrite event to show its sales here.</p>' +

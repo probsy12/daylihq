@@ -410,7 +410,7 @@ var DayliTickets = function (ctx) {
         '</div></div>' +
         '<div id="tk-notice"></div>' +
         '<div class="grid g3 tk-kpis">' +
-        ctx.kpi('Going', String(tt.tickets || 0) + (s.capacity ? ' <span class="tk-of">of ' + s.capacity + '</span>' : ''), '') +
+        ctx.kpi('Going', '<span id="tk-going">' + String(tt.tickets || 0) + '</span>' + (s.capacity ? ' <span class="tk-of">of ' + s.capacity + '</span>' : '') + '<span id="tk-going-eb" class="tk-of"></span>', '') +
         ctx.kpi('Money in', money((tt.gross_pence || 0) - (tt.refunded_pence || 0)), paidOn ? '<span class="tag plain">paid out by Stripe</span>' : '') +
         ctx.kpi('Checked in', String(tt.checked_in || 0), '') +
         '</div>' +
@@ -422,6 +422,17 @@ var DayliTickets = function (ctx) {
         '<div id="tk-eb"></div>' +
         whoHtml(s),
     );
+    // One number of tickets: Going counts the Eventbrite sales too, when the event is linked.
+    sb.from('event_ticket_links')
+      .select('sold')
+      .eq('event_id', id)
+      .maybeSingle()
+      .then(function (r) {
+        var eb = r && r.data && r.data.sold;
+        if (!eb || !$('#tk-going')) return;
+        $('#tk-going').textContent = String((tt.tickets || 0) + eb);
+        $('#tk-going-eb').textContent = ' (' + eb + ' on Eventbrite)';
+      });
     // Sales of the same event on Eventbrite, when they link it (eventbrite.js).
     if (window.DayliEventbrite && $('#tk-eb')) {
       window.DayliEventbrite.mount($('#tk-eb'), { sb: sb, esc: esc, toast: toast, friendly: friendly, setBusy: ctx.setBusy }, ev, query);

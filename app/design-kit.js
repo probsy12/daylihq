@@ -13,7 +13,7 @@ window.DayliDesignKit = (function () {
  * and Dayli HQ (drawing the kit, cleaning what the AI wrote): pure, no Deno.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.IDEAS_PROMPT = exports.EXAMPLE_STYLE_PROMPT = exports.TASTE_PROMPT = exports.TASTE_LOOK_PROMPT = exports.FEELS = exports.DESIGNS_SHOWN = exports.QR_CORNER = exports.MAX_POINT_BOXES = exports.DESIGN_PICK_PROMPT = exports.LAYOUT_PICK_PROMPT = exports.LAYOUT_LEVELS = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
+exports.ROUTE_PROMPT = exports.CONSULT_SYSTEM = exports.INTAKE_PROMPT = exports.RETITLE_ART = exports.REPAINT_WITH_PHOTO = exports.REPAINT_FROM_PICTURE = exports.RESHAPE_ART = exports.REPAINT_ART = exports.TITLE_READ_PROMPT = exports.SAMPLE_MODE = exports.IDEAS_PROMPT = exports.EXAMPLE_STYLE_PROMPT = exports.TASTE_PROMPT = exports.TASTE_LOOK_PROMPT = exports.FEELS = exports.DESIGNS_SHOWN = exports.QR_CLEAR = exports.QR_CORNER = exports.MAX_POINT_BOXES = exports.DESIGN_PICK_PROMPT = exports.LAYOUT_PICK_PROMPT = exports.LAYOUT_LEVELS = exports.SAMPLE_LAYOUT_WORDS = exports.PANELS_LAYOUT = exports.LAYOUTS = exports.ART_RULES = exports.RESIZE_PROMPT = exports.CHANGE_PROMPT = exports.FIX_PROMPT = exports.CHECK_PROMPT = exports.PLAN_PROMPT = exports.POSTER_FONTS = exports.KIT_GUIDE = exports.KIT_DEFS = void 0;
 exports.posterFrame = posterFrame;
 exports.posterSystem = posterSystem;
 exports.posterWords = posterWords;
@@ -916,6 +916,12 @@ function obstacles(parts) {
 }
 /** Where HQ puts the QR code (percent of the poster): nothing new goes there. */
 exports.QR_CORNER = { x: 70, y: 76, w: 30, h: 24 };
+/**
+ * Said to the painter itself (not left to the art brief, which can drop it):
+ * the QR corner stays plain background, so no box or badge is painted where
+ * the QR code then covers it.
+ */
+exports.QR_CLEAR = 'IMPORTANT: the bottom-right corner (the right 30% of the bottom quarter) is plain, calm background only: no boxes, badges, panels, bands, text areas or busy picture there, because a QR code is added there afterwards. Fit every box and badge to the left of it or above it.';
 /** A clear place `w` × `h` on the poster (inside its margins), near the bottom, top or anywhere. */
 function freeSpot(parts, w, h, prefer = 'bottom') {
     // The bottom-right corner is the QR code's.
